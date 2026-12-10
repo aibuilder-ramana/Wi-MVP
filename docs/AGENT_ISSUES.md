@@ -6,7 +6,42 @@ Every problem we've seen with Wi (the agent, the services around it, and how we 
 - **What happened:** what the user saw, in their words where we have them. Otherwise, what the PR that found it describes.
 - **Status:** `Open` (not started), `In PR #n` (fix written, not live), `Fixed #n (date)` (live), `Unconfirmed` (seen once, cause not proven).
 
-Last updated: 2026-12-11 (every row has a solution; causes not recorded at the time say so).
+Last updated: 2026-12-11 (every row has a solution; causes not recorded at the time say so; similar issues clubbed in *Grouped*).
+
+---
+
+## Grouped: the same problem, one fix
+
+Similar issues are clubbed here: what kept going wrong, and the fix that now covers the whole group. The rows further down keep each case's details. 69 issues since 9 Nov, in 19 groups. Groups 1-11 are wi-super-root (the agent itself); 12-19 are the services around it and how we ship.
+
+### wi-super-root
+
+| # | Group | Issues | What kept going wrong | What fixes it now | Still open |
+|---|---|---|---|---|---|
+| 1 | **A reply taken for the wrong thing** | W-101, W-020, W-021, W-010, W-114, W-023 | One model guessed whether a message answered something Wi was waiting on, and which item. A new request became an email's text ("i have a acne problem…", "i want to prepare for ias exam"); a reminder became a "yes" to the plan offer; a tap hit another item; two judges disagreed; skipped items were forgotten | Certain signals first: buttons carry their item's id, a swipe-reply goes to its item. Otherwise one judge, the reply router, says how sure it is: 90+ acts, below that Wi asks with every waiting item as a button plus [Something new]. Free text for someone else (an email's body) gets a second narrow look. A skipped item is offered back, at most twice. Every ask and answer is logged | Tune the 90 cut-off from the logs; a second independent judge (Jev) later |
+| 2 | **Clarifying questions: missing, repeated or stale** | W-009, W-111, W-116 | No questions for "itchy scalp" because questions from an earlier day counted as just asked; several rounds of questions, or questions after the user had answered; a high-stakes question answered on one reading | Clarification only inside `get_answer`, one set per turn; the router alone decides whether a message answers them; symptoms ask how long / how bad / what else; high-stakes questions get a second reading | - |
+| 3 | **Choices had to be typed; old buttons died** | W-104, W-105, W-103 | Options, "which one?" and the time-zone question needed typing; a button tapped later said "not open any more" | A button for every choice (a list for more than three); timed-out items are kept, and a tap reopens them; typing still works for every question | - |
+| 4 | **Calendar couldn't see or do enough** | W-001, W-002, W-003, W-004, W-005, W-006, W-022, W-012 | Only future events, so a meeting that just passed was "not found"; "same people" invited nobody; guests couldn't be added; invites never emailed; raw timestamps; Gmail invitations not checked; no sign of whether you'd answered an invite; only one Google account used | `find_events` 30 days back to 60 ahead, with guests; copy people from a named meeting; add or remove guests; `sendUpdates="all"`; readable times; Gmail searched for invitations; your own reply on every invite; every connected Google account, each item says which | One Google account per Wi account, and choosing the primary (next schema batch) |
+| 5 | **"No meetings" when there were some** | W-007 | Seen once; likely a lapsed Google connection; logs gone | A lapsed connection gets a reconnect prompt; every tool call is now logged (group 9) so the next case can be traced | Unconfirmed - waiting for it to happen again |
+| 6 | **Messages handled out of order, twice, or lost** | W-008, W-115, W-106, W-107, W-108, W-117 | A split message got two replies; two messages ran at once; a restart mid-reply broke the chat; an apology after the answer had gone; a double "yes" could act twice; a first message was lost behind the welcome | One turn at a time per person; messages sent close together answered as one; interrupted turns repaired and recovered; drafts claimed under a row lock (exactly once); signup in plain code, then the first message answered | - |
+| 7 | **Reminder times and dates read wrong** | W-102, W-118, W-119, W-120, W-121, W-122, W-123 | 7:25 at 7 PM became 7:25 AM; impossible dates moved silently; "next week monday" not understood; wrong time zone; a reschedule changed the date; the deadline flow and payment nudges misfired | A bare hour means the next time the clock reads it; impossible dates are refused and asked; one narrow model call reads times, checked in code; one time zone per user for the agent and reminders; reschedules keep the event's date | - |
+| 8 | **Actions that couldn't be taken back or weren't safe** | W-109, W-125, W-127 | An email's text could plant recipients; a sent email couldn't be stopped; a wrongly saved fact couldn't be undone | Email and invite text is data, planted recipients flagged; a "yes" sends after 20 s with [Undo]; [Undo] on every new memory, each fact records its source message | - |
+| 9 | **We couldn't see what happened** | W-017, W-015, W-131 | No record of which tool ran; logs seemed to vanish on deploy; errors swallowed | One `tools used` line per turn (no content); logs kept 14 days in Loki (Grafana); every broad except logs its traceback | - |
+| 10 | **The agent broke on a failing part** | W-110, W-129, W-130, W-133 | Endless tool loops; no start without Neo4j; Swiggy errors corrupted the thread; slow under load | At most 10 tool rounds; starts without Neo4j; tool errors caught; async model calls | - |
+| 11 | **Chats grew forever** | W-128 | Every turn kept | 30 days kept, older turns summarised, expired threads deleted | - |
+
+### Around the agent
+
+| # | Group | Issues | What kept going wrong | What fixes it now | Still open |
+|---|---|---|---|---|---|
+| 12 | **Sign-in and accounts** | W-011, W-013, W-014 | ChatGPT/Claude users without a Wi account were turned away; phone-code sign-in only; a WhatsApp user signing in with Google would get a second account | Google sign-in built (off, phone code kept); expert links will carry sign-in instead of the connector | Turn Google sign-in on; link accounts; drop the connector's sign-in (parked by the owner) |
+| 13 | **Security gaps** | W-135, W-136, W-137, W-138, W-139 | Open llm-gateway routes; a cross-user leak; email bodies stored; sign-in weaknesses; inline scripts | Service token everywhere; user filters; email content never stored; CASA/ZAP fixes; strict CSP | - |
+| 14 | **Model spend** | W-113, W-140 | Live evals drained production credits; no cap | $5/day cap; evals never run automatically; new model paths stubbed in tests | - |
+| 15 | **Deploys that could ship the wrong code** | W-134, W-141, W-146 | Old code on a newer database; a stale commit deployed; a deploy from the old main during a merge race | Schema guard; deploy only the latest main; check the PR is MERGED before `make deploy` | - |
+| 16 | **CI and tests** | W-016, W-144, W-145, W-018, W-019 | Actions blocked by billing; a flaky race test; grounding tests not in CI; the local DB and Python couldn't run everything | Local CI (ruff, mypy, bandit, pytest, gitleaks) before every merge; the test fixed; grounding tests in CI; pgvector test DB and a venv with production's versions | Fix GitHub billing (owner) |
+| 17 | **Process** | W-142, W-124 | Others' PRs merged without their go-ahead; reminders moved to Cloud Tasks against the owner's wish | Only our own PRs are merged; back to Wi's own worker | - |
+| 18 | **Claude connector** | W-112 | Failed in production | Library rename, no Redis, return by link | - |
+| 19 | **Tools around the agent** | W-126, W-132, W-143 | Wi Expert sent a bare link; the outbox relay died on a DB blip; Grafana sign-in broke | Expert cards as a template; relay survives blips; SameSite=lax | - |
 
 ---
 
@@ -153,3 +188,4 @@ Last updated: 2026-12-11 (every row has a solution; causes not recorded at the t
 2. Write what happened, ideally the user's exact words, the time, and the log line (`decision=`, `asked_before=`…).
 3. Write the cause only once it's proven; otherwise mark it `Unconfirmed`.
 4. When a PR fixes it, fill in *Solution* and move the row to *Fixed* in that same PR.
+5. Add its ID to the matching group in *Grouped* (or a new group), and update that group's fix.
