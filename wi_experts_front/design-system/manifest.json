@@ -6,6 +6,7 @@
     "assets/Logos/README.md",
     "components/AddField/README.md",
     "components/AddSourceSheet/README.md",
+    "components/AgendaRow/README.md",
     "components/AnswerChoice/README.md",
     "components/Avatar/README.md",
     "components/Badge/README.md",
@@ -24,6 +25,7 @@
     "components/ConnectionBanner/README.md",
     "components/ConsultationRow/README.md",
     "components/Cover/README.md",
+    "components/DayChips/README.md",
     "components/ExpandableText/README.md",
     "components/GroundingNote/README.md",
     "components/Icons/README.md",
@@ -36,6 +38,7 @@
     "components/MessageList/README.md",
     "components/NavRow/README.md",
     "components/NewMessagesButton/README.md",
+    "components/NextConsultationCard/README.md",
     "components/NudgeCard/README.md",
     "components/OtpInput/README.md",
     "components/PhoneField/README.md",
@@ -55,6 +58,7 @@
     "components/SlotOptions/README.md",
     "components/SourceRow/README.md",
     "components/Spinner/README.md",
+    "components/StagePills/README.md",
     "components/Switch/README.md",
     "components/SystemMessage/README.md",
     "components/TabBar/README.md",
@@ -62,9 +66,12 @@
     "components/TextArea/README.md",
     "components/TextField/README.md",
     "components/Ticks/README.md",
+    "components/TimeRangeField/README.md",
+    "components/ToTeachRow/README.md",
     "components/TrustNote/README.md",
     "components/TypingIndicator/README.md",
     "components/VoiceInput/README.md",
+    "components/WeekStrip/README.md",
     "tokens.css"
   ],
   "libraries": [],
@@ -80,6 +87,11 @@
       "summary": "Add a link or file as a twin source; the daily source cap has its own message."
     },
     {
+      "name": "AgendaRow",
+      "group": "Containers",
+      "summary": "One consultation of the Calendar agenda: time, name, duration, price, with New / Canceled tags."
+    },
+    {
       "name": "AnswerChoice",
       "group": "Containers",
       "summary": "One candidate answer in the training: its origin, its text, correct/incorrect taps and \"This one sounds like me\"."
@@ -92,7 +104,7 @@
     {
       "name": "Badge",
       "group": "Status",
-      "summary": "Tags and status badges: Required, Optional, AI, Verified by Wi, Credential."
+      "summary": "Tags and status badges: Required, Optional, AI, Verified by Wi, Credential, New, Canceled."
     },
     {
       "name": "Button",
@@ -117,7 +129,7 @@
     {
       "name": "ChatHeader",
       "group": "Layout",
-      "summary": "The top of a chat: back, avatar, name and a line under it; a ⋮ menu (user), the AI twin switch (expert) or nothing (Wi)."
+      "summary": "The top of a chat: back, avatar, name and a line under it; a ⋮ menu (user), the AI twin switch (expert; compact mode with the calendar flag) or nothing (Wi)."
     },
     {
       "name": "ChatListHeader",
@@ -170,6 +182,11 @@
       "summary": "The cover of the design-system canvas: the name and tagline, not a product component."
     },
     {
+      "name": "DayChips",
+      "group": "Inputs",
+      "summary": "Mon…Sun, multi-select: the days the expert takes consultations, selected in blue."
+    },
+    {
       "name": "ExpandableText",
       "group": "Containers",
       "summary": "Long text the reader already knows: two lines, then More / Less."
@@ -212,7 +229,7 @@
     {
       "name": "Menu",
       "group": "Actions",
-      "summary": "The ⋮ drop-down: an icon button that opens a short list of actions, with keyboard support."
+      "summary": "The ⋮ drop-down: a short list of secondary actions with keyboard support; hidden when empty, destructive items in red after a separator."
     },
     {
       "name": "MessageList",
@@ -228,6 +245,11 @@
       "name": "NewMessagesButton",
       "group": "Status",
       "summary": "The ↓ New messages pill shown when a message arrives while reading older ones."
+    },
+    {
+      "name": "NextConsultationCard",
+      "group": "Containers",
+      "summary": "The expert's next consultation: blue border, when, who and topic, duration · price, Open."
     },
     {
       "name": "NudgeCard",
@@ -287,7 +309,7 @@
     {
       "name": "ScreenHeader",
       "group": "Layout",
-      "summary": "The top of every onboarding screen: the 28px Wi logo, the header label and a progress bar."
+      "summary": "The top of every onboarding and tab screen: logo or back arrow, the header label, the screen's ⋮ and a progress bar."
     },
     {
       "name": "SelectableCard",
@@ -325,6 +347,11 @@
       "summary": "A small currentColor loading spinner; the status text beside it carries the meaning."
     },
     {
+      "name": "StagePills",
+      "group": "Status",
+      "summary": "Prepare · Join · Review: the consultation's current stage, as three pills (indicators only)."
+    },
+    {
       "name": "Switch",
       "group": "Inputs",
       "summary": "An on/off toggle with a visible label: a 44px tap target, brand-blue when on."
@@ -337,7 +364,7 @@
     {
       "name": "TabBar",
       "group": "Layout",
-      "summary": "The footer navigation: Chats, Twin, Profile, Settings (expert) or Chats, Profile (user)."
+      "summary": "The footer navigation: Chats, Twin, Calendar, Profile (expert, with the calendar flag) or Chats, Profile (user); optional numeric badge."
     },
     {
       "name": "TextAction",
@@ -360,6 +387,16 @@
       "summary": "Delivery ticks on my message: sending, sent, delivered, read by the AI twin, read by a person."
     },
     {
+      "name": "TimeRangeField",
+      "group": "Inputs",
+      "summary": "One availability range: From / To selects in 30-minute steps, always a valid range."
+    },
+    {
+      "name": "ToTeachRow",
+      "group": "Containers",
+      "summary": "One thing the twin got wrong or has to review, with its action: Teach, Review or Check."
+    },
+    {
       "name": "TrustNote",
       "group": "Status",
       "summary": "One reassuring line at the end of the content, right above the footer."
@@ -373,6 +410,11 @@
       "name": "VoiceInput",
       "group": "Inputs",
       "summary": "Tap to talk: a WhatsApp-style recorder that stops on silence and writes into the TextArea."
+    },
+    {
+      "name": "WeekStrip",
+      "group": "Layout",
+      "summary": "The week of Calendar: Mon–Sun, a dot on days with consultations, today marked, arrows for other weeks."
     }
   ],
   "assetGroups": [

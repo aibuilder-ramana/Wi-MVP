@@ -13,6 +13,7 @@ import {
   Check,
   CheckCheck,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
   Clock,
   EllipsisVertical,
@@ -68,6 +69,7 @@ export const PencilIcon = wi(Pencil);
 export const SparkleIcon = wi(Sparkles);
 export const StarIcon = wi(Star);
 export const MicIcon = wi(Mic);
+export const ChevronLeftIcon = wi(ChevronLeft);
 export const ChevronRightIcon = wi(ChevronRight);
 export const ChevronDownIcon = wi(ChevronDown);
 export const LinkIcon = wi(Link);

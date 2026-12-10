@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 import pytest
 from sqlalchemy import select
 
+from wi_common.config import get_settings as get_data_access_settings
 from wi_common.tests.test_web_live_db import client, live_db, requires_db, sign_in  # noqa: F401 - fixtures
 from wi_web_service.config import get_settings
 from wi_web_service.expert_onboarding import rules
@@ -168,11 +169,24 @@ def test_next_action_follows_the_onboarding(live_db, client, enabled):
 
 
 @requires_db
-def test_the_expert_out_carries_the_twin_training_feature(live_db, client, enabled, monkeypatch):
+def test_the_expert_out_carries_the_front_features(live_db, client, enabled, monkeypatch):
     signed, _ = _onboarded(live_db, client)
-    assert signed.get("/api/me/expert").json()["features"] == {"twin_training": False}
+    assert signed.get("/api/me/expert").json()["features"] == {
+        "twin_training": False,
+        "calendar": False,
+        "sources": False,
+        "google_calendar": True,    # FEATURE_GOOGLE_CONNECTORS_ENABLED is on by default
+    }
     monkeypatch.setattr(enabled, "expert_twin_training_enabled", True)
-    assert signed.get("/api/me/expert").json()["features"] == {"twin_training": True}
+    monkeypatch.setattr(enabled, "expert_calendar_enabled", True)
+    monkeypatch.setattr(enabled, "expert_twin_sources_enabled", True)
+    monkeypatch.setattr(get_data_access_settings().feature_flags, "google_connectors_enabled", False)
+    assert signed.get("/api/me/expert").json()["features"] == {
+        "twin_training": True,
+        "calendar": True,
+        "sources": True,
+        "google_calendar": False,
+    }
 
 
 @requires_db

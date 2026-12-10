@@ -13,6 +13,7 @@ from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from wi_common.config import get_settings as get_data_access_settings
 from wi_common.db.models import (
     Expert,
     ExpertConsent,
@@ -242,7 +243,12 @@ def to_out(b: ExpertBundle) -> ExpertOut:
         bookable=bookable(b),
         blocked=e.blocked_reason is not None,
         next_action=next_action(b),  # type: ignore[arg-type]
-        features=FeaturesOut(twin_training=get_settings().app.expert_twin_training_enabled),
+        features=FeaturesOut(
+            twin_training=get_settings().app.expert_twin_training_enabled,
+            calendar=get_settings().app.expert_calendar_enabled,
+            sources=get_settings().app.expert_twin_sources_enabled,
+            google_calendar=get_data_access_settings().feature_flags.google_connectors_enabled,
+        ),
         identity=IdentityOut(first_name=e.first_name, last_name=e.last_name, email=e.email, avatar_url=e.avatar_url)
         if e.first_name and e.email else None,
         source=SourceOut(

@@ -20,6 +20,7 @@ import { AddSourceSheet } from "@/components/app/twin/AddSourceSheet";
 import { AppShell } from "@/components/app/AppShell";
 import { ApiError } from "@/lib/api/client";
 import * as api from "@/lib/api/twin";
+import { useExpert } from "@/lib/expert/store";
 
 function errorText(error: unknown): string {
   if (error instanceof ApiError) return error.message;
@@ -36,6 +37,7 @@ function sourceDetail(count: number): string {
 
 export default function WhatItKnows() {
   const router = useRouter();
+  const calendar = useExpert().expert?.features.calendar ?? false;
   const [knowledge, setKnowledge] = useState<api.KnowledgeOut | null>(null);
   const [status, setStatus] = useState<"loading" | "ready" | "off" | "error">("loading");
   const [error, setError] = useState("");
@@ -204,13 +206,15 @@ export default function WhatItKnows() {
             </div>
           </section>
 
-          <button
-            type="button"
-            onClick={() => setConfirmOpen(true)}
-            className="action-text self-start text-danger-text"
-          >
-            Delete everything your twin knows
-          </button>
+          {!calendar && (
+            <button
+              type="button"
+              onClick={() => setConfirmOpen(true)}
+              className="action-text self-start text-danger-text"
+            >
+              Delete everything your twin knows
+            </button>
+          )}
 
           {addSourceOpen && (
             <AddSourceSheet
@@ -221,18 +225,20 @@ export default function WhatItKnows() {
               }}
             />
           )}
-          <Sheet open={confirmOpen} onClose={() => setConfirmOpen(false)} title="Delete everything your twin knows?">
-            <div className="flex flex-col gap-4">
-              <p className="body m-0 text-text-secondary">
-                This deletes every source, learned point, rule and example. Your profile stays. This can&apos;t be undone.
-              </p>
-              {error && <Callout variant="consent">{error}</Callout>}
-              <Button variant="secondary" onClick={() => setConfirmOpen(false)} disabled={deleting}>
-                Cancel
-              </Button>
-              <Button onClick={() => void removeAll()} busy={deleting}>Delete everything</Button>
-            </div>
-          </Sheet>
+          {!calendar && (
+            <Sheet open={confirmOpen} onClose={() => setConfirmOpen(false)} title="Delete everything your twin knows?">
+              <div className="flex flex-col gap-4">
+                <p className="body m-0 text-text-secondary">
+                  This deletes every source, learned point, rule and example. Your profile stays. This can&apos;t be undone.
+                </p>
+                {error && <Callout variant="consent">{error}</Callout>}
+                <Button variant="secondary" onClick={() => setConfirmOpen(false)} disabled={deleting}>
+                  Cancel
+                </Button>
+                <Button onClick={() => void removeAll()} busy={deleting}>Delete everything</Button>
+              </div>
+            </Sheet>
+          )}
         </>
       )}
     </AppShell>
