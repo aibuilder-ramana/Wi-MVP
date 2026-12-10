@@ -9,12 +9,13 @@ carries out the Plan.
     a tool's missing details                          agent/clarify: the draft or one more question, in code;
                                                       what code can't finish, the agent with a note
     never mind                                        "Okay, I've dropped it."
-    which item?                                       "Which one do you mean?" with a button per item
-                                                      (up to 3); a tap reads the message for that item
+    not sure (router below SURE_ENOUGH), which item?, "Is this about one of these, or something new?" with a
+    answer or new?, or an item that timed out         button (or list row) per waiting item and
+                                                      [Something new]; a tap reads the message for that
+                                                      item. With one item and the router's answer:
+                                                      [For the email] [Something new] (check)
+    a swipe-reply to an item's message                that item, as if picked (for_swipe)
     a likely answer's button on a question            that answer, as if typed
-    answer or new? (check)                            "Is this your answer to ..., or something new?"
-                                                      [It's for that] [Something new]; then the answer
-                                                      with the saved message, or the message as new
     show it again                                     the item once more, with its buttons
     thanks, ok, hi                                    a short reply
     rubbish                                           "Sorry, I didn't get that..."
@@ -30,6 +31,7 @@ from langchain_core.runnables import RunnableConfig
 
 from wi_common.db.models import PendingActionStatus, PendingAgentAction
 from wi_common.db.session import db_manager
+from wi_meta import ReplyButton
 from wi_super_root import telemetry
 from wi_super_root.agent import clarify
 from wi_super_root.agent.reply import router, second_look
@@ -87,8 +89,9 @@ class Plan:
 
 
 def _text(text: str, buttons: Sequence[Any] = ()) -> AgentReply:
-    return AgentReply([OutboundMessage(text=text, buttons=[{"id": b["id"], "title": b["title"]} for b in buttons])]) \
-        if text else AgentReply([])
+    def one(b: Any) -> Any:
+        return {"id": b["id"], "title": b["title"], **({"description": b["description"]} if b.get("description") else {})}
+    return AgentReply([OutboundMessage(text=text, buttons=[one(b) for b in buttons])]) if text else AgentReply([])
 
 
 def _from_tool(reply: tuple[str, dict[str, Any] | None]) -> AgentReply:
@@ -158,23 +161,66 @@ async def _check_answer(user_id: uuid.UUID, item: PendingAgentAction, code: str,
 
 async def _pick_answer(user_id: uuid.UUID, item: PendingAgentAction, code: str, request: str,  # noqa: PLR0913 - one shape for every kind
                        config: RunnableConfig, message: str) -> Plan:
-    """[Email to Ravi] on "Which one do you mean?": the saved message, read
-    again with only that item waiting - so "yes" becomes its yes."""
+    """[Email to Ravi] on "Is this about one of these?": the saved message,
+    read again with only that item waiting - so "yes" becomes its yes.
+    [Something new]: the saved message, as a new request."""
     p = item.payload or {}
     saved = str(p.get("message") or "")
     refs = list(p.get("refs") or [])
     await open_items.close(user_id, pending.ref(item))
     index = pending.PICK_CODES.index(code) if code in pending.PICK_CODES else len(refs)
-    target, why = await open_items.find_for_tap(user_id, refs[index]) if index < len(refs) else (None, open_items.NOT_OPEN)
+    picked = refs[index] if index < len(refs) else ""
+    # How often the router's own first guess was right - what tells us when it can ask less.
+    logger.info("reply ask answered", extra={"reason": p.get("reason"), "sure": p.get("sure"), "new": code == pending.NEW_THING_ANSWER,
+                                             "picked_top": bool(picked) and picked == p.get("top")})
+    _count("ask_answered_new" if code == pending.NEW_THING_ANSWER else
+           "ask_answered_top" if picked and picked == p.get("top") else "ask_answered_other", str(p.get("reason") or ""))
+    if code == pending.NEW_THING_ANSWER:
+        return Plan(words=saved)
+    target, why = await open_items.find_for_tap(user_id, picked) if picked else (None, open_items.NOT_OPEN)
     if target is None:
         return Plan(reply=_text(why))
-    only = pending.as_items([target])
-    decision = await router.decide(saved, [], only, user_id=user_id)
-    if decision.decision not in ("answer", "modify"):
-        return Plan(words=saved)                     # not an answer after all: the agent, with the message
-    plan = await for_decision(decision, only, user_id, config, saved)
+    plan = await _for_chosen(user_id, target, saved, config)
     plan.words = plan.words or saved
     return plan
+
+
+async def _for_chosen(user_id: uuid.UUID, target: PendingAgentAction, message: str, config: RunnableConfig) -> Plan:
+    """The user said which item the message is for (a pick, a swipe-reply):
+    the router reads it with only that item, for the answer - never asked
+    again. If it still reads as something else, the item decides: free
+    text for a question, a change for a draft."""
+    ref = pending.ref(target)
+    decision = await router.decide(message, [], pending.as_items([target]), user_id=user_id)
+    if decision.decision == "modify" and decision.item == ref:
+        return Plan(replaces=ref)
+    if decision.decision == "answer" and decision.item == ref:
+        plan = await _answer_item(user_id, target, decision.answer, decision.request, config, message)
+        plan.rest = decision.rest
+        return plan
+    if pending.DETAILS_ANSWER in {code for code, _ in pending.answers_for(target)}:
+        asked = str((target.payload or {}).get("request") or "")
+        request = decision.request or (f"{asked} ({message})" if asked else message)
+        return await _answer_item(user_id, target, pending.DETAILS_ANSWER, request, config, message)
+    if target.kind in pending.WRITE_KINDS:
+        return Plan(replaces=ref)                    # a change to that draft: the agent makes the new one
+    return Plan()                                    # the agent, with the message
+
+
+async def for_swipe(user_id: uuid.UUID, wamid: str, message: str, config: RunnableConfig) -> Plan | None:
+    """A typed reply that quotes (swipe-reply) the message an item was shown
+    in: that item, as if the user had picked it - certain, no guessing. None
+    when the quoted message isn't a waiting item's (or the item is done or
+    dropped): the message is read as usual."""
+    found = await open_items.by_sent_message(user_id, wamid)
+    if found is None or found.kind in (pending.REPLY_CHECK_KIND, pending.REPLY_PICK_KIND):
+        return None                                  # a reply to "which one?" is read against it as usual
+    target, _ = await open_items.find_for_tap(user_id, pending.ref(found))
+    if target is None:
+        return None
+    _count("swipe", target.kind)
+    logger.info("reply by swipe", extra={"kind": target.kind})
+    return await _for_chosen(user_id, target, message, config)
 
 
 _QUESTION_HANDLERS = {
@@ -201,8 +247,9 @@ async def _answer_item(user_id: uuid.UUID, item: PendingAgentAction, code: str, 
 
 
 async def _ask_check(decision: Decision, items: Sequence[Item], user_id: uuid.UUID, message: str) -> Plan:
-    """The router couldn't tell an answer from a new request: Wi asks, and
-    keeps the message, so either button carries it on."""
+    """One waiting item, and the router's answer for it, but not sure it is
+    an answer at all: Wi asks, and keeps the message, so either button
+    carries it on."""
     item = next((i for i in items if i.ref == decision.item), None)
     about = (item.text if item else "") or "what Wi asked"
     asked = await open_items.find(user_id, decision.item)
@@ -300,24 +347,92 @@ def _pick_title(item: Item) -> str:
     return text if len(text) <= open_items.TITLE_MAX else text[:open_items.TITLE_MAX - 1] + "…"
 
 
-async def _ask_which(items: Sequence[Item], user_id: uuid.UUID, message: str) -> Plan:
-    """"Which one do you mean?" - the list, and a button for each of the
-    newest three; the message is kept, so a tap carries it on."""
-    shown = [i for i in items if i.ref][:len(pending.PICK_CODES)]
+# A list row's title and description (WhatsApp: 24 and 72 characters).
+ROW_TITLE_MAX, ROW_DESCRIPTION_MAX = 24, 72
+LINE_MAX = 140
+NOT_ASKED_ABOUT = (pending.REPLY_CHECK_KIND, pending.REPLY_PICK_KIND)
+
+
+def _askable(items: Sequence[Item]) -> list[Item]:
+    """The items a message could be for - not Wi's own "which one?" questions."""
+    return [i for i in items if i.ref and i.kind not in NOT_ASKED_ABOUT]
+
+
+def _cut(text: str, size: int) -> str:
+    text = " ".join(text.split())
+    return text if len(text) <= size else text[:size - 1] + "…"
+
+
+def _row(ref: str, code: str, item: Item, as_list: bool) -> ReplyButton:
+    name = item.title or _pick_title(item)
+    if not as_list:
+        return open_items.button(ref, code, _cut(name, open_items.TITLE_MAX))
+    row = open_items.button(ref, code, _cut(name, ROW_TITLE_MAX))
+    row["description"] = _cut(item.text, ROW_DESCRIPTION_MAX)
+    return row
+
+
+async def _ask_which(items: Sequence[Item], user_id: uuid.UUID, message: str, *, first: str = "",  # noqa: PLR0913 - the ask's parts
+                     reason: str = "which", sure: int = 100) -> Plan:
+    """"Is "..." about one of these, or something new?" - every waiting item
+    (the router's own guess first, then newest first) as a button, or as a
+    list row when there are more than two, and [Something new]. The message
+    is kept, so a tap carries it on."""
+    askable = _askable(items)
+    shown = sorted(askable, key=lambda i: i.ref != first)[:len(pending.PICK_CODES)]
     if not shown or not message.strip():
         return Plan(reply=_text(which_one(items)), tool="which")
     ref = await open_items.open_item(user_id, pending.REPLY_PICK_KIND, {
-        "message": message, "refs": [i.ref for i in shown], "listed": "; ".join(i.text for i in shown)})
-    buttons = [open_items.button(ref, code, _pick_title(i)) for code, i in zip(pending.PICK_CODES, shown, strict=False)]
-    return Plan(reply=_text(which_one(items), buttons), tool="which")
+        "message": message, "refs": [i.ref for i in shown], "listed": "; ".join(i.text for i in shown),
+        "top": first, "reason": reason, "sure": sure})
+    as_list = len(shown) + 1 > MAX_BUTTONS
+    rows = [_row(ref, code, i, as_list) for code, i in zip(pending.PICK_CODES, shown, strict=False)]
+    rows.append(open_items.button(ref, pending.NEW_THING_ANSWER, "Something new"))
+    quoted = message if len(message) <= CHECK_QUOTE_CHARS else message[:CHECK_QUOTE_CHARS - 3] + "..."
+    head = router.WHICH_ONE if reason == "which" else f'Just checking - is "{quoted}" about one of these, or something new?'
+    lines = [f"{n}. {_cut(i.text, LINE_MAX)}" for n, i in enumerate(shown, 1)]
+    more = len(askable) - len(shown)
+    tail = [f"(and {more} older - tell me which if it's one of those)"] if more > 0 else []
+    return Plan(reply=_text("\n".join([head, "", *lines, *tail]), rows), tool="which")
+
+
+MAX_BUTTONS = 3                  # WhatsApp reply buttons; more go out as a list (whatsapp/send.py)
+
+
+def _why_ask(decision: Decision, items: Sequence[Item]) -> str:
+    """Why Wi asks instead of acting on the router's reading ("" when it
+    doesn't): it couldn't tell which item or whether it was new, it isn't
+    sure enough, or the item waited past its time. Thanks, rubbish and
+    "show it again" never need it; nor does anything when no item could
+    be meant."""
+    if decision.decision in ("ack", "rubbish", "repeat") or not _askable(items):
+        return ""
+    if decision.decision in ("which", "check"):
+        return decision.decision
+    if decision.sure < router.SURE_ENOUGH:
+        return "not_sure"
+    late = {i.ref for i in items if i.timed_out}
+    if decision.decision in ("answer", "modify") and any(d.item in late for d in (decision, *decision.more)):
+        return "timed_out"
+    return ""
+
+
+async def _ask(decision: Decision, items: Sequence[Item], user_id: uuid.UUID, message: str, reason: str) -> Plan:
+    """One item and the router's answer for it: [For the email] [Something
+    new]. Otherwise every item and [Something new]."""
+    _count("ask", reason)
+    logger.info("reply ask", extra={"reason": reason, "decision": decision.decision, "sure": decision.sure,
+                                    "waiting": len(items), "timed_out": sum(i.timed_out for i in items)})
+    askable = _askable(items)
+    if len(askable) == 1 and decision.item == askable[0].ref and decision.answer and not decision.more:
+        return await _ask_check(decision, items, user_id, message)
+    return await _ask_which(items, user_id, message, first=decision.item, reason=reason, sure=decision.sure)
 
 
 async def _not_an_answer(decision: Decision, items: Sequence[Item], user_id: uuid.UUID, message: str) -> Plan:
     """Everything but an answer: a reply in code, or the agent (new, modify)."""
-    if decision.decision == "which":
-        return await _ask_which(items, user_id, message)
-    if decision.decision == "check":
-        return await _ask_check(decision, items, user_id, message)
+    if decision.decision in ("which", "check"):
+        return await _ask(decision, items, user_id, message, decision.decision)
     if decision.decision == "repeat":
         return await _show_again(user_id, decision.item)
     if decision.decision == "ack":
@@ -331,7 +446,10 @@ async def _not_an_answer(decision: Decision, items: Sequence[Item], user_id: uui
 
 async def for_decision(decision: Decision, items: Sequence[Item], user_id: uuid.UUID, config: RunnableConfig,
                        message: str = "") -> Plan:
-    """A typed message, as the router read it."""
+    """A typed message, as the router read it. Not sure enough, or about an
+    item that timed out: Wi asks first (_why_ask)."""
+    if reason := _why_ask(decision, items):
+        return await _ask(decision, items, user_id, message, reason)
     if decision.decision != "answer":
         _count(decision.decision)
         return await _not_an_answer(decision, items, user_id, message)
@@ -347,7 +465,7 @@ async def for_decision(decision: Decision, items: Sequence[Item], user_id: uuid.
             return Plan()                       # a new request; the email keeps waiting
         if seen == second_look.UNSURE:
             _count("second_look_check", item.kind)
-            return await _ask_check(replace(decision, decision="check"), items, user_id, message)
+            return await _ask(replace(decision, decision="check"), items, user_id, message, "second_look")
     plan = await _answer_item(user_id, item, decision.answer, decision.request, config, message)
     plan.rest = decision.rest
     # "Yes send it, and tomorrow for the reminder": each other item it answers, in order.

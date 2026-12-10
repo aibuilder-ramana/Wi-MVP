@@ -153,8 +153,11 @@ async def send_agent_reply(
             wamid = await asyncio.to_thread(send_buttons_fn, from_number, text, message.buttons)
             if wamid is None:
                 await _send_chunked(send_fn, from_number, text, confirm_fn=confirm_fn)
-            elif confirm_fn is not None:
-                await confirm_fn(wamid)
+            else:
+                # So a swipe-reply to this message goes to its item (reply/handle.for_swipe).
+                await open_items.remember_sent(message.buttons, wamid)
+                if confirm_fn is not None:
+                    await confirm_fn(wamid)
         else:
             await _send_chunked(send_fn, from_number, text, confirm_fn=confirm_fn)
 
@@ -198,6 +201,8 @@ class _Turn:
     message_ids: tuple[str, ...] = ()
     # The previous message this one continues: it came in before that reply went out.
     follows: str | None = None
+    # The WhatsApp id of Wi's message this one swipe-replies to, if any.
+    reply_to: str | None = None
 
 
 @dataclass
@@ -370,6 +375,8 @@ async def _answer_signed_in(turn: _Turn, user: User, flags: FeatureFlags, outcom
         outcome.classification = criticality_gate.start(mode, turn.body, history, deferred=mode == "gate")
     with criticality_gate.routing(outcome.classification):   # get_answer scores through it
         follow_up = {"follows": turn.follows} if turn.follows else {}
+        if turn.reply_to:
+            follow_up["reply_to"] = turn.reply_to
         outcome.agent_reply = await ainvoke_agent(user.id, turn.from_number, turn.body, inbound_message_id=turn.message_id,
                                                   **follow_up)
     outcome.answer = outcome.agent_reply.text
@@ -642,6 +649,7 @@ async def _answer_via_agent(  # noqa: PLR0913 - every channel and test passes th
     from_number: str, body: str, send_fn: SendText, confirm_delivery_fn: ConfirmDelivery | None = None,
     send_carousel_fn: SendCarousel | None = None, send_expert_carousel_fn: SendCarousel | None = None,
     profile_name: str | None = None, message_id: str | None = None, send_buttons_fn: SendButtons | None = None,
+    reply_to: str | None = None,
 ) -> None:
     """send_carousel_fn/send_expert_carousel_fn are optional, injected the
     same way send_fn is (see module docstring's channel-agnostic goal) -
@@ -651,7 +659,7 @@ async def _answer_via_agent(  # noqa: PLR0913 - every channel and test passes th
     sent after the real agent answer, additively, for a user whose phone
     is on FeatureFlags.demo_phone_allowlist (see _send_recommendations).
     """
-    item = inbox.Inbound(body, message_id, tap=open_items.parse_tap(body) is not None)
+    item = inbox.Inbound(body, message_id, tap=open_items.parse_tap(body) is not None, reply_to=reply_to)
     _INBOX.add(from_number, item)
     settings = get_agent_settings().agent
     async with _one_turn_at_a_time(from_number):
@@ -662,7 +670,7 @@ async def _answer_via_agent(  # noqa: PLR0913 - every channel and test passes th
             agent_telemetry.messages_merged.add(len(taken.items) - 1)
         await _answer_turn(
             _Turn(from_number, taken.body, send_fn, profile_name, taken.items[0].message_id, send_carousel_fn,
-                  send_expert_carousel_fn, taken.message_ids, taken.follows),
+                  send_expert_carousel_fn, taken.message_ids, taken.follows, taken.reply_to),
             confirm_delivery_fn, send_buttons_fn,
         )
 

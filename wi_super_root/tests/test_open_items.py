@@ -369,7 +369,8 @@ async def test_not_clear_which_item_code_asks_naming_them(agent, store, monkeypa
 
     monkeypatch.setattr(graph_module, "_route", route)
     reply = await graph_module.ainvoke_agent(USER, "910000000000", "yes")
-    assert reply.text == "Which one do you mean?\n- an email to Ravi\n- the dentist" and agent.graph.seen == []
+    assert reply.text == "Which one do you mean?\n\n1. an email to Ravi\n2. the dentist" and agent.graph.seen == []
+    assert [b["title"] for b in reply.messages[0].buttons][-1] == "Something new"
 
 
 async def test_the_resume_offer_follows_a_reply_that_asked_nothing(agent, store):
@@ -449,7 +450,7 @@ async def test_a_part_only_the_agent_can_finish_runs_it_once_first_then_the_rest
 
 
 async def test_the_router_sees_at_most_the_newest_waiting_items(monkeypatch):
-    many = [pending.Item(f"{i:08x}", f"item {i}", pending.YES_NO) for i in range(15)]
+    many = [pending.Item(f"{i:08x}", f"item {i}", pending.YES_NO) for i in range(graph_module.MAX_WAITING_IN_PROMPT + 5)]
     seen = {}
 
     async def waiting(user_id):
@@ -462,7 +463,7 @@ async def test_the_router_sees_at_most_the_newest_waiting_items(monkeypatch):
         seen["items"] = items
         return confirm.NEW
 
-    monkeypatch.setattr(graph_module.pending, "waiting", waiting)
+    monkeypatch.setattr(graph_module.pending, "candidates", waiting)
     monkeypatch.setattr(graph_module.pending, "as_items", lambda rows: rows)
     monkeypatch.setattr(graph_module.memory_context, "load_thread", no_thread)
     monkeypatch.setattr(graph_module.router, "decide", decide)
@@ -621,7 +622,7 @@ async def test_which_one_has_a_button_per_item_and_a_tap_reads_the_message_for_i
     items = pending.as_items([asha, ravi])
     plan = await reply_handle.for_decision(confirm.Decision("which"), items, USER, CONFIG, "yes")
     titles = [b["title"] for b in plan.reply.messages[0].buttons]
-    assert len(titles) == 2 and all(len(t) <= 20 for t in titles) and titles[0].startswith("Email to asha")
+    assert titles == ["Email to asha@x.test", "Email to ravi@x.test", "Something new"]
     pick = next(r for r in store.rows if r.kind == pending.REPLY_PICK_KIND)
     assert pick.payload["message"] == "yes" and pick.payload["refs"] == [pending.ref(asha), pending.ref(ravi)]
 

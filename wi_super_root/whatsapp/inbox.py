@@ -14,6 +14,8 @@ the same one twice (live, 9 Dec).
   `follows` it: the agent is told so (graph.follow_up_note), answers what
   it adds, and doesn't repeat the reply that just went out.
 - Button taps are never merged - each answers its own item.
+- A swipe-reply quotes one of Wi's messages (reply_to); merged messages
+  keep the first quote.
 
 All of it runs under the per-number turn lock (turns.py), so one task per
 number reads and changes that number's waiting list at a time.
@@ -34,6 +36,7 @@ class Inbound:
     message_id: str | None
     arrived: float = field(default_factory=time.monotonic)
     tap: bool = False
+    reply_to: str | None = None       # the WhatsApp id of Wi's message this swipe-replies to
 
 
 @dataclass(frozen=True)
@@ -46,6 +49,10 @@ class Taken:
     @property
     def body(self) -> str:
         return "\n".join(item.body for item in self.items)
+
+    @property
+    def reply_to(self) -> str | None:
+        return next((item.reply_to for item in self.items if item.reply_to), None)
 
     @property
     def message_ids(self) -> tuple[str, ...]:

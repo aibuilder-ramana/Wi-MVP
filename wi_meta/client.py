@@ -11,7 +11,7 @@ read independently per deployment), this client just doesn't know or
 care which service is holding it.
 """
 import logging
-from typing import Any, List, Optional, TypedDict
+from typing import Any, List, NotRequired, Optional, TypedDict
 
 import httpx
 
@@ -31,6 +31,7 @@ class CarouselCard(TypedDict):
 class ReplyButton(TypedDict):
     id: str
     title: str
+    description: NotRequired[str]     # list rows only (send_list)
 
 
 class CarouselReplyCard(TypedDict):
@@ -42,6 +43,9 @@ class CarouselReplyCard(TypedDict):
 # WhatsApp's own limits for a reply-buttons message.
 MAX_REPLY_BUTTONS = 3
 MAX_BUTTON_TITLE_LENGTH = 20
+MAX_LIST_ROWS = 10
+MAX_LIST_ROW_TITLE = 24
+MAX_LIST_ROW_DESCRIPTION = 72
 
 
 class MetaWhatsAppClient:
@@ -154,6 +158,31 @@ class MetaWhatsAppClient:
                         for b in buttons
                     ],
                 },
+            },
+        })
+
+    def send_list(self, to_number: str, body: str, button_text: str, rows: list[ReplyButton]) -> SendResult:
+        """An interactive list: one button that opens up to 10 rows (titles <=
+        24 characters, descriptions <= 72) - for a choice of more than three.
+        A tap arrives as message.interactive.list_reply.{id,title}."""
+        if not 1 <= len(rows) <= MAX_LIST_ROWS:
+            raise ValueError(f"a list needs 1-{MAX_LIST_ROWS} rows, got {len(rows)}")
+        built = []
+        for row in rows:
+            if len(row["title"]) > MAX_LIST_ROW_TITLE:
+                raise ValueError(f"row title {row['title']!r} exceeds {MAX_LIST_ROW_TITLE} characters")
+            item: dict[str, str] = {"id": row["id"], "title": row["title"]}
+            if row.get("description"):
+                item["description"] = str(row.get("description"))[:MAX_LIST_ROW_DESCRIPTION]
+            built.append(item)
+        return self._post_checked({
+            "messaging_product": "whatsapp",
+            "to": to_number,
+            "type": "interactive",
+            "interactive": {
+                "type": "list",
+                "body": {"text": body},
+                "action": {"button": button_text[:MAX_BUTTON_TITLE_LENGTH], "sections": [{"title": "Choose one", "rows": built}]},
             },
         })
 

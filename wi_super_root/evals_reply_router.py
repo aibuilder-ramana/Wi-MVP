@@ -15,7 +15,9 @@ wording is the model's own, so only "ack" is checked.
 
 Groups: yes/no in any wording; choices; suggestions from email; clarifying
 questions; the plan offer; a tool's missing details; thanks / greetings;
-rubbish; changing a draft; several items waiting (which one?, the most
+rubbish; changing a draft; how sure it is (`sure`: below SURE_ENOUGH Wi
+asks with every item as a button - a case with `asks` checks which side
+of it the router lands); items that timed out; several items waiting (which one?, the most
 recent question wins, parked items); one message answering several items;
 an answer plus a new request; nothing waiting; traps (looks like an answer,
 isn't).
@@ -26,19 +28,21 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from wi_common.db.models import PendingAgentAction
+from wi_common.db.models import PendingActionStatus, PendingAgentAction
 from wi_super_root.agent.memory.chat.window import Exchange
-from wi_super_root.agent.reply.router import Decision, decide
+from wi_super_root.agent.reply.router import SURE_ENOUGH, Decision, decide
 from wi_super_root.agent.waiting import store
 from wi_super_root.agent.waiting.store import Item
 
 USER_ID = uuid.UUID("d15247a2-f4da-468b-b3f0-a7d377653d6a")
 
 
-def _item(n: int, kind: str, **payload: Any) -> Item:
-    """A waiting row as the router sees it (store.as_items); ref = f"{n:08x}"."""
-    action = PendingAgentAction(id=uuid.UUID(int=n << 96), kind=kind, payload=payload,
-                                expires_at=datetime.now(UTC) + timedelta(minutes=30))
+def _item(n: int, kind: str, *, late: bool = False, **payload: Any) -> Item:
+    """A waiting row as the router sees it (store.as_items); ref = f"{n:08x}".
+    late: it timed out days ago, unanswered."""
+    expires = datetime.now(UTC) + (timedelta(days=-3) if late else timedelta(minutes=30))
+    action = PendingAgentAction(id=uuid.UUID(int=n << 96), kind=kind, payload=payload, expires_at=expires,
+                                status=PendingActionStatus.PENDING)
     [item] = store.as_items([action])
     return item
 
@@ -127,6 +131,9 @@ OFFERED_IAS = (user("i want to prepare for ias exam, gave me plan for this."),
 GMAIL = _item(0xE2, store.AWAITING_KIND, tool="draft_send_email", action="the email", question="What should the email say?",
               request="send email to friend@gmail.cim", known={"to": "friend@gmail.cim"})
 ASKED_GMAIL = (user("send email to friend@gmail.cim"), wi("What should the email say?"))
+RAVI_LATE = _item(0xF1, "send_email", late=True, to="ravi@example.com", subject="Rent for December")
+LLD_LATE = _item(0xF2, store.CLARIFY_KIND, late=True, request="I want to prepare for LLD",
+                 question="1. Which role?\n2. When is the interview?")
 CHECKED = _item(0xE3, store.REPLY_CHECK_KIND, message="i want to prepare for ias exam", item="00000000", answer="g",
                about="the email to friend@gmail.cim", question="What should the email say?")
 PICKED = _item(0xE4, store.REPLY_PICK_KIND, message="yes", refs=["000000a1", "000000a2"],
@@ -148,6 +155,7 @@ class Case:
     request_has: tuple[str, ...] = ()    # words the complete request must contain (answers to questions)
     rest_has: tuple[str, ...] = ()       # words the new request in the message must contain
     tags: tuple[str, ...] = field(default_factory=tuple)
+    asks: bool | None = None             # True: sure must be below SURE_ENOUGH; False: at or above it
 
 
 def answer(item: Item, code: str, *more: tuple[Item, str], rest: str = "") -> Decision:
@@ -365,6 +373,22 @@ CASES = [
     Case("zone: west coast", "I'm in California", (ZONE,), ASKED_ZONE, answer(ZONE, "3")),
     Case("zone: chicago", "chicago time", (ZONE,), ASKED_ZONE, answer(ZONE, "2")),
     Case("zone: not offered", "London", (ZONE,), ASKED_ZONE, NEW),
+    # --- 21. sure, or ask (W-021): 90+ acts, below asks with every item as a button ----------------------------
+    Case("sure: yes right after one draft", "yes", (ASHA, RAVI), SHOWED_ASHA, answer(ASHA, "y"), asks=False),
+    Case("sure: a clear new request with an old draft waiting", "what's the weather tomorrow?", (RAVI_LATE, GMAIL),
+         ASKED_GMAIL, NEW, asks=False),
+    Case("sure: cancel the event Wi just showed", "no cancel that", (RAVI, EVENT), SHOWED_EVENT, answer(EVENT, "n"),
+         asks=False),
+    Case("not sure: content that fits the draft or the email question", "tell him I'm running late",
+         (RAVI, GMAIL), (*SHOWED_RAVI, *ASKED_GMAIL), check(GMAIL, "g"), tags=("any-decision",), asks=True),
+    Case("not sure: a bare yes, two drafts, neither just shown", "yes", (ASHA, RAVI),
+         (user("thanks"), wi("Anytime!")), WHICH, tags=("any-decision",), asks=True),
+    Case("not sure: a health worry while the email waits for its text", "i have a acne problem what should i do with that.",
+         (GMAIL,), ASKED_GMAIL, check(GMAIL, "g"), tags=("any-decision",), asks=True),
+    Case("timed out: a yes days later names the old draft", "yes send the rent email to ravi", (RAVI_LATE,),
+         (user("thanks"), wi("Anytime!")), answer(RAVI_LATE, "y")),
+    Case("timed out: an unrelated message is new", "book a table for two at 8", (RAVI_LATE, LLD_LATE),
+         (user("hi"), wi("Hi! What can I help with?")), NEW, asks=False),
 ]
 
 
@@ -377,6 +401,10 @@ def passed(case: Case, got: Decision) -> bool:
     """Decision, items and codes (in order, unless the case is order-free);
     the words a complete request and a new request must contain."""
     order_free = "order-free" in case.tags
+    if case.asks is not None and (got.sure < SURE_ENOUGH) != case.asks:
+        return False
+    if "any-decision" in case.tags:
+        return True                       # only which side of SURE_ENOUGH counts
     if _key(got, order_free) != _key(case.expected, order_free):
         return False
     requests = " ".join([got.request, *(m.request for m in got.more)]).lower()
@@ -392,7 +420,7 @@ async def run(cases: list[Case] | None = None) -> list[tuple[Case, Decision]]:
 
 def _show(d: Decision) -> str:
     parts = [f"{d.item}:{d.answer}" for d in (d, *d.more) if d.item]
-    return f"{d.decision} {' '.join(parts)}".strip() + (f" rest={d.rest!r}" if d.rest else "")
+    return f"{d.decision} {' '.join(parts)}".strip() + (f" rest={d.rest!r}" if d.rest else "") + f" sure={d.sure}"
 
 
 def print_report(results: list[tuple[Case, Decision]]) -> int:
