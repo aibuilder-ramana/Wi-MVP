@@ -2,6 +2,7 @@
 construction, shared by wi_web_service (grants the connection) and
 wi_connectors (uses it to fetch data).
 """
+import asyncio
 import logging
 import os
 import uuid
@@ -270,8 +271,22 @@ class GoogleOAuthManager:
 
         code_verifier must be the same value get_authorization_url()
         returned for this flow - PKCE requires it match the code_challenge
-        sent in the original authorization request.
+        sent in the original authorization request. The blocking exchange
+        runs in a worker thread.
         """
+        return await asyncio.to_thread(
+            self._exchange_code_for_tokens_sync, code, redirect_uri, scopes, code_verifier,
+        )
+
+    def _exchange_code_for_tokens_sync(
+        self,
+        code: str,
+        redirect_uri: str,
+        scopes: list[str],
+        code_verifier: str | None = None,
+    ) -> ExchangedGoogleTokens:
+        """The blocking exchange; call it from a worker thread (or via
+        exchange_code_for_tokens)."""
         flow = Flow.from_client_config(
             self._client_config(redirect_uri),
             scopes=[*self.IDENTITY_SCOPES, *scopes],
@@ -315,7 +330,23 @@ class GoogleOAuthManager:
         encrypted_refresh_token: str,
         scopes: list[str],
     ) -> RefreshedGoogleToken | None:
-        """Refresh access token using the connection's own granted scopes."""
+        """Refresh access token using the connection's own granted scopes.
+
+        The OAuth client is synchronous, so the blocking refresh runs in a
+        worker thread and never holds the event loop.
+        """
+        return await asyncio.to_thread(
+            self.refresh_access_token_sync, connection_id, encrypted_refresh_token, scopes,
+        )
+
+    def refresh_access_token_sync(
+        self,
+        connection_id: uuid.UUID,
+        encrypted_refresh_token: str,
+        scopes: list[str],
+    ) -> RefreshedGoogleToken | None:
+        """The blocking refresh; call it from a worker thread (or via
+        refresh_access_token) so a slow Google never freezes the loop."""
         try:
             refresh_token = self.encryption.decrypt(encrypted_refresh_token)['refresh_token']
 

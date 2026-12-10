@@ -42,7 +42,7 @@ from wi_web_service.expert_chats import actions, events, hooks, views
 from wi_web_service.expert_chats.expert_profile import format_price
 from wi_web_service.expert_onboarding.router import fail
 
-from . import to_teach
+from . import google, to_teach
 from .schemas import (
     AvailabilityIn,
     AvailabilityOut,
@@ -52,7 +52,6 @@ from .schemas import (
     ClientAvatar,
     ConsultationOut,
     ConsultationsPageOut,
-    GoogleCalendarOut,
     TimeOffIn,
     TimeOffOut,
     ToTeachItemOut,
@@ -254,11 +253,25 @@ async def calendar(
         return CalendarOut(
             timezone=zone,
             availability=_availability_out(availability) if availability else None,
-            google=GoogleCalendarOut(),
+            google=await google.status(session, expert),
             next=_out(next_row, zone, now) if next_row else None,
             days=[CalendarDayOut(date=day, consultations=by_day[day]) for day in sorted(by_day)],
             month=None,
         )
+
+
+@router.post("/calendar/google/disconnect", status_code=204)
+async def disconnect_google_calendar(user: User = CurrentUser) -> Response:
+    """Calendar stops using Google: the connection itself is kept (the Wi
+    agent may use it) and events already created stay in the calendar."""
+    async with db_manager.session() as session:
+        expert = await _expert(session, user)
+        expert.calendar_google_connection_id = None
+        expert_id = expert.id
+        await session.flush()
+    await google.invalidate(expert_id)
+    await google.forget_error(expert_id)
+    return Response(status_code=204)
 
 
 @router.get("/consultations", response_model=ConsultationsPageOut)
@@ -374,7 +387,10 @@ async def cancel_consultation(consultation_id: str, user: User = CurrentUser) ->
         row = await _one_row(session, expert.id, row_id)
         out = _out(row, zone, now)
         expert_user_id = expert.user_id
+        expert_id = expert.id
         chat_id = consultation.chat_id
+    await google.invalidate(expert_id)
+    google.schedule_delete(row_id)
     if line is not None and chat is not None:
         await hooks.notify_saved(chat, [line])
     await events.safely("consultation_changed", events.consultation_changed(

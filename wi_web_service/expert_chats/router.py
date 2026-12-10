@@ -33,6 +33,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from wi_common.db.models import User
 from wi_common.db.session import db_manager
 from wi_web_service.config import get_settings
+from wi_web_service.expert_calendar import google as google_calendar
 from wi_web_service.expert_calendar import to_teach as to_teach_view
 from wi_web_service.expert_onboarding.router import fail
 
@@ -304,6 +305,8 @@ async def pick_slot(chat_id: str, message_id: str, body: PickIn, user: User = Cu
                   booked=views.message_out(access.chat, outcome.booked, "user"))
     await hooks.notify_saved(access.chat, outcome.saved)
     if outcome.consultation is not None:
+        await google_calendar.invalidate(access.chat.expert_id)
+        google_calendar.schedule_create(outcome.consultation.id)
         await events.safely("consultation_changed", events.consultation_changed(
             access.expert_user_id, str(outcome.consultation.id),
             str(outcome.consultation.chat_id) if outcome.consultation.chat_id else None, "booked",

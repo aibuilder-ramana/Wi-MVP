@@ -64,6 +64,13 @@ def _signed_in_page(page: str, title: str, extra_head: str = "") -> str:
     return _app_page(title, body, _file("drawer.js") + _file(f"{page}.js"), extra_head)
 
 
+def render_expert_google_calendar_page(csrf: str) -> str:
+    """The expert's own disclosure before Google's consent screen (G01). It
+    says what Wi reads and writes for Calendar - see 00-producto.md §3."""
+    body = _fill("expert_google_calendar.html", csrf=escape(csrf))
+    return _app_page("Connect Google Calendar", body, extra_head=_file("login_style.html"))
+
+
 def render_google_consent_page(sources: str) -> str:
     """Wi's own in-context disclosure before Google's consent screen - see
     main.py's /connect/google docstring for why this exists as a separate

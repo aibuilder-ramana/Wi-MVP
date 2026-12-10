@@ -1,0 +1,16 @@
+<div class="login-wrap">
+  <img class="login-logo" src="/static/wi-logo.png" alt="Wi" width="56" height="54">
+  <h1>Connect Google Calendar</h1>
+  <p class="login-sub">Wi will read when you're busy so it doesn't offer those times,
+  and will add each consultation to your calendar (and remove it if you cancel).</p>
+  <p class="login-sub">Wi only uses your events to know when you're busy: it doesn't keep
+  their details or change anything else in your calendar. Only the account you connect
+  here is used for Calendar.</p>
+  <form method="post" action="/experts/calendar/google/connect">
+    <input type="hidden" name="csrf" value="@@csrf@@">
+    <div style="display:flex;gap:12px;margin-top:4px">
+      <button class="btn-dark" style="flex:1" type="submit">Continue with Google</button>
+      <a href="/experts/calendar" style="flex:none;display:flex;align-items:center;padding:0 18px;color:#6b6558;font-size:13.5px">Not now</a>
+    </div>
+  </form>
+</div>

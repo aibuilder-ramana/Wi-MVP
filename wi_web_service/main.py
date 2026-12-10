@@ -47,6 +47,7 @@ from .auth.session import (
 from .config import get_settings
 from .csp import StrictCSPMiddleware
 from .expert import router as expert_router
+from .expert_calendar.google_routes import router as expert_calendar_google_router
 from .expert_calendar.router import router as expert_calendar_router
 from .expert_chats.internal import router as expert_chats_internal_router
 from .expert_chats.links import router as expert_chats_links_router
@@ -160,6 +161,7 @@ app.include_router(expert_chats_internal_router)
 app.include_router(expert_chats_links_router)
 app.include_router(expert_chats_router)
 app.include_router(expert_calendar_router)
+app.include_router(expert_calendar_google_router)
 app.include_router(expert_google_router)
 app.include_router(expert_google_callback_router)
 app.include_router(expert_front_router)

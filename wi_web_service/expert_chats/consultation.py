@@ -45,6 +45,7 @@ from wi_common.db.models import (
 from wi_common.db.session import db_manager
 from wi_common.utils.timezones import valid_timezone
 from wi_web_service.config import get_settings
+from wi_web_service.expert_calendar import google
 from wi_web_service.expert_calendar.slots import Availability, DateRange, Interval, free_slots
 from wi_web_service.expert_onboarding.router import fail
 
@@ -173,15 +174,17 @@ async def _time_off(session: AsyncSession, expert_id: uuid.UUID, zone_name: str,
     return [DateRange(row.starts_on, row.ends_on) for row in rows]
 
 
-async def _free_slots(session: AsyncSession, expert_id: uuid.UUID, duration_minutes: int,
-                      now: datetime, want: int = 3) -> list[datetime]:
+async def _free_slots(  # noqa: PLR0913 - the booking's context, passed by name
+                      session: AsyncSession, expert_id: uuid.UUID, duration_minutes: int,
+                      now: datetime, want: int = 3, google_busy: list[Interval] | None = None) -> list[datetime]:
     availability = await session.get(ExpertAvailability, expert_id)
     if availability is None:
         return []
-    busy = await _busy_intervals(session, expert_id, now)
+    booked = await _busy_intervals(session, expert_id, now)
     time_off = await _time_off(session, expert_id, availability.timezone, now)
     return free_slots(
-        availability=_slots_availability(availability), time_off=time_off, busy=busy, booked=busy,
+        availability=_slots_availability(availability), time_off=time_off,
+        busy=[*booked, *(google_busy or [])], booked=booked,
         duration_minutes=duration_minutes, now=now, horizon_days=HORIZON_DAYS, want=want,
     )
 
@@ -210,18 +213,18 @@ def _fixed_starts(now: datetime, zone_name: str, duration_minutes: int, busy: li
 
 async def _renewal(  # noqa: PLR0913 - one call site; the names are the context it needs
         session: AsyncSession, chat: ExpertChat, duration_minutes: int, display_zone: str,
-        now: datetime, first_name: str,
+        now: datetime, first_name: str, google_busy: list[Interval] | None = None,
 ) -> tuple[list[dict[str, str]], str | None]:
     """A fresh proposal after a taken time: the next free times, or the
     no-free-times text when there is nothing left."""
     availability = await session.get(ExpertAvailability, chat.expert_id)
     if availability is not None:
-        starts = await _free_slots(session, chat.expert_id, duration_minutes, now)
+        starts = await _free_slots(session, chat.expert_id, duration_minutes, now, google_busy=google_busy)
         if starts:
             return _options(starts, display_zone), None
         return [], no_free_times_text(first_name)
     busy = await _busy_intervals(session, chat.expert_id, now)
-    starts = _fixed_starts(now, display_zone, duration_minutes, busy)
+    starts = _fixed_starts(now, display_zone, duration_minutes, [*busy, *(google_busy or [])])
     if starts:
         return _options(starts, display_zone), None
     return [], no_free_times_text(first_name)
@@ -242,10 +245,11 @@ def _parse_start(option: dict[str, object]) -> datetime:
 
 async def _conflict(  # noqa: PLR0913 - one call site; the names are the context it needs
         session: AsyncSession, chat: ExpertChat, starts_at: datetime, ends_at: datetime,
-        duration_minutes: int, now: datetime,
+        duration_minutes: int, now: datetime, google_busy: list[Interval] | None = None,
 ) -> bool:
-    """Is the time still bookable? Overlap with a live consultation, past
-    start, or outside the availability (weekday, range, notice, day off, cap)."""
+    """Is the time still bookable? Overlap with a live consultation or the
+    last Google read, past start, or outside the availability (weekday,
+    range, notice, day off, cap)."""
     if starts_at <= now:
         return True
     overlap = (await session.execute(
@@ -257,6 +261,8 @@ async def _conflict(  # noqa: PLR0913 - one call site; the names are the context
         ).limit(1)
     )).first()
     if overlap is not None:
+        return True
+    if any(starts_at < item.ends_at and item.starts_at < ends_at for item in google_busy or []):
         return True
     availability = await session.get(ExpertAvailability, chat.expert_id)
     if availability is None:
@@ -301,11 +307,25 @@ def schedule_finish(chat_id: uuid.UUID, message_id: uuid.UUID, duration_minutes:
     twin.spawn(partial(finish, chat_id, message_id, duration_minutes), chat_id)
 
 
-async def finish(chat_id: uuid.UUID, message_id: uuid.UUID, duration_minutes: int) -> None:
+async def finish(chat_id: uuid.UUID, message_id: uuid.UUID, duration_minutes: int) -> None:  # noqa: C901, PLR0915
     """After the delay: the bubble gets its fixed text and the slots message
     comes right after. Nothing if the bubble is gone or was already marked
     failed as stale."""
     await asyncio.sleep(CONSULTATION_DELAY_SECONDS)
+    now = datetime.now(UTC)
+    calendar_enabled = get_settings().app.expert_calendar_enabled
+    google_busy: list[Interval] = []
+    google_connected = False
+    if calendar_enabled:
+        # Google is read before the chat's FOR UPDATE: never I/O with the lock taken.
+        async with db_manager.session() as pre_session:
+            expert_id = (await pre_session.execute(
+                select(ExpertChat.expert_id).where(ExpertChat.id == chat_id)
+            )).scalar_one_or_none()
+        if expert_id is not None:
+            async with db_manager.session() as pre_session:
+                prefetched = await google.prefetch_busy(pre_session, expert_id, now)
+            google_busy, google_connected = prefetched.intervals, prefetched.connected
     async with db_manager.session() as session:
         chat = (await session.execute(
             select(ExpertChat).where(ExpertChat.id == chat_id).with_for_update().execution_options(populate_existing=True)
@@ -313,19 +333,30 @@ async def finish(chat_id: uuid.UUID, message_id: uuid.UUID, duration_minutes: in
         message = await session.get(ExpertChatMessage, message_id, with_for_update=True, populate_existing=True)
         if chat is None or message is None or message.status != "pending":
             return
+        if calendar_enabled and expert_id is not None:
+            # Revalidate with what the prefetch left in the cache; no Google call under the lock.
+            revalidated = await google.prefetch_busy(session, chat.expert_id, now, cache_only=True)
+            google_busy = revalidated.intervals
         first_name = await actions.expert_first_name(session, chat.expert_id)
         user_zone = (await session.execute(select(User.timezone).where(User.id == chat.user_id))).scalar_one_or_none()
         expert_zone = (await session.execute(
             select(User.timezone).join(Expert, Expert.user_id == User.id).where(Expert.id == chat.expert_id)
         )).scalar_one_or_none()
         zone = resolve_zone(user_zone, expert_zone)
-        now = datetime.now(UTC)
         options: list[dict[str, str]] | None = None
         no_free: str | None = None
-        if get_settings().app.expert_calendar_enabled:
+        if calendar_enabled:
             availability = await session.get(ExpertAvailability, chat.expert_id)
             if availability is not None:
-                starts = await _free_slots(session, chat.expert_id, duration_minutes, now)
+                starts = await _free_slots(session, chat.expert_id, duration_minutes, now, google_busy=google_busy)
+                if starts:
+                    options = _options(starts, zone)
+                else:
+                    no_free = no_free_times_text(first_name)
+            elif google_connected:
+                # No availability but Google: skip its busy times and keep looking.
+                booked = await _busy_intervals(session, chat.expert_id, now)
+                starts = _fixed_starts(now, zone, duration_minutes, [*booked, *google_busy])
                 if starts:
                     options = _options(starts, zone)
                 else:
@@ -368,6 +399,12 @@ async def pick(  # noqa: C901, PLR0915 - one booking transaction, kept in one re
     `already_picked`, 422 `validation` (unknown option). `access` comes from
     load_chat_for(lock=True), so two taps never both win."""
     chat = access.chat
+    now = datetime.now(UTC)
+    calendar_enabled = get_settings().app.expert_calendar_enabled
+    google_busy: list[Interval] = []
+    if calendar_enabled:
+        # Prefetch before any lock: Google never runs with one taken.
+        google_busy = (await google.prefetch_busy(session, chat.expert_id, now)).intervals
     message = (await session.execute(
         select(ExpertChatMessage).where(ExpertChatMessage.id == message_id, ExpertChatMessage.chat_id == chat.id,
                                         ExpertChatMessage.kind == "slots")
@@ -386,14 +423,14 @@ async def pick(  # noqa: C901, PLR0915 - one booking transaction, kept in one re
         fail(422, "validation", field="duration")
     starts_at = _parse_start(option)
     ends_at = starts_at + timedelta(minutes=duration)
-    now = datetime.now(UTC)
-    calendar_enabled = get_settings().app.expert_calendar_enabled
 
     if calendar_enabled:
         # The expert's lock serializes bookings across different chats; the
         # unique partial index is the second barrier.
         await session.execute(select(Expert.id).where(Expert.id == chat.expert_id).with_for_update())
-        if await _conflict(session, chat, starts_at, ends_at, duration, now):
+        # Revalidate with the cache the prefetch filled; no Google call under the lock.
+        google_busy = (await google.prefetch_busy(session, chat.expert_id, now, cache_only=True)).intervals
+        if await _conflict(session, chat, starts_at, ends_at, duration, now, google_busy=google_busy):
             display_zone = meta.get("timezone")
             if not isinstance(display_zone, str) or not valid_timezone(display_zone):
                 user_zone = (await session.execute(select(User.timezone).where(User.id == chat.user_id))).scalar_one_or_none()
@@ -403,7 +440,9 @@ async def pick(  # noqa: C901, PLR0915 - one booking transaction, kept in one re
                 display_zone = resolve_zone(user_zone, expert_zone)
             first_name = await actions.expert_first_name(session, chat.expert_id)
             message.meta = {**meta, "picked": None, "expired": True}
-            options, no_free = await _renewal(session, chat, duration, display_zone, now, first_name)
+            options, no_free = await _renewal(
+                session, chat, duration, display_zone, now, first_name, google_busy=google_busy,
+            )
             if no_free is not None:
                 renewal = actions.new_message(chat.id, sender="system", kind="text", body=no_free)
             else:
