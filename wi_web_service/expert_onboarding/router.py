@@ -44,10 +44,11 @@ from wi_common.db.models import (
     User,
 )
 from wi_common.db.session import db_manager
+from wi_common.security.session import signed_in_row
+from wi_common.utils.linkedin import normalize_linkedin_url as _normalize_linkedin_url
 from wi_connectors.wi_linkedin import lookup_linkedin_profile
 
-from ..api.workspace import _normalize_linkedin_url
-from ..auth.session import CurrentUser, signed_in_row
+from ..auth.session import CurrentUser
 from ..config import get_settings
 from . import ai, resume, rules, state
 from .schemas import (

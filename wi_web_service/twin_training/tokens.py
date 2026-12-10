@@ -12,7 +12,7 @@ from typing import Any
 import jwt
 from jwt import PyJWTError
 
-from wi_web_service.auth.session import JWT_ALGORITHM
+from wi_common.security.session import JWT_ALGORITHM
 from wi_web_service.config import get_settings
 
 CHALLENGE_TTL_SECONDS = 30 * 60

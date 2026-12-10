@@ -1,13 +1,7 @@
-"""One shared async Redis connection, matching wi_common.db.session's
-db_manager singleton pattern - otp.py and rate_limit.py both need it.
+"""Compatibility re-export (S01): the shared Redis client now lives in
+wi_common.security.redis. Kept so existing callers/tests import the same
+object and cache_clear().
 """
-from functools import lru_cache
+from wi_common.security.redis import get_redis  # noqa: F401 - re-exported for old callers
 
-from redis.asyncio import Redis
-
-from ..config import get_settings
-
-
-@lru_cache
-def get_redis() -> Redis:
-    return Redis.from_url(get_settings().redis.url, decode_responses=True)
+__all__ = ["get_redis"]

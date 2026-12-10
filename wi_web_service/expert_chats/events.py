@@ -34,8 +34,8 @@ from starlette.types import Receive, Scope, Send
 
 from wi_common.db.models import Expert, ExpertChat, ExpertChatMessage
 from wi_common.db.session import db_manager
+from wi_common.security.redis import get_redis
 
-from ..auth import redis_client
 from . import actions, views
 from .access import Viewer, load_viewer_by_id
 from .schemas import (
@@ -75,7 +75,7 @@ def use_redis(client: Any) -> Any:
 
 
 def _redis() -> Redis:
-    return _redis_override[0] if _redis_override else redis_client.get_redis()
+    return _redis_override[0] if _redis_override else get_redis()
 
 
 def channel(user_id: uuid.UUID) -> str:

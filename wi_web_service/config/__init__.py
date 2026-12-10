@@ -8,6 +8,17 @@ from functools import lru_cache
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from wi_common.config import (
+    DEV_PLACEHOLDER_OTP_SECRET_KEY as _DEV_PLACEHOLDER_OTP_SECRET_KEY,
+)
+from wi_common.config import (
+    DEV_PLACEHOLDER_SECRET_KEY as _DEV_PLACEHOLDER_SECRET_KEY,
+)
+from wi_common.config import (
+    RedisConfig,
+    SessionConfig,
+)
+
 
 class AppConfig(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="", extra="ignore")
@@ -191,50 +202,6 @@ class MetaWhatsAppConfig(BaseSettings):
     # configured yet" - workspace.py omits the WhatsApp deep link in that
     # case rather than deep-linking to a blank number.
     display_number: str = Field(default="")
-
-
-class RedisConfig(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="", extra="ignore")
-
-    # Already provisioned to this service in docker-compose.yml - nothing
-    # in this codebase used it until OTP codes and rate-limit counters
-    # (auth/otp.py, auth/rate_limit.py) needed somewhere to keep short-lived
-    # state without a Postgres migration/cleanup job for data that's
-    # supposed to expire in minutes anyway.
-    url: str = Field(default="redis://localhost:6379/0", alias="REDIS_URL")
-
-
-_DEV_PLACEHOLDER_SECRET_KEY = "dev-only-change-me"  # noqa: S105 - dev placeholder; production refuses to start with it
-_DEV_PLACEHOLDER_OTP_SECRET_KEY = "dev-only-change-me-otp"  # noqa: S105 - dev placeholder; production refuses to start with it
-
-
-class SessionConfig(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="SESSION_", extra="ignore")
-
-    # Signs the JWT session cookie (auth/session.py) - must be set to a
-    # real secret in any real deployment. The default here is
-    # deliberately obviously-a-placeholder rather than silently insecure -
-    # Settings._require_real_secrets_outside_dev below refuses to start
-    # outside development if this default is ever actually still in effect,
-    # since a session-cookie secret leaking into source control on GitHub
-    # is a forgeable-login bug, not just a config nit.
-    secret_key: str = Field(default=_DEV_PLACEHOLDER_SECRET_KEY)
-    max_age_days: int = Field(default=30, ge=1)
-    # Signs the stateless HMAC OTP codes (auth/otp.py) - deliberately a
-    # separate secret from secret_key above, so a compromise of one
-    # doesn't also compromise the other. Same "must be set for real use"
-    # expectation, enforced the same way.
-    otp_secret_key: str = Field(default=_DEV_PLACEHOLDER_OTP_SECRET_KEY)
-    # This service answers on two custom domains (beta.getwi.app and
-    # demo.getwi.app - same backend, same user DB, same JWT secret).
-    # Without this, set_cookie's default (no Domain attribute at all) is
-    # a host-only cookie - confirmed live as a real bug: a session
-    # established on one subdomain is invisible on the other, so
-    # /circle (demo.getwi.app) looked "broken" (redirected to /login)
-    # for someone already signed in on beta.getwi.app. Empty default is
-    # correct for local dev (plain localhost, no subdomain to share
-    # across); set to ".getwi.app" in production.
-    cookie_domain: str = Field(default="")
 
 
 class ServiceUrlsConfig(BaseSettings):
