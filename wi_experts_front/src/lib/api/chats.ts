@@ -97,7 +97,8 @@ export async function startConsultation(chatId: string, durationMinutes: number)
   return apiJson<ConsultationOut>(`/api/chats/${enc(chatId)}/consultation`, "POST", { duration_minutes: durationMinutes });
 }
 
-/** Pick one of the three times of a `slots` message (simulated). 409 `already_picked` if one was picked already. */
+/** Pick one of the times of a `slots` message (simulated). 409 `already_picked` if one was picked already,
+ * 409 `slot_taken` if someone else booked that time (the server commits a fresh proposal). */
 export async function pickSlotOption(chatId: string, messageId: string, optionId: string): Promise<PickOut> {
   return apiJson<PickOut>(`/api/chats/${enc(chatId)}/slots/${enc(messageId)}`, "POST", { option_id: optionId });
 }

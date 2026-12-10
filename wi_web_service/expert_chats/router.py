@@ -33,6 +33,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from wi_common.db.models import User
 from wi_common.db.session import db_manager
 from wi_web_service.config import get_settings
+from wi_web_service.expert_calendar import to_teach as to_teach_view
 from wi_web_service.expert_onboarding.router import fail
 
 from ..auth.session import CurrentUser
@@ -79,13 +80,19 @@ async def me(user: User = CurrentUser) -> MeOut:
     async with db_manager.session() as session:
         viewer = await load_viewer(session, user)
         twin = await actions.current_twin(session, viewer)
+        to_teach = 0
+        if (viewer.is_expert and viewer.expert_id is not None
+                and get_settings().app.expert_twin_training_enabled
+                and get_settings().app.expert_calendar_enabled):
+            to_teach = await to_teach_view.count(session, viewer.expert_id)
     name = user.name
     return MeOut(
         user=MeUser(id=str(user.id), first_name=views.first_word(name), name=name,
                     avatar=views.avatar(user.avatar_url, name or views.NO_NAME_USER)),
         is_expert=viewer.is_expert,
         # Read-only: an expert whose first chat has not opened yet has no twin row (id null, on).
-        twin=MeTwin(id=str(twin.id) if twin else None, enabled=twin.enabled if twin else True)
+        twin=MeTwin(id=str(twin.id) if twin else None, enabled=twin.enabled if twin else True,
+                    to_teach=to_teach)
         if viewer.is_expert else None,
     )
 
@@ -95,8 +102,10 @@ async def list_chats(user: User = CurrentUser) -> ChatsOut:
     async with db_manager.session() as session:
         viewer = await load_viewer(session, user)
         chats = await views.load_summaries(session, viewer)
+        # With Calendar, "Today" lives in the Calendar tab; Home no longer sends it.
         today = (await views.today_consultations(session, viewer)
-                 if get_settings().app.expert_home_enabled and viewer.is_expert else None)
+                 if (get_settings().app.expert_home_enabled
+                     and not get_settings().app.expert_calendar_enabled and viewer.is_expert) else None)
         moved = await actions.mark_delivered(session, viewer)
     await events.safely("ticks", events.ticks_changed(moved))
     return ChatsOut(chats=chats, today=today)
@@ -286,7 +295,17 @@ async def pick_slot(chat_id: str, message_id: str, body: PickIn, user: User = Cu
     async with db_manager.session() as session:
         access = await load_chat_for(session, user, chat_uuid, lock=True)
         _only_the_user(access)
-        slots, booked = await consultation.pick(session, access, message_uuid, body.option_id)
-        out = PickOut(slots=views.message_out(access.chat, slots, "user"), booked=views.message_out(access.chat, booked, "user"))
-    await hooks.notify_saved(access.chat, [slots, booked])
+        outcome = await consultation.pick(session, access, message_uuid, body.option_id)
+    if isinstance(outcome, consultation.PickConflict):
+        # The fresh proposal was committed with the expired one: publish it before the 409.
+        await hooks.notify_saved(access.chat, outcome.saved)
+        fail(409, "slot_taken")
+    out = PickOut(slots=views.message_out(access.chat, outcome.slots, "user"),
+                  booked=views.message_out(access.chat, outcome.booked, "user"))
+    await hooks.notify_saved(access.chat, outcome.saved)
+    if outcome.consultation is not None:
+        await events.safely("consultation_changed", events.consultation_changed(
+            access.expert_user_id, str(outcome.consultation.id),
+            str(outcome.consultation.chat_id) if outcome.consultation.chat_id else None, "booked",
+        ))
     return out

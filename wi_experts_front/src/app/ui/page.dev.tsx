@@ -188,11 +188,12 @@ function ChatListDemo() {
             selected={selected.includes(c.id)}
             onPress={() => (mode ? toggle(c.id) : undefined)}
             onLongPress={() => toggle(c.id)}
+            action={c.id === "none" ? { label: "Open", onClick: noop } : undefined}
           />
         ))}
       </ul>
       <p className="caption m-0 px-4 py-3 text-text-muted">
-        Long-press (or right-click) a row to select. Select all chats leaves only the twin toggle.
+        Long-press (or right-click) a row to select. Select all chats leaves only the twin toggle. The “Wi user” row shows the optional action slot (“Open”).
       </p>
     </div>
   );

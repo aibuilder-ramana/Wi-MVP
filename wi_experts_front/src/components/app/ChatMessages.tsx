@@ -23,7 +23,7 @@ function PlainText({ text }: { text: string }) {
  * can pick: the expert sees the same times, locked.
  */
 function SlotsFooter({ chatId, message, readOnly }: { chatId: string; message: Message; readOnly: boolean }) {
-  const { options, timezone, picked } = readSlots(message);
+  const { options, timezone, picked, expired } = readSlots(message);
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [error, setError] = useState<string | undefined>();
 
@@ -32,7 +32,8 @@ function SlotsFooter({ chatId, message, readOnly }: { chatId: string; message: M
     setError(undefined);
     const result = await pickSlot(chatId, message.id, optionId);
     setPendingId(null);
-    if (result === "error") setError("We couldn't book that time. Please try again.");
+    if (result === "slot_taken") setError("That time was just taken. Here are new times.");
+    else if (result === "error") setError("We couldn't book that time. Please try again.");
   };
 
   return (
@@ -41,8 +42,8 @@ function SlotsFooter({ chatId, message, readOnly }: { chatId: string; message: M
       picked={picked}
       timezone={timezone}
       pendingId={pendingId}
-      disabled={readOnly}
-      error={error}
+      disabled={readOnly || expired}
+      error={expired ? "These times are no longer available." : error}
       onPick={(id) => void pick(id)}
     />
   );

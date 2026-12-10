@@ -4,7 +4,7 @@ import type { ButtonHTMLAttributes, ReactNode } from "react";
 import { cn } from "./cn";
 import { Spinner } from "./Spinner";
 
-type Variant = "primary" | "secondary" | "link";
+type Variant = "primary" | "secondary" | "link" | "danger";
 /** default = 52px; compact = 42px (20% shorter) for in-content CTAs of lower rank. */
 type Size = "default" | "compact";
 
@@ -29,6 +29,7 @@ const base =
 const layout: Record<Variant, string> = {
   primary: "w-full rounded-lg",
   secondary: "w-full rounded-lg",
+  danger: "w-full rounded-lg",
   link: "link-text min-h-touch self-center px-2",
 };
 
@@ -42,6 +43,7 @@ const sizes: Record<Size, string> = {
 const colors: Record<Variant, string> = {
   primary: "bg-brand-blue text-white hover:text-white",
   secondary: "border border-border-control bg-surface-card text-ink hover:text-ink",
+  danger: "bg-danger text-white hover:text-white",
   link: "text-brand-blue hover:text-ink",
 };
 

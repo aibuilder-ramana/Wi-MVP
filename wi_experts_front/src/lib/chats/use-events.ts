@@ -24,11 +24,12 @@ import {
   applyTicksEvent,
   applyTypingEvent,
   getChatsState,
+  loadChatList,
   resyncSince,
   setConnection,
   type StopReason,
 } from "./store";
-import type { ChatEvent, MessageEvent, TicksEvent, TypingEvent } from "./types";
+import type { ChatEvent, ConsultationChangedEvent, MessageEvent, TicksEvent, TypingEvent } from "./types";
 
 const BACKOFF_MS = [1_000, 2_000, 4_000, 8_000, 16_000, 30_000];
 /** Keep the stream this long after the last screen lets go (a navigation unmounts and mounts again). */
@@ -77,6 +78,17 @@ function connect() {
   es.addEventListener("ticks", handler<TicksEvent>(applyTicksEvent));
   es.addEventListener("typing", handler<TypingEvent>(applyTypingEvent));
   es.addEventListener("chat", handler<ChatEvent>(applyChatEvent));
+  // A consultation changed (booked, seen, canceled): refresh the list so
+  // "Needs you" follows, and let the Calendar screen (N06) refresh too.
+  es.addEventListener("consultation_changed", (event) => {
+    void loadChatList();
+    try {
+      const detail = JSON.parse((event as globalThis.MessageEvent<string>).data) as ConsultationChangedEvent;
+      window.dispatchEvent(new CustomEvent("wi:consultation-changed", { detail }));
+    } catch {
+      // A frame we can't read: the list refetch still runs.
+    }
+  });
   // The training source reader lives outside the chat store: pass its event to
   // the screens that care without touching chat state.
   es.addEventListener("twin_source", (event) => {

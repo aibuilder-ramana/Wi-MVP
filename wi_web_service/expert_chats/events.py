@@ -38,7 +38,15 @@ from wi_common.db.session import db_manager
 from ..auth import redis_client
 from . import actions, views
 from .access import Viewer, load_viewer_by_id
-from .schemas import ChatEvent, ChatSummary, MessageEvent, Role, TicksEvent, TypingEvent
+from .schemas import (
+    ChatEvent,
+    ChatSummary,
+    ConsultationChangedEvent,
+    MessageEvent,
+    Role,
+    TicksEvent,
+    TypingEvent,
+)
 
 logger = logging.getLogger("wi_web_service.expert_chats")
 
@@ -303,6 +311,15 @@ async def ticks_changed(chat_ids: Iterable[uuid.UUID]) -> None:
 async def chats_changed(user_id: uuid.UUID, summaries: Iterable[ChatSummary]) -> None:
     """Rows of one user's list changed (pin, twin switch, read): `chat` to that user's tabs."""
     await publish_frames({user_id: [frame("chat", ChatEvent(chat=summary)) for summary in summaries]})
+
+
+async def consultation_changed(user_id: uuid.UUID, consultation_id: str, chat_id: str | None,
+                               status: str) -> None:
+    """A consultation was booked, seen or canceled: the expert's Calendar and
+    "Needs you" refetch. `status` is "booked" or "canceled" (validated by the schema)."""
+    await publish([user_id], "consultation_changed", ConsultationChangedEvent(
+        consultation_id=consultation_id, chat_id=chat_id, status=status,  # type: ignore[arg-type]
+    ))
 
 
 async def deliver_on_connect(user_id: uuid.UUID) -> None:

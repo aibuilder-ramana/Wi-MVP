@@ -27,6 +27,7 @@ export function ChatListItem({
   youAsked = false,
   selectionMode = false,
   selected = false,
+  action,
   onPress,
   onLongPress,
 }: {
@@ -49,6 +50,8 @@ export function ChatListItem({
   youAsked?: boolean;
   selectionMode?: boolean;
   selected?: boolean;
+  /** An optional quiet action at the bottom-right of the row ("Open"); its own button, never nested. */
+  action?: { label: string; onClick: () => void };
   /** Tap (open the chat, or toggle the row in selection mode). */
   onPress: () => void;
   onLongPress?: () => void;
@@ -80,7 +83,7 @@ export function ChatListItem({
 
   const hasUnread = unread > 0;
   return (
-    <li className="list-none">
+    <li className="relative list-none">
       <button
         type="button"
         aria-pressed={selectionMode ? selected : undefined}
@@ -108,6 +111,7 @@ export function ChatListItem({
         onPointerCancel={cancel}
         className={cn(
           "flex min-h-touch w-full select-none items-center gap-3 border-b border-border-subtle px-4 py-3 text-left text-ink focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-blue",
+          action && "pb-12",
           selected ? "bg-tint-selected" : "bg-surface-card hover:bg-tint-selected",
         )}
       >
@@ -164,6 +168,18 @@ export function ChatListItem({
           </span>
         </span>
       </button>
+      {action && (
+        <button
+          type="button"
+          onClick={(event) => {
+            event.stopPropagation();
+            action.onClick();
+          }}
+          className="action-text absolute right-2 bottom-1 inline-flex min-h-touch items-center rounded-md px-2 text-brand-blue focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue"
+        >
+          {action.label}
+        </button>
+      )}
     </li>
   );
 }

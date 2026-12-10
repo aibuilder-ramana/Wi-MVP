@@ -13,6 +13,8 @@ export interface SlotsMeta {
   timezone: string | null;
   /** The `id` of the picked option, or null while none is. */
   picked: string | null;
+  /** The server replaced this proposal after a taken time: its options are no longer usable. */
+  expired: boolean;
 }
 
 /** Reads `meta` defensively: anything unexpected is left out. */
@@ -28,5 +30,6 @@ export function readSlots(message: Message): SlotsMeta {
     options,
     timezone: typeof meta.timezone === "string" ? meta.timezone : null,
     picked: typeof meta.picked === "string" ? meta.picked : null,
+    expired: meta.expired === true,
   };
 }

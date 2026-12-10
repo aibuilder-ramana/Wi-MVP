@@ -396,12 +396,13 @@ export async function bookConsultation(chatId: string, durationMinutes: number):
   }
 }
 
-export type PickResult = "ok" | "already_picked" | "error";
+export type PickResult = "ok" | "already_picked" | "slot_taken" | "error";
 
 /**
  * The user taps one of the three times. The answer brings the `slots` message (same id, now with `meta.picked`:
  * it replaces the one in the thread) and the "booked" line. `already_picked` (409): another tab got there first,
- * so the chat is reloaded to show what was picked.
+ * so the chat is reloaded to show what was picked. `slot_taken` (409): someone else booked it; the server
+ * committed a fresh proposal, so the chat is reloaded and the stream also brings the new message.
  */
 export async function pickSlot(chatId: string, messageId: string, optionId: string): Promise<PickResult> {
   try {
@@ -412,6 +413,10 @@ export async function pickSlot(chatId: string, messageId: string, optionId: stri
     if (error instanceof ApiError && error.code === "already_picked") {
       void loadChat(chatId);
       return "already_picked";
+    }
+    if (error instanceof ApiError && error.code === "slot_taken") {
+      void loadChat(chatId);
+      return "slot_taken";
     }
     return "error";
   }
