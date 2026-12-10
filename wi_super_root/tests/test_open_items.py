@@ -26,7 +26,7 @@ from wi_super_root.agent.waiting import store as pending
 from wi_super_root.config import get_settings
 
 # The real functions - conftest stubs them for every other test.
-REAL = {name: getattr(open_items, name) for name in ("open_item", "park_older", "resume_offer")}
+REAL = {name: getattr(open_items, name) for name in ("open_item", "park_older", "resume_offer", "mark_skipped")}
 USER = uuid.uuid4()
 _clock = itertools.count()
 

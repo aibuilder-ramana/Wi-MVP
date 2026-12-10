@@ -85,10 +85,14 @@ def _no_open_items_in_the_database(monkeypatch):
     async def remember_sent(buttons, wamid):
         return None
 
+    async def mark_skipped(user_id):
+        return None
+
     monkeypatch.setattr(open_items, "open_item", open_item)
     monkeypatch.setattr(open_items, "park_older", park_older)
     monkeypatch.setattr(open_items, "resume_offer", resume_offer)
     monkeypatch.setattr(open_items, "remember_sent", remember_sent)
+    monkeypatch.setattr(open_items, "mark_skipped", mark_skipped)
 
 
 @pytest.fixture(autouse=True)
