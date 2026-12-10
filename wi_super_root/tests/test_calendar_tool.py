@@ -662,3 +662,28 @@ async def test_a_new_event_names_the_calendar_it_goes_on(world, monkeypatch):
                         when_said="20 Nov at 1pm", attendees=["a@example.test"], from_account="me@work.test",
                         state={"messages": [HumanMessage("review on 20 Nov at 1pm with a@example.test")]})
     assert "on me@work.test's calendar" in text and world.drafts[0][1]["account"] == "me@work.test"
+
+
+# --- the user's own answer to an invite, in every listing ------------------------------------------
+
+@pytest.mark.parametrize(("status", "shown"), [
+    ("needsAction", "(invite from lead@example.test - you haven't replied yet)"),
+    ("declined", "(invite from lead@example.test - you declined)"),
+    ("tentative", "(invite from lead@example.test - you said maybe)"),
+    ("accepted", "(invite from lead@example.test - you accepted)"),
+])
+def test_an_invite_shows_whether_the_user_has_answered_it(status, shown):
+    event = {**INVITE, "attendees": [INVITE["attendees"][0], {**INVITE["attendees"][1], "responseStatus": status}]}
+    assert cal.event_line(event).endswith(shown)
+
+
+def test_the_users_own_events_say_nothing_about_replies():
+    own = {**INVITE, "organizer": {"email": "me@example.test", "self": True}}
+    assert "invite" not in cal.event_line(own) and "replied" not in cal.event_line(own)
+    assert "invite" not in cal.event_line({**INVITE, "attendees": []})
+
+
+async def test_listing_upcoming_events_shows_an_unanswered_invite(world):
+    world.calendar.items = [INVITE]
+    text, _ = await run(cal.get_upcoming_events)
+    assert "you haven't replied yet" in text
