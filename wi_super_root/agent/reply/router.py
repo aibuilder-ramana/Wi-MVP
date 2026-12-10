@@ -27,6 +27,12 @@ missing details) it also writes the complete request, the original with
 the answers in ("Prepare for an LLD interview for a backend role in 2
 weeks"), and `rest`: a new request in the same message, if any.
 
+It also says how sure it is (0-100) that its reading - the decision, the
+item and the answer - is right. Below SURE_ENOUGH, Wi doesn't act on it:
+it asks, with every waiting item as a button and [Something new]
+(reply/handle.py). Every waiting item is read - those that timed out too,
+marked so; one of those is only answered after the user picks it.
+
 What happens next is reply/handle.py. Judged by meaning, not by matching
 words ("book it", a thumbs-up and "haan" are all yeses).
 """
@@ -52,8 +58,9 @@ DECISIONS = ("answer", "modify", "which", "check", "repeat", "ack", "rubbish", "
 MAX_OUTPUT_TOKENS = 500
 ACK_MAX_CHARS = 200
 WORDS_FOUND = 0.6             # share of an answer's words that must be in the message
+SURE_ENOUGH = 90              # below this, Wi asks which item (or something new) instead of acting
 
-_PROMPT = """A personal WhatsApp assistant, Wi, may be waiting for the user's answer to some things: drafts it showed them (an email, a calendar event, a food order...), questions it asked (about a reminder, details it needs, clarifying questions before answering) or an offer. You get the waiting items (newest first, maybe none), what each possible answer to each item means, the last few messages, and the user's new message. Decide what the new message is.
+_PROMPT = """A personal WhatsApp assistant, Wi, may be waiting for the user's answer to some things: drafts it showed them (an email, a calendar event, a food order...), questions it asked (about a reminder, details it needs, clarifying questions before answering) or an offer. You get the waiting items (newest first, maybe none; some marked "(timed out ...)" - asked a while ago and never answered, still waiting), what each possible answer to each item means, the last few messages, and the user's new message. Decide what the new message is.
 
 "decision":
 - "answer" - it answers one or more waiting items: "yes", "send it", "book it", "go ahead", "no", "cancel", "the second one", "all future ones", a thumbs-up, the details Wi asked for, "just suggest", in any language or wording. "answers" has one entry per item it answers.
@@ -77,7 +84,8 @@ Rules:
 
 "answers": for "answer", "modify" and "check", a list of {"item": its id, "answer": the code, "words": ..., "request": ...}; [] otherwise. "words" are the exact words of the new message that give this answer, copied character for character ("yes send it", "tomorrow", "Kerala, 4 days") - never words of the "rest". "request" is only for an item whose answers include "g", "s" or "m" (details, clarifying questions, the plan offer) - the complete request in the user's words, the original with their answers in, as one sentence ("Prepare for an LLD interview for a backend role in 2 weeks"); otherwise "".
 "rest": for "answer", a new request in the same message that answers nothing waiting ("yes send it, and what's on tomorrow?" -> "what's on tomorrow?"). Otherwise "".
-"reply": only for "ack". Otherwise ""."""
+"reply": only for "ack". Otherwise "".
+"sure": how sure you are, 0-100, that your whole reading is right - the decision, the item and the answer. 95+ only when no other reading is reasonable: "yes" right after Wi showed one draft; "what's the weather?" with only an email question waiting. Lower it whenever the message could be for a different waiting item, could be new instead of an answer (or an answer instead of new), or names nothing and several items could take it. Below 90 Wi asks the user, with every waiting item as a button - so when in doubt, say so. Timed-out items: pick one only if the message clearly is about it."""
 
 _FORMAT = {
     "type": "json_schema",
@@ -87,7 +95,7 @@ _FORMAT = {
         "schema": {
             "type": "object",
             "additionalProperties": False,
-            "required": ["decision", "answers", "rest", "reply"],
+            "required": ["decision", "answers", "rest", "reply", "sure"],
             "properties": {
                 "decision": {"type": "string", "enum": list(DECISIONS)},
                 "answers": {"type": "array", "items": {
@@ -97,6 +105,7 @@ _FORMAT = {
                 }},
                 "rest": {"type": "string"},
                 "reply": {"type": "string"},
+                "sure": {"type": "integer"},
             },
         },
     },
@@ -113,6 +122,7 @@ class Decision:
     rest: str = ""                # a new request in the same message
     reply: str = ""               # for ack: Wi's short reply
     more: tuple["Decision", ...] = ()   # the same message's answers to other items, in order
+    sure: int = 100               # the router's confidence (0-100); a tap or a swipe-reply is 100
 
     def note(self) -> str | None:
         """The note put in front of the message for the agent - only for a
@@ -133,7 +143,8 @@ def _items_text(items: Sequence[Item]) -> str:
     blocks = []
     for item in items:
         answers = "; ".join(f'"{code}" = {meaning}' for code, meaning in item.answers)
-        blocks.append(f"- item {item.ref}: {item.text}\n  answers: {answers}")
+        late = " (timed out - asked a while ago, never answered)" if item.timed_out else ""
+        blocks.append(f"- item {item.ref}{late}: {item.text}\n  answers: {answers}")
     return "\n".join(blocks)
 
 
@@ -193,7 +204,22 @@ def _check(data: dict[str, Any], items: Sequence[Item]) -> tuple[Decision, str]:
     return Decision("check", item.ref, answer, request=str(match.get("request") or "").strip()), ""
 
 
-def checked(raw: str, items: Sequence[Item], message: str | None = None) -> tuple[Decision, str]:  # noqa: PLR0911, C901 - one return per decision
+def _sure(data: dict[str, Any]) -> int:
+    """The model's confidence, 0-100. Missing (an old reply without it): 100,
+    as before - the strict schema always asks for it."""
+    try:
+        return max(0, min(100, int(data.get("sure", 100))))
+    except (TypeError, ValueError):
+        return 0
+
+
+def checked(raw: str, items: Sequence[Item], message: str | None = None) -> tuple[Decision, str]:
+    """_checked(), with the model's confidence on the decision."""
+    decision, problem = _checked(raw, items, message)
+    return replace(decision, sure=_sure(json.loads(raw))), problem
+
+
+def _checked(raw: str, items: Sequence[Item], message: str | None = None) -> tuple[Decision, str]:  # noqa: PLR0911, C901 - one return per decision
     """parse(), plus what was wrong when the model named an item that isn't
     waiting or an answer that item doesn't take ("" when nothing was) - so
     decide() can give it one more try before asking "which one?". With the

@@ -13,10 +13,14 @@ next to it; this is the shared part:
   tap on interview questions was taken as a waiting email's content).
 - A typed reply is matched against every open item (confirm.py), the
   newest unparked one first.
+- Each message that carries an item's buttons has its WhatsApp id saved on
+  the item (remember_sent), so a swipe-reply to that message goes exactly to
+  that item too (reply/handle.for_swipe).
 - When nothing new was asked and an item is parked, Wi asks once:
   "... is still waiting - want to finish it?" [Finish it] [Drop it].
   Nothing is ever settled by a silent guess.
 """
+import json
 import logging
 import re
 import uuid
@@ -24,6 +28,9 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
+
+from sqlalchemy import String, cast, func, literal, or_, update
+from sqlalchemy.dialects.postgresql import JSONB
 
 from wi_common.db.models import PendingActionStatus, PendingAgentAction
 from wi_common.db.session import db_manager
@@ -124,11 +131,35 @@ async def find(user_id: uuid.UUID, ref: str) -> PendingAgentAction | None:
 
 
 def _timed_out(item: PendingAgentAction, now: datetime) -> bool:
-    """Waited past its time with no answer - not done, not cancelled. The
-    retention sweep marks these EXPIRED with timed_out (and keeps them)."""
-    if item.status == PendingActionStatus.PENDING:
-        return item.expires_at < now
-    return item.status == PendingActionStatus.EXPIRED and bool((item.payload or {}).get("timed_out"))
+    return pending.timed_out(item, now)
+
+
+async def remember_sent(buttons: Sequence[Any], wamid: str | None) -> None:
+    """The WhatsApp id of a message that carried items' buttons, saved on
+    those items: a swipe-reply to that message quotes the id, and goes to
+    the item (reply/handle.for_swipe). Best effort - a failure only means a
+    swipe-reply is read like any typed reply."""
+    refs = {tap[0] for b in buttons if (tap := parse_tap(str((b or {}).get("id") or "")))}
+    if not refs or not wamid:
+        return
+    # One UPDATE appending the id in place, so a change to the item's payload
+    # made at the same moment (parked, a tap) is never overwritten.
+    added = func.coalesce(PendingAgentAction.payload["wamids"], cast(literal("[]"), JSONB)).op("||")(
+        cast(literal(json.dumps([wamid])), JSONB))
+    try:
+        async with db_manager.session() as session:
+            await session.execute(update(PendingAgentAction).where(
+                or_(*(cast(PendingAgentAction.id, String).like(f"{r}%") for r in refs)),
+                ~PendingAgentAction.payload.contains({"wamids": [wamid]}),
+            ).values(payload=PendingAgentAction.payload.op("||")(func.jsonb_build_object("wamids", added))))
+            await session.commit()
+    except Exception:
+        logger.warning("could not save which message an item was shown in", exc_info=True)
+
+
+async def by_sent_message(user_id: uuid.UUID, wamid: str) -> PendingAgentAction | None:
+    async with db_manager.session() as session:
+        return await pending.by_sent_message(session, user_id, wamid)
 
 
 async def find_for_tap(user_id: uuid.UUID, ref: str) -> tuple[PendingAgentAction | None, str]:

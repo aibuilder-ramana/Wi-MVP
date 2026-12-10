@@ -447,6 +447,12 @@ class _Delivery:
         message_id: str = self.message.get("id", "")
         return message_id
 
+    @property
+    def reply_to(self) -> str | None:
+        """The id of the message this one swipe-replies to (message.context.id)."""
+        quoted = (self.message.get("context") or {}).get("id")
+        return str(quoted) if quoted else None
+
     def schedule_agent_answer(self, query: str) -> None:
         """Answers `query` through the agent, in the background."""
         from_number, message_id = self.from_number, self.message_id
@@ -456,6 +462,7 @@ class _Delivery:
             send_expert_carousel_fn=_send_expert_carousel,
             profile_name=_profile_name_for(from_number, self.contacts),
             message_id=message_id, send_buttons_fn=send_reply_buttons_message,
+            **({"reply_to": self.reply_to} if self.reply_to else {}),
         )
 
 

@@ -174,7 +174,7 @@ async def test_the_step_sees_the_waiting_items_and_the_last_two_turns(monkeypatc
         seen.update(message=message, recent=[e.text for e in recent], items=[i.ref for i in items])
         return router.Decision("answer", items[0].ref, "y")
 
-    monkeypatch.setattr(graph_module.pending, "waiting", waiting)
+    monkeypatch.setattr(graph_module.pending, "candidates", waiting)
     monkeypatch.setattr(graph_module.memory_context, "load_thread", thread)
     monkeypatch.setattr(graph_module.router, "decide", decide)
     decision, items = await graph_module._route(object(), uuid.uuid4(), "yes")
@@ -189,7 +189,7 @@ async def test_a_failed_read_is_never_a_yes(monkeypatch):
     async def broken(_user_id):
         raise RuntimeError("db down")
 
-    monkeypatch.setattr(graph_module.pending, "waiting", broken)
+    monkeypatch.setattr(graph_module.pending, "candidates", broken)
     assert await graph_module._route(object(), uuid.uuid4(), "yes") == (router.NEW, [])
 
 

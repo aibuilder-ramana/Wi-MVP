@@ -242,9 +242,10 @@ async def _repair(graph: Any, user_id: uuid.UUID) -> None:
         logger.warning("could not check the thread for an interrupted turn", exc_info=True)
 
 
-# The newest waiting items the reply router sees (newest first). Expiry
-# (15 min - 24 h) keeps the list to a handful; this bounds an odd case.
-MAX_WAITING_IN_PROMPT = 10
+# The waiting items the reply router sees (newest first): every live one and
+# every one that timed out unanswered - no time window. Retention
+# (chat_retention_days) bounds them; this bounds an odd case.
+MAX_WAITING_IN_PROMPT = 30
 
 
 async def _route(graph: Any, user_id: uuid.UUID, question: str) -> tuple[router.Decision, list[Item]]:
@@ -256,9 +257,9 @@ async def _route(graph: Any, user_id: uuid.UUID, question: str) -> tuple[router.
     if question.strip() in answer_buttons.TAP_MESSAGES.values():
         return router.NEW, []
     try:
-        items = pending.as_items(await pending.waiting(user_id))
+        items = pending.as_items(await pending.candidates(user_id))
         if len(items) > MAX_WAITING_IN_PROMPT:
-            # Expiry keeps this to a handful; more means something keeps opening items.
+            # Retention keeps this to a few dozen; more means something keeps opening items.
             logger.warning("more waiting items than the router sees", extra={"waiting": len(items)})
             items = items[:MAX_WAITING_IN_PROMPT]
         thread = await memory_context.load_thread(graph, str(user_id))
@@ -268,14 +269,15 @@ async def _route(graph: Any, user_id: uuid.UUID, question: str) -> tuple[router.
         return router.NEW, []
     decision = await router.decide(question, recent, items, user_id=user_id)
     logger.info("reply routed", extra={"decision": decision.decision, "answer": decision.answer, "waiting": len(items),
+                                       "sure": decision.sure, "timed_out": sum(i.timed_out for i in items),
                                        "answers": 1 + len(decision.more) if decision.decision == "answer" else 0,
                                        "rest": bool(decision.rest)})
     return decision, items
 
 
-async def ainvoke_agent(
+async def ainvoke_agent(  # noqa: PLR0913 - the message and what came with it
     user_id: uuid.UUID, from_number: str, question: str, inbound_message_id: str | None = None,
-    follows: str | None = None,
+    follows: str | None = None, reply_to: str | None = None,
 ) -> AgentReply:
     # Only an allowlisted number gets the reminder tool and prompt; everyone
     # else is served by the unchanged agent (see FeatureFlags in
@@ -294,14 +296,25 @@ async def ainvoke_agent(
     # agent.
     open_items_on = get_agent_settings().agent.open_items_enabled
     tap = open_items.parse_tap(question) if open_items_on else None
+    # A swipe-reply quoting a waiting item's message goes to that item.
+    plan = await _swiped(user_id, reply_to, question, config) if open_items_on and tap is None and reply_to else None
     if tap is not None:
         plan = await reply_handle.for_tap(user_id, *tap, config)
-    else:
+    elif plan is None:
         decision, items = await _route(graph, user_id, question)
         plan = await reply_handle.for_decision(decision, items, user_id, config, question)
     # `follows`: this came in while the previous reply was being written (whatsapp/inbox.py).
     extra = follow_up_note(follows) if follows else ""
     return await _carry_out(graph, config, [plan, *plan.more], plan.words or question, plan.rest, open_items_on, extra)
+
+
+async def _swiped(user_id: uuid.UUID, reply_to: str, question: str, config: RunnableConfig) -> reply_handle.Plan | None:
+    """reply_handle.for_swipe; None (read as usual) on any failure."""
+    try:
+        return await reply_handle.for_swipe(user_id, reply_to, question, config)
+    except Exception:
+        logger.warning("could not read the swipe-reply - reading the message as usual", exc_info=True)
+        return None
 
 
 def follow_up_note(previous: str) -> str:

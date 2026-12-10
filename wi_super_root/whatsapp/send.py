@@ -12,7 +12,7 @@ carousels) lives there now, not duplicated here.
 import logging
 from typing import Any
 
-from wi_meta import CarouselCard, CarouselReplyCard, MetaWhatsAppClient, ReplyButton, SendResult, Sent
+from wi_meta import MAX_REPLY_BUTTONS, CarouselCard, CarouselReplyCard, MetaWhatsAppClient, ReplyButton, SendResult, Sent
 from wi_super_root.config import get_settings
 
 logger = logging.getLogger("wi_super_root.agent.tools.meta")
@@ -61,11 +61,18 @@ def send_reply_carousel_message(
     return _client.send_reply_carousel_message(to_number, body_text, cards)
 
 
+LIST_BUTTON = "Choose"
+
+
 def send_reply_buttons_message(to_number: str, body: str, buttons: list[ReplyButton]) -> str | None:
-    """Free-form reply buttons (1-3). Returns the wamid, or None when the
-    send did not go through - callers fall back to a plain text send so
-    the user still sees the message."""
-    result = _client.send_reply_buttons(to_number, body, buttons)
+    """Free-form reply buttons (1-3); more go out as a list ("Choose" opens
+    them - "Is this about one of these?" with every waiting item). Returns
+    the wamid, or None when the send did not go through - callers fall back
+    to a plain text send so the user still sees the message."""
+    if len(buttons) > MAX_REPLY_BUTTONS:
+        result = _client.send_list(to_number, body, LIST_BUTTON, buttons)
+    else:
+        result = _client.send_reply_buttons(to_number, body, [{"id": b["id"], "title": b["title"]} for b in buttons])
     if isinstance(result, Sent):
         return result.wamid
     logger.error("reply buttons send did not complete", extra={"to_number": to_number, "result": repr(result)})

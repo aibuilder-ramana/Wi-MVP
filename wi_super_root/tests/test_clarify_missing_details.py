@@ -211,7 +211,7 @@ async def test_a_button_tap_never_answers_an_older_waiting_item(tap, monkeypatch
         called.append(user_id)
         return []
 
-    monkeypatch.setattr(graph_module.pending, "waiting", waiting)
+    monkeypatch.setattr(graph_module.pending, "candidates", waiting)
     decision, items = await graph_module._route(object(), USER, tap)
     assert decision == confirm.NEW and items == [] and called == []          # the waiting items aren't even consulted
 

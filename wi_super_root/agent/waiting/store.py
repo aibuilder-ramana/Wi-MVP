@@ -58,9 +58,11 @@ MAKE_PLAN_ANSWER = "m"
 # "Is this your answer to that, or something new?" - the router couldn't tell (reply/handle.py).
 REPLY_CHECK_KIND = "reply_check"
 FOR_THAT_ANSWER, NEW_THING_ANSWER = "a", "w"
-# "Which one do you mean?" with one button per waiting item (reply/handle.py).
+# "Which of these is it about, or something new?" with one button (or list row) per
+# waiting item, and [Something new] (reply/handle.py). WhatsApp lists take 10 rows:
+# nine items and "Something new".
 REPLY_PICK_KIND = "reply_pick"
-PICK_CODES = ("pa", "pb", "pc")
+PICK_CODES = ("pa", "pb", "pc", "pd", "pe", "pf", "pg", "ph", "pi")
 # A likely answer offered as a button on a question (clarifying questions, a tool's missing details).
 OPTION_CODES = ("oa", "ob", "oc")
 QUESTION_KINDS = (AWAITING_KIND, CLARIFY_KIND, PLAN_OFFER_KIND, REPLY_CHECK_KIND, REPLY_PICK_KIND)
@@ -120,7 +122,8 @@ _QUESTION_ANSWERS: dict[str, tuple[tuple[str, str], ...]] = {
     PLAN_OFFER_KIND: ((MAKE_PLAN_ANSWER, "yes, make it a plan Wi tracks"), ("n", "no thanks")),
     REPLY_CHECK_KIND: ((FOR_THAT_ANSWER, "yes, their earlier message was the answer to that"),
                        (NEW_THING_ANSWER, "no, it was something new")),
-    REPLY_PICK_KIND: tuple((code, f"item {n} of the ones Wi listed") for n, code in enumerate(PICK_CODES, 1)),
+    REPLY_PICK_KIND: (*((code, f"item {n} of the ones Wi listed") for n, code in enumerate(PICK_CODES, 1)),
+                      (NEW_THING_ANSWER, "none of them - it was something new")),
 }
 
 
@@ -232,6 +235,59 @@ async def live_items(session: AsyncSession, user_id: uuid.UUID) -> list[PendingA
     return [row for row in rows if row.expires_at >= now and answers_for(row)]
 
 
+# Waiting items that timed out are still candidates for a typed reply (no time
+# limit: the router reads every one), but are never acted on without asking -
+# except these, which mean nothing once their time is up.
+_NOT_AFTER_TIMEOUT = (REPLY_CHECK_KIND, REPLY_PICK_KIND, *UNDO_KINDS, "nudge_deadline_suggestion")
+
+
+def timed_out(action: PendingAgentAction, now: datetime | None = None) -> bool:
+    """Waited past its time with no answer - not done, not cancelled (the
+    retention sweep marks these EXPIRED with timed_out, and keeps them for
+    chat_retention_days)."""
+    now = now or datetime.now(UTC)
+    status, expires = getattr(action, "status", PendingActionStatus.PENDING), getattr(action, "expires_at", None)
+    if status == PendingActionStatus.PENDING:
+        return expires is not None and expires < now
+    return status == PendingActionStatus.EXPIRED and bool((action.payload or {}).get("timed_out"))
+
+
+async def candidate_items(session: AsyncSession, user_id: uuid.UUID) -> list[PendingAgentAction]:
+    """Everything a typed reply could be answering, newest first: every live
+    item, and every item that timed out unanswered (kept until the chat it
+    was shown in is deleted). No time window - the router reads them all,
+    and one that timed out is only ever answered after the user picks it
+    (reply/handle.py)."""
+    rows = (await session.execute(
+        select(PendingAgentAction).where(
+            PendingAgentAction.user_id == user_id,
+            PendingAgentAction.kind.in_(kinds_in_play()),
+            PendingAgentAction.status.in_((PendingActionStatus.PENDING, PendingActionStatus.EXPIRED)),
+        ).order_by(PendingAgentAction.created_at.desc())
+    )).scalars().all()
+    now = datetime.now(UTC)
+    found = []
+    for row in rows:
+        late = timed_out(row, now)
+        if row.status == PendingActionStatus.EXPIRED and not late:
+            continue
+        if late and (row.kind in _NOT_AFTER_TIMEOUT or (row.payload or {}).get("send_at")):
+            continue
+        if answers_for(row):
+            found.append(row)
+    return found
+
+
+async def by_sent_message(session: AsyncSession, user_id: uuid.UUID, wamid: str) -> PendingAgentAction | None:
+    """The item whose WhatsApp message (its buttons) has this id - what a
+    swipe-reply quotes (open_items.remember_sent)."""
+    return (await session.execute(
+        select(PendingAgentAction).where(
+            PendingAgentAction.user_id == user_id, PendingAgentAction.payload.contains({"wamids": [wamid]}),
+        ).order_by(PendingAgentAction.created_at.desc()).limit(1)
+    )).scalars().first()
+
+
 async def any_item(session: AsyncSession, user_id: uuid.UUID, item_ref: str) -> PendingAgentAction | None:
     """The item a button named, whatever its state - live, timed out, done
     or cancelled - for a tap (open_items.find_for_tap). Typed replies only
@@ -245,9 +301,15 @@ async def any_item(session: AsyncSession, user_id: uuid.UUID, item_ref: str) -> 
 
 
 async def waiting(user_id: uuid.UUID) -> list[PendingAgentAction]:
-    """live_items in its own session (for graph.ainvoke_agent)."""
+    """live_items in its own session."""
     async with db_manager.session() as session:
         return await live_items(session, user_id)
+
+
+async def candidates(user_id: uuid.UUID) -> list[PendingAgentAction]:
+    """candidate_items in its own session (for graph.ainvoke_agent)."""
+    async with db_manager.session() as session:
+        return await candidate_items(session, user_id)
 
 
 async def claim(session: AsyncSession, action: PendingAgentAction) -> PendingAgentAction | None:
@@ -339,11 +401,47 @@ async def create_pending_action(
 
 @dataclass(frozen=True)
 class Item:
-    """An item as the classifier sees it."""
+    """An item as the classifier sees it, and as Wi names it on a button."""
     ref: str
     text: str
     answers: tuple[tuple[str, str], ...]
+    title: str = ""               # a short name (title)
+    timed_out: bool = False       # waited past its time: answered only after the user picks it
+    kind: str = ""
+
+
+def _short(value: Any, size: int) -> str:
+    text = " ".join(str(value or "").split())
+    return text if len(text) <= size else text[:size - 1] + "…"
+
+
+_AWAITING_TITLES = {"draft_send_email": "Your email", "draft_reply_email": "Your email reply",
+                    "draft_create_event": "Your calendar event", "draft_update_event": "Your event change",
+                    "search_food": "Your food order"}
+
+
+def title(action: PendingAgentAction) -> str:  # noqa: PLR0911 - one name per kind
+    """The item in a few words, for a button or list row ("Email to ravi@x.test")."""
+    p, kind = action.payload or {}, action.kind
+    if kind == "send_email":
+        return f"Reply to {p.get('replying_to') or p.get('to')}" if p.get("thread_id") else f"Email to {p.get('to')}"
+    if kind in ("create_event", "update_event", "delete_event", "respond_event", UNDO_EVENT_KIND):
+        verb = {"create_event": "Event", "update_event": "Change", "delete_event": "Delete",
+                "respond_event": "Invite", UNDO_EVENT_KIND: "Added"}[kind]
+        return f"{verb}: {p.get('summary') or 'event'}"
+    if kind == "place_food_order":
+        return f"Order: {p.get('restaurant_name') or 'food'}"
+    if kind == AWAITING_KIND:
+        return _AWAITING_TITLES.get(str(p.get("tool") or "")) or str(p.get("action") or "Your request").capitalize()
+    if kind == CLARIFY_KIND:
+        return f"Q: {p.get('request') or 'your question'}"
+    if kind == PLAN_OFFER_KIND:
+        return f"Plan: {p.get('question') or 'your goal'}"
+    if kind in NUDGE_KINDS:
+        return f"Reminder: {p.get('summary') or p.get('question') or 'question'}"
+    return label_for(kind).capitalize()
 
 
 def as_items(actions: Sequence[PendingAgentAction]) -> list[Item]:
-    return [Item(ref(a), describe(a), answers_for(a)) for a in actions]
+    now = datetime.now(UTC)
+    return [Item(ref(a), describe(a), answers_for(a), title(a), timed_out(a, now), a.kind) for a in actions]
