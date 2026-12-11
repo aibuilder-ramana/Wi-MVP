@@ -1,5 +1,5 @@
 """An in-memory stand-in for the few Redis commands the chat events use
-(wi_web_service/expert_chats/events.py): PUBLISH / SUBSCRIBE / PUBSUB NUMSUB,
+(wi_expert/expert_chats/events.py): PUBLISH / SUBSCRIBE / PUBSUB NUMSUB,
 SET NX EX / GET / DEL, and a sorted set with ZADD / ZREM / ZCARD /
 ZREMRANGEBYSCORE / EXPIRE in a pipeline. CI has no Redis; the shapes follow
 redis.asyncio with decode_responses=True. One event loop at a time.

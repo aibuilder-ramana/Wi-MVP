@@ -62,9 +62,9 @@ Chats code:
   what I sent and the server hasn't confirmed), ticks, typing and the connection. Screens read
   only from it (`useChatList`, `useChatThread`, ...) and call its actions. `use-events.ts` is
   the tab's one `EventSource` to `/api/chats/events` (reconnects, resyncs what it missed, stops on
-  429). `ticks.ts` repeats the ticks rule of `wi_web_service/expert_chats/rules.py`: keep them
+  429). `ticks.ts` repeats the ticks rule of `wi_expert/expert_chats/rules.py`: keep them
   equal. `session.ts` is who is signed in (`GET /api/chats/me`), `next.ts` validates `?next=`.
-  `types.ts` mirrors `wi_web_service/expert_chats/schemas.py`.
+  `types.ts` mirrors `wi_expert/expert_chats/schemas.py`.
 - `src/lib/api/chats.ts`: one function per `/api/chats` endpoint.
 - `src/components/app/`: the screens' pieces: `AppShell` (session rules, header, footer, the
   stream) with `AppTabBar` (footer by role), `UserChat`, `ExpertChat`, `ChatView`,
@@ -79,7 +79,7 @@ Chats code:
 - `src/app/onboarding/<step>/`: one folder per step; order in `src/lib/onboarding/steps.ts`.
   `src/app/me/`: the expert's area (`/experts/me`, `/experts/me/verify`).
   `src/app/legal/`: placeholder legal texts; their versions must match
-  `wi_web_service/expert_onboarding/rules.py` (`src/lib/legal/versions.ts`).
+  `wi_expert/expert_onboarding/rules.py` (`src/lib/legal/versions.ts`).
 - `src/lib/api/`: `client.ts` (`apiFetch`, `ApiError`: the three error shapes, 401 -> phone),
   `types.ts` (the API's JSON), `expert.ts` (one function per endpoint).
 - `src/lib/expert/`: the expert as the server returns it (`store.ts`), and where each

@@ -10,7 +10,7 @@ One chat per (user, expert) pair: opening it again reuses the row. The twin is
 created lazily the first time a chat with that expert is opened. Delivered and
 read marks are watermarks per side (everything up to that time), not a row
 per message: the ticks of a message are derived from them (see
-wi_web_service/expert_chats/rules.py). Everything cascades from users.id and
+wi_expert/expert_chats/rules.py). Everything cascades from users.id and
 experts.id, so account deletion needs no extra code. Never log message text.
 """
 import uuid

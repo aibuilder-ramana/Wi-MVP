@@ -15,12 +15,12 @@ from pydantic import BaseModel
 
 from wi_common.db.models import User
 from wi_common.db.session import db_manager
+from wi_common.security.gate import ExpertSummary
 from wi_common.utils.timezones import e164, phone_timezone
 
 from ..auth import otp
 from ..auth.session import CurrentUser, clear_session_cookie, signed_in_row
-from ..expert_onboarding.router import expert_summary
-from ..expert_onboarding.schemas import ExpertSummaryOut
+from ..expert_gate.summary import expert_summary
 from . import account_deletion
 
 logger = logging.getLogger("wi_web_service")
@@ -36,8 +36,9 @@ class MeResponse(BaseModel):
     reply_channel: str
     preferences: dict[str, Any]
     timezone: str | None = None
-    # The expert side, if any (Wi Experts; null while EXPERT_ONBOARDING_ENABLED is off).
-    expert: ExpertSummaryOut | None = None
+    # The expert side, if any, from wi-expert (expert_gate/summary.py): null with
+    # no expert, while EXPERT_ONBOARDING_ENABLED is off there, or if wi-expert is down.
+    expert: ExpertSummary | None = None
 
     @classmethod
     def from_user(cls, user: User) -> "MeResponse":
@@ -64,7 +65,7 @@ async def get_me(user: User = CurrentUser) -> MeResponse:
             me = MeResponse.from_user(db_user)
     else:
         me = MeResponse.from_user(user)
-    me.expert = await expert_summary(user)
+    me.expert = await expert_summary(user.id)
     return me
 
 
@@ -99,7 +100,7 @@ async def update_me(body: UpdateMeRequest, user: User = CurrentUser) -> MeRespon
             db_user.preferences = {**db_user.preferences, **body.preferences}
         await session.flush()
         result = MeResponse.from_user(db_user)
-    result.expert = await expert_summary(user)
+    result.expert = await expert_summary(user.id)
     return result
 
 

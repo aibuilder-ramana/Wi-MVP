@@ -1,5 +1,5 @@
 // The server's /api/me/expert contract, exactly as it comes (snake_case).
-// Copied from wi-mvp/wi_web_service/expert_onboarding/schemas.py; the code
+// Copied from wi-mvp/wi_expert/expert_onboarding/schemas.py; the code
 // there is the source of truth. Everything the front stores about an expert
 // is derived from this and lives on the server.
 

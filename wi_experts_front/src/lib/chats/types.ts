@@ -1,5 +1,5 @@
 // The chats API's JSON, exactly as it comes (snake_case). Source of truth:
-// wi_web_service/expert_chats/schemas.py.
+// wi_expert/expert_chats/schemas.py.
 
 export type ChatRole = "user" | "expert";
 export type Tick = "sent" | "delivered" | "read_ai" | "read_human";
@@ -195,7 +195,7 @@ export interface TwinChatOut {
 }
 
 // ------------------------------------------------ events of GET /api/chats/events
-// Source of truth: wi_web_service/expert_chats/schemas.py (MessageEvent, TicksEvent, TypingEvent, ChatEvent).
+// Source of truth: wi_expert/expert_chats/schemas.py (MessageEvent, TicksEvent, TypingEvent, ChatEvent).
 
 /** `message`: a message was saved or finished (a twin `pending` that became `done`), as my GET would show it. */
 export interface MessageEvent {

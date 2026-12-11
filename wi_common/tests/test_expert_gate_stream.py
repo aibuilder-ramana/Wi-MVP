@@ -80,7 +80,6 @@ def _fake_expert(first_sent: threading.Event, release: threading.Event, closed: 
 def test_an_event_stream_is_not_buffered_and_a_browser_that_leaves_is_noticed(live_db, monkeypatch):  # noqa: F811
     first_sent, release, closed = threading.Event(), threading.Event(), threading.Event()
     with _Server(_fake_expert(first_sent, release, closed)) as expert:
-        monkeypatch.setattr(get_settings().app, "expert_server_enabled", True)
         monkeypatch.setattr(get_settings().app, "expert_server_url", expert.url)
         monkeypatch.setattr(common_settings().security, "internal_service_token", TOKEN)
         previous = use_client(None)           # a fresh connection, made on the gate's own loop

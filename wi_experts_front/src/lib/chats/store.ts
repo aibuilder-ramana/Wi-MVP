@@ -169,7 +169,7 @@ function withThread(s: ChatsState, chatId: string, update: (thread: ChatThread) 
   return { ...s, threads: { ...s.threads, [chatId]: next } };
 }
 
-/** Same order as the server (wi_web_service/expert_chats/views.py::_order_key): pinned first (latest pin on top),
+/** Same order as the server (wi_expert/expert_chats/views.py::_order_key): pinned first (latest pin on top),
  * then the newest last message; a row without messages goes last among the unpinned; the id breaks ties. */
 export function sortChats(rows: ChatSummary[]): ChatSummary[] {
   const key = (row: ChatSummary): [number, number, string] => {

@@ -2,10 +2,10 @@
 settings the moved code reads.
 
 Postgres, Google, encryption, Redis, the service token and the LLM keys live in
-wi_common, shared with the other services. The EXPERT_* settings are copies of
-the ones in wi_web_service/config under the same names and defaults (they stay
-there until S04, so the flag can be turned back off); the code that moved reads
-them through `get_settings().app`, as it did on the web.
+wi_common, shared with the other services. The EXPERT_* settings kept the names
+and defaults they had in wi_web_service/config before the move (S04 deleted them
+there: they are read only here); the moved code reads them through
+`get_settings().app`, as it did on the web.
 
 The one secret that is its own: EXPERT_SIGNING_KEY signs the Google state and
 the twin's challenge tokens. wi-expert never receives SESSION_SECRET_KEY: with

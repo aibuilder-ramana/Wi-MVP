@@ -58,7 +58,8 @@ POLICY: dict[str, Secret] = {
     "INTERNAL_SERVICE_TOKEN": Secret(_only(WEB, SUPER_ROOT, INGESTION, NUDGES, GATEWAY, CRITICALITY, EXPERT), "Service-to-service calls (X-Service-Token)"),
     "JEV_API_KEY": Secret(_only(CRITICALITY), "Calls to TypeSafe AI's Jev model (criticality score)"),
     # wi_connectors.wi_linkedin runs in-process wherever a LinkedIn link is
-    # pasted: the website (onboarding, Workspace) and the WhatsApp agent.
+    # pasted: the website (Workspace), the expert onboarding (wi-expert) and
+    # the WhatsApp agent.
     "LINKEDIN_DATAMAGNET_API_KEY": Secret(_only(WEB, SUPER_ROOT, EXPERT), "LinkedIn profile lookup by URL (DataMagnet, main)"),
     "LINKEDIN_REVERSE_CONTACT_API_KEY": Secret(_only(WEB, SUPER_ROOT, EXPERT), "LinkedIn profile lookup by URL (Reverse Contact, backup)"),
     "META_WHATSAPP_ACCESS_TOKEN": Secret(_only(WEB, SUPER_ROOT, NUDGES), "Sends WhatsApp messages: login codes, replies, reminders"),

@@ -1,13 +1,17 @@
-"""The expert gate (wi_web_service/expert_gate/, plan-expert-server S02)
+"""The expert gate (wi_web_service/expert_gate/, plan-expert-server S02-S04)
 against a fake wi-expert: what is forwarded in each direction, who the caller
-is, what is never forwarded, and that with EXPERT_SERVER_ENABLED off the old
-routers answer exactly as before. The sessions are real (disposable Postgres,
-fixtures in test_web_live_db); wi-expert is a FastAPI app that records what it
-receives, reached through httpx's ASGI transport.
+is, what is never forwarded, the /c/{token} links and GET /api/me's `expert`.
+Since S04 there is no switch and no old copy: the gate is the only way to the
+expert code. The sessions are real (disposable Postgres, fixtures in
+test_web_live_db); wi-expert is a FastAPI app that records what it receives,
+reached through httpx's ASGI transport. The /c/{token} links against the real
+wi-expert app: test_expert_gate_links.py.
 """
+import json
 import logging
 import re
 import uuid
+from pathlib import Path
 
 import httpx
 import pytest
@@ -16,17 +20,18 @@ from fastapi.routing import APIRoute
 from starlette.routing import Match
 
 from wi_common.config import get_settings as common_settings
-from wi_common.security.gate import RESOLVE_LINK_PATH, USER_ID_HEADER
+from wi_common.security.gate import EXPERT_SUMMARY_PATH, RESOLVE_LINK_PATH, USER_ID_HEADER
 from wi_common.tests.test_web_live_db import client, live_db, requires_db, run, session_cookie  # noqa: F401 - fixtures
 from wi_web_service import main
 from wi_web_service.auth import session as web_session
-from wi_web_service.config import AppConfig, Settings, get_settings
+from wi_web_service.config import AppConfig, Settings
 from wi_web_service.expert_gate import proxy, use_client
 from wi_web_service.expert_gate.table import ROUTES, SSE, UPLOAD, Auth
 
 TOKEN = "gate-test-service-token"  # noqa: S105 - a test value
-EXPERT_PACKAGES = re.compile(r"wi_web_service\.(expert_calendar|expert_chats|expert_onboarding|twin_training)\b")
 STAYS_IN_THE_GATE = {("GET", "/c/{token}")}
+# What the gate itself calls on wi-expert (never forwarded from a browser).
+CALLED_BY_THE_GATE = {("POST", RESOLVE_LINK_PATH), ("GET", EXPERT_SUMMARY_PATH)}
 
 
 class FakeExpert:
@@ -55,8 +60,7 @@ class FakeExpert:
 
 @pytest.fixture
 def expert(monkeypatch):
-    """The gate on, wi-expert fake behind it."""
-    monkeypatch.setattr(get_settings().app, "expert_server_enabled", True)
+    """A fake wi-expert behind the gate."""
     monkeypatch.setattr(common_settings().security, "internal_service_token", TOKEN)
     fake = FakeExpert()
     connection = httpx.AsyncClient(transport=httpx.ASGITransport(app=fake.app), base_url="http://wi-expert")
@@ -86,32 +90,41 @@ def _registered(routes, prefix=""):
             yield prefix + route.path, route
 
 
-def test_the_table_is_exactly_the_routes_the_expert_packages_register():
-    """A new expert route that is not in the table would be answered by the
-    old code even with the gate on. This is the test that stops that."""
-    registered = {
+@pytest.mark.parametrize("package", ["expert_calendar", "expert_chats", "expert_onboarding", "twin_training"])
+def test_the_old_copy_of_the_expert_code_is_gone(package):
+    """S04: the expert code lives only in wi-expert."""
+    import wi_expert
+    import wi_web_service
+
+    assert not (Path(wi_web_service.__file__).parent / package).exists()
+    assert (Path(wi_expert.__file__).parent / package / "__init__.py").exists()
+
+
+def test_the_web_registers_no_route_of_the_table_itself():
+    """Every row is answered by the gate alone; a web route on the same path
+    would be dead code."""
+    table = {route.key for route in ROUTES}
+    own = {
         (method, path)
         for path, route in _registered(main.app.router.routes)
-        if EXPERT_PACKAGES.match(route.endpoint.__module__)
         for method in route.methods
-    } - STAYS_IN_THE_GATE
-    table = {route.key for route in ROUTES}
-    assert registered - table == set(), "expert routes missing from expert_gate/table.py"
-    assert table - registered == set(), "rows in expert_gate/table.py that no expert route registers"
+    }
+    assert own & table == set()
     assert len(table) == len(ROUTES), "a row twice in the table"
 
 
 def test_wi_expert_serves_exactly_the_routes_of_the_table():
     """The gate forwards every row of the table to wi-expert (S03): each one
     must be answered there, and wi-expert has no route the gate would not
-    forward (its /health and the /c/{token} lookup the gate calls itself)."""
+    forward (its /health and what the gate calls itself: the /c/{token}
+    lookup and the /api/me summary)."""
     from wi_expert import main as expert_main
 
     served = {
         (method, path)
         for path, route in _registered(expert_main.app.router.routes)
         for method in route.methods
-    } - {("GET", "/health"), ("POST", RESOLVE_LINK_PATH)}
+    } - {("GET", "/health")} - CALLED_BY_THE_GATE
     table = {route.key for route in ROUTES}
     assert table - served == set(), "table rows that wi-expert does not serve"
     assert served - table == set(), "wi-expert routes that the gate would not forward"
@@ -123,10 +136,9 @@ def test_the_chat_link_stays_in_the_gate():
     assert not STAYS_IN_THE_GATE & {route.key for route in ROUTES}
 
 
-def test_every_row_is_the_first_gate_route_to_match_its_own_path(monkeypatch):
+def test_every_row_is_the_first_gate_route_to_match_its_own_path():
     """A fixed word comes before a parameter (/api/chats/events before
     /api/chats/{chat_id}), so no row is shadowed and each keeps its marks."""
-    monkeypatch.setattr(get_settings().app, "expert_server_enabled", True)
     routes = proxy.gate_routes()
     for row in ROUTES:
         scope = {"type": "http", "method": row.method, "path": re.sub(r"\{[^}]+\}", "x", row.path)}
@@ -157,36 +169,20 @@ def test_timeouts_follow_the_marks():
     assert proxy._timeout(by_key[("GET", "/api/chats/me")]).connect == proxy.CONNECT_SECONDS
 
 
-# --- the flag ----------------------------------------------------------------
+# --- the address ---------------------------------------------------------------
 
 @requires_db
-def test_with_the_gate_off_the_old_routers_answer_and_nothing_is_sent(live_db, client, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(get_settings().app, "expert_server_enabled", False)
-    fake = FakeExpert()
-    previous = use_client(httpx.AsyncClient(transport=httpx.ASGITransport(app=fake.app), base_url="http://wi-expert"))
-    try:
-        # EXPERT_CHATS_ENABLED is off by default: the old router says 404 before any session check.
-        assert client.get("/api/chats/me").status_code == 404
-        assert client.get("/api/me/expert").status_code == 404
-        assert client.get("/experts/anything", follow_redirects=False).status_code == 404   # the front's own answer
-    finally:
-        use_client(previous)
-    assert fake.calls == []
-
-
-@requires_db
-def test_with_the_gate_on_the_old_routers_do_not_answer(live_db, client, expert):  # noqa: F811
+def test_an_expert_route_is_answered_by_wi_expert(live_db, client, expert):  # noqa: F811
     user = _user(live_db)
-    # The old router would say 404 (chats are off); the gate forwards, wi-expert answers.
     assert _signed_in(client, user).get("/api/chats/me").json() == {"ok": True}
     assert expert.last["path"] == "/api/chats/me"
 
 
-def test_the_flag_defaults_to_off_and_a_url_is_needed_to_turn_it_on():
-    assert AppConfig().expert_server_enabled is False
+def test_the_expert_server_url_must_be_http():
     with pytest.raises(RuntimeError, match="EXPERT_SERVER_URL"):
-        Settings(app=AppConfig(EXPERT_SERVER_ENABLED=True, EXPERT_SERVER_URL="wi-expert"))
-    Settings(app=AppConfig(EXPERT_SERVER_ENABLED=True, EXPERT_SERVER_URL="http://wi-expert.railway.internal:8000"))
+        Settings(app=AppConfig(EXPERT_SERVER_URL="wi-expert"))
+    Settings(app=AppConfig(EXPERT_SERVER_URL="http://wi-expert.railway.internal:8000"))
+    assert AppConfig(_env_file=None).expert_server_url.startswith("http")
 
 
 # --- identity ------------------------------------------------------------------
@@ -347,9 +343,7 @@ def test_an_error_of_wi_expert_is_passed_on_and_logged_without_the_body(live_db,
 
 @requires_db
 @pytest.mark.parametrize("failure", [httpx.ConnectError("refused"), httpx.ReadTimeout("slow"), httpx.RemoteProtocolError("bad")])
-def test_wi_expert_not_answering_is_a_502_logged_as_an_error(live_db, client, caplog, failure, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(get_settings().app, "expert_server_enabled", True)
-
+def test_wi_expert_not_answering_is_a_502_logged_as_an_error(live_db, client, caplog, failure):  # noqa: F811
     def refuse(request):
         raise failure
 
@@ -422,7 +416,7 @@ def test_an_event_stream_comes_back_with_its_events(live_db, client, expert):  #
 # --- /c/{token} ------------------------------------------------------------------------
 
 def _link_reply(expert, **resolution):
-    expert.reply = lambda request: Response(content=__import__("json").dumps(resolution), media_type="application/json")
+    expert.reply = lambda request: Response(content=json.dumps(resolution), media_type="application/json")
 
 
 @requires_db
@@ -461,13 +455,75 @@ def test_a_chat_link_never_signs_anyone_in_when_wi_expert_is_down(live_db, clien
 
 
 @requires_db
-def test_the_chat_link_does_not_need_the_old_chats_flag_while_the_gate_is_on(live_db, client, expert):  # noqa: F811
-    assert get_settings().app.expert_chats_enabled is False
-    _link_reply(expert, user_id=None, reason="unknown")
-    assert client.get("/c/" + "t" * 43, follow_redirects=False).status_code == 303
+def test_a_chat_link_is_a_502_when_wi_expert_is_unreachable(live_db, client, caplog, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(common_settings().security, "internal_service_token", TOKEN)
+
+    def refuse(request):
+        raise httpx.ConnectError("refused")
+
+    connection = httpx.AsyncClient(transport=httpx.MockTransport(refuse), base_url="http://wi-expert")
+    previous = use_client(connection)
+    try:
+        response = client.get("/c/" + "t" * 43, follow_redirects=False)
+    finally:
+        use_client(previous)
+        run(connection.aclose())
+    assert response.status_code == 502 and web_session.SESSION_COOKIE not in response.cookies
+
+
+# --- GET /api/me's expert ------------------------------------------------------------------
+
+SUMMARY = {"id": str(uuid.uuid4()), "lifecycle": "registered", "bookable": False, "next_action": "home"}
 
 
 @requires_db
-def test_with_the_gate_off_the_chat_link_is_the_old_one(live_db, client, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(get_settings().app, "expert_server_enabled", False)
-    assert client.get("/c/" + "t" * 43, follow_redirects=False).status_code == 404    # chats off: as before
+def test_api_me_carries_the_expert_summary_of_wi_expert(live_db, client, expert):  # noqa: F811
+    user = _user(live_db)
+    expert.reply = lambda request: Response(content=json.dumps(SUMMARY), media_type="application/json")
+    response = _signed_in(client, user).get("/api/me")
+    assert response.status_code == 200 and response.json()["expert"] == SUMMARY
+    call = expert.last
+    assert (call["method"], call["path"]) == ("GET", EXPERT_SUMMARY_PATH)
+    assert call["headers"]["x-service-token"] == TOKEN
+    assert call["headers"][USER_ID_HEADER.lower()] == str(user.id)
+    assert call["headers"]["x-request-id"]
+    # PATCH answers the same shape.
+    assert client.patch("/api/me", json={"timezone": "Asia/Kolkata"}).json()["expert"] == SUMMARY
+
+
+@requires_db
+def test_api_me_has_no_expert_when_wi_expert_says_none(live_db, client, expert):  # noqa: F811
+    expert.reply = lambda request: Response(content=b"null", media_type="application/json")
+    assert _signed_in(client, _user(live_db)).get("/api/me").json()["expert"] is None
+
+
+@requires_db
+@pytest.mark.parametrize("reply", [
+    lambda request: Response(status_code=500),
+    lambda request: Response(content=b'{"id": "not-a-uuid"}', media_type="application/json"),
+    lambda request: Response(content=b"<html>", media_type="text/html"),
+])
+def test_api_me_still_answers_when_wi_expert_fails(live_db, client, expert, caplog, reply):  # noqa: F811
+    expert.reply = reply
+    caplog.set_level(logging.INFO)
+    user = _user(live_db)
+    response = _signed_in(client, user).get("/api/me")
+    assert response.status_code == 200 and response.json()["expert"] is None
+    assert response.json()["name"] == "Asha"
+    errors = [r for r in caplog.records if r.name == "wi_web_service.expert_gate" and r.levelno == logging.ERROR]
+    assert len(errors) == 1
+
+
+@requires_db
+def test_api_me_still_answers_when_wi_expert_is_unreachable(live_db, client, monkeypatch):  # noqa: F811
+    def refuse(request):
+        raise httpx.ConnectError("refused")
+
+    connection = httpx.AsyncClient(transport=httpx.MockTransport(refuse), base_url="http://wi-expert")
+    previous = use_client(connection)
+    try:
+        response = _signed_in(client, _user(live_db)).get("/api/me")
+    finally:
+        use_client(previous)
+        run(connection.aclose())
+    assert response.status_code == 200 and response.json()["expert"] is None

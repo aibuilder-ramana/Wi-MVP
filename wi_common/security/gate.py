@@ -31,3 +31,19 @@ class ChatLinkResolution(BaseModel):
     user_id: uuid.UUID | None = None
     chat_id: uuid.UUID | None = None
     reason: str = "unknown"
+
+
+# GET on wi-expert, with the service token and X-Wi-User-Id: the web's
+# GET/PATCH /api/me asks for the `expert` it carries (S04: the web no longer
+# reads the expert tables). The answer is ExpertSummary, or null when the user
+# is no expert or EXPERT_ONBOARDING_ENABLED is off.
+EXPERT_SUMMARY_PATH = "/internal/experts/summary"
+
+
+class ExpertSummary(BaseModel):
+    """GET /api/me's `expert`. The values of `lifecycle` and `next_action`
+    are wi-expert's (expert_onboarding/schemas.py)."""
+    id: uuid.UUID
+    lifecycle: str
+    bookable: bool
+    next_action: str

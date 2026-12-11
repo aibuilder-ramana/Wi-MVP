@@ -4,7 +4,7 @@
 // afterwards only the chat's marks (`ticks` event: delivered / read instants of
 // each side). The client derives the new ticks from those marks.
 //
-// KEEP IN SYNC with wi_web_service/expert_chats/rules.py::ticks_for: the same
+// KEEP IN SYNC with wi_expert/expert_chats/rules.py::ticks_for: the same
 // rule must give the same tick on both sides. If one changes, change the other.
 import type { Message, Tick, TickMarks } from "./types";
 
