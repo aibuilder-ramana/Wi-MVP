@@ -49,22 +49,25 @@ POLICY: dict[str, Secret] = {
     "DATABASE_URL": Secret(_only(WEB, SUPER_ROOT, INGESTION, NUDGES, GATEWAY, EXPERT), "Postgres connection, including its password"),
     "CRITICALITY_LOG_HMAC_KEY": Secret(_only(CRITICALITY), "HMAC key: the prompt hash in classification logs"),
     "DATABASE_URL_SYNC": Secret(_only(INGESTION), "Postgres connection for migrations at deploy"),
-    "ENCRYPTION_KEY": Secret(_only(WEB, SUPER_ROOT, INGESTION), "Encrypts / decrypts stored Google and Swiggy OAuth tokens"),
+    # wi-expert: the Google OAuth code builds its encryption at import, so the
+    # service cannot start without the key (and Calendar will store tokens with it).
+    "ENCRYPTION_KEY": Secret(_only(WEB, SUPER_ROOT, INGESTION, EXPERT), "Encrypts / decrypts stored Google and Swiggy OAuth tokens"),
+    "EXPERT_SIGNING_KEY": Secret(_only(EXPERT), "Signs the expert's Google state and the twin's challenge tokens"),
     "EXA_API_KEY": Secret(_only(SUPER_ROOT), "Exa web search for research questions, under the daily budget"),
-    "GOOGLE_CLIENT_SECRET": Secret(_only(WEB, SUPER_ROOT, INGESTION), "Google OAuth client: code exchange and token refresh"),
+    "GOOGLE_CLIENT_SECRET": Secret(_only(WEB, SUPER_ROOT, INGESTION, EXPERT), "Google OAuth client: code exchange and token refresh"),
     "INTERNAL_SERVICE_TOKEN": Secret(_only(WEB, SUPER_ROOT, INGESTION, NUDGES, GATEWAY, CRITICALITY, EXPERT), "Service-to-service calls (X-Service-Token)"),
     "JEV_API_KEY": Secret(_only(CRITICALITY), "Calls to TypeSafe AI's Jev model (criticality score)"),
     # wi_connectors.wi_linkedin runs in-process wherever a LinkedIn link is
     # pasted: the website (onboarding, Workspace) and the WhatsApp agent.
-    "LINKEDIN_DATAMAGNET_API_KEY": Secret(_only(WEB, SUPER_ROOT), "LinkedIn profile lookup by URL (DataMagnet, main)"),
-    "LINKEDIN_REVERSE_CONTACT_API_KEY": Secret(_only(WEB, SUPER_ROOT), "LinkedIn profile lookup by URL (Reverse Contact, backup)"),
+    "LINKEDIN_DATAMAGNET_API_KEY": Secret(_only(WEB, SUPER_ROOT, EXPERT), "LinkedIn profile lookup by URL (DataMagnet, main)"),
+    "LINKEDIN_REVERSE_CONTACT_API_KEY": Secret(_only(WEB, SUPER_ROOT, EXPERT), "LinkedIn profile lookup by URL (Reverse Contact, backup)"),
     "META_WHATSAPP_ACCESS_TOKEN": Secret(_only(WEB, SUPER_ROOT, NUDGES), "Sends WhatsApp messages: login codes, replies, reminders"),
     "META_WHATSAPP_APP_SECRET": Secret(_only(SUPER_ROOT), "Verifies the signature on Meta's webhook calls"),
     "META_WHATSAPP_WEBHOOK_VERIFY_TOKEN": Secret(_only(SUPER_ROOT), "Meta's webhook subscription handshake"),
     "NEO4J_PASSWORD": Secret(_only(SUPER_ROOT, INGESTION), "Knowledge-graph database (Neo4j Aura)"),
-    "OPENAI_API_KEY": Secret(_only(WEB, SUPER_ROOT, INGESTION, NUDGES, GATEWAY), "LLM calls, under the daily budget"),
+    "OPENAI_API_KEY": Secret(_only(WEB, SUPER_ROOT, INGESTION, NUDGES, GATEWAY, EXPERT), "LLM calls, under the daily budget"),
     "OTEL_EXPORTER_OTLP_HEADERS": Secret(_only(WEB, SUPER_ROOT, INGESTION, NUDGES, GATEWAY, CRITICALITY, EXPERT), "Ingest token for our own telemetry collector"),
-    "SESSION_OTP_SECRET_KEY": Secret(_only(WEB, SUPER_ROOT), "HMAC key: one-time WhatsApp links and login-code records"),
+    "SESSION_OTP_SECRET_KEY": Secret(_only(WEB, SUPER_ROOT, EXPERT), "HMAC key: one-time WhatsApp links and login-code records (wi-expert: the single-use state of the Google round trip)"),
     "MCP_TOKEN_SECRET": Secret(_only(WEB), "signs the Claude connector's OAuth tokens (wi_web_service/mcp_connector)"),
     "SESSION_SECRET_KEY": Secret(_only(WEB), "Signs browser session cookies"),
 }
