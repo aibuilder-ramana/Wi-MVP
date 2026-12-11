@@ -6,6 +6,8 @@ wi_common, shared with the other services. The EXPERT_* settings kept the names
 and defaults they had in wi_web_service/config before the move (S04 deleted them
 there: they are read only here); the moved code reads them through
 `get_settings().app`, as it did on the web.
+EXPERT_HANDOFF_HISTORY_ENABLED is wi-expert's only.
+ADMIN_SUPER_ROOT_URL has wi-web-service's name and default.
 
 The one secret that is its own: EXPERT_SIGNING_KEY signs the Google state and
 the twin's challenge tokens. wi-expert never receives SESSION_SECRET_KEY: with
@@ -86,6 +88,10 @@ class AppConfig(BaseSettings):
     # the front's four-tab bar. Off by default: the app is the one of today,
     # and the calendar routes answer 404. Requires EXPERT_CHATS_ENABLED.
     expert_calendar_enabled: bool = Field(default=False, alias="EXPERT_CALENDAR_ENABLED")
+    # The handoff (D35): the twin reads the user's conversation with Wi
+    # (wi-super-root) before its first reply in a chat. Off by default: the
+    # twin and its prompt are exactly the ones of before.
+    expert_handoff_history_enabled: bool = Field(default=False, alias="EXPERT_HANDOFF_HISTORY_ENABLED")
 
     def expert_google(self) -> str:
         """"live", "mock" or "off" (anything else, and mock in production)."""
@@ -111,6 +117,16 @@ class AppConfig(BaseSettings):
         return frozenset(m.strip().upper() for m in self.expert_markets.split(",") if m.strip())
 
 
+class ServiceUrlsConfig(BaseSettings):
+    """Private-network URLs of the services wi-expert calls. Same names and
+    defaults as wi-web-service's (ADMIN_SUPER_ROOT_URL), so production needs
+    no new variable."""
+
+    model_config = SettingsConfigDict(env_prefix="ADMIN_", extra="ignore")
+
+    super_root_url: str = Field(default="http://wi-super-root.railway.internal:8000")
+
+
 class SigningConfig(BaseSettings):
     """Signs what only wi-expert issues and reads back: the state of the
     expert's Google round trip and the twin's challenge tokens."""
@@ -125,6 +141,7 @@ class Settings(BaseSettings):
 
     app: AppConfig = AppConfig()
     signing: SigningConfig = SigningConfig()
+    admin: ServiceUrlsConfig = ServiceUrlsConfig()
 
     @model_validator(mode="after")
     def _require_a_real_signing_key_outside_dev(self) -> "Settings":
