@@ -30,6 +30,8 @@ import {
   MessageCircle,
   Monitor,
   Mic,
+  PanelLeftClose,
+  PanelLeftOpen,
   Pause,
   Pencil,
   Pin,
@@ -115,3 +117,5 @@ export const MailIcon = wi(Mail);
 export const MonitorIcon = wi(Monitor);
 export const PlugIcon = wi(Plug);
 export const SmartphoneIcon = wi(Smartphone);
+export const PanelLeftCloseIcon = wi(PanelLeftClose);
+export const PanelLeftOpenIcon = wi(PanelLeftOpen);
