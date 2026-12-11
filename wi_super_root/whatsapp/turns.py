@@ -365,6 +365,20 @@ async def _answer_signed_in(turn: _Turn, user: User, flags: FeatureFlags, outcom
     if flags.nudges_plumbing_enabled:
         await touch_nudge_window(user.id)
         await send_pending_nudge_disclosures(user.id, turn.from_number, turn.send_fn)
+    await _run_agent(turn, user, flags, outcome)
+    if flags.is_demo_phone(user.phone_number):
+        # Before sending: a LinkedIn replay replaces the answer.
+        query = outcome.recommendation_query = await _recommendation_query(turn, user, outcome)
+        if outcome.classification is not None and query is not None \
+                and criticality_gate.needs_retarget(outcome.classification, query, turn.body,
+                                                    replayed=outcome.replayed):
+            outcome.classification.retarget(query)
+
+
+async def _run_agent(turn: _Turn, user: User, flags: FeatureFlags, outcome: _Outcome) -> None:
+    """The agent's answer to the turn, with the criticality check alongside -
+    shared by WhatsApp and the website (answer_on_web)."""
+    outcome.user_id = user.id
     mode = flags.criticality_mode_for(user.phone_number)
     if mode != "off":
         # The read and the call both run alongside the agent; the verdict is
@@ -380,13 +394,6 @@ async def _answer_signed_in(turn: _Turn, user: User, flags: FeatureFlags, outcom
         outcome.agent_reply = await ainvoke_agent(user.id, turn.from_number, turn.body, inbound_message_id=turn.message_id,
                                                   **follow_up)
     outcome.answer = outcome.agent_reply.text
-    if flags.is_demo_phone(user.phone_number):
-        # Before sending: a LinkedIn replay replaces the answer.
-        query = outcome.recommendation_query = await _recommendation_query(turn, user, outcome)
-        if outcome.classification is not None and query is not None \
-                and criticality_gate.needs_retarget(outcome.classification, query, turn.body,
-                                                    replayed=outcome.replayed):
-            outcome.classification.retarget(query)
 
 
 async def _produce_answer(turn: _Turn, outcome: _Outcome) -> None:
@@ -685,3 +692,50 @@ async def _answer_turn(turn: _Turn, confirm_delivery_fn: ConfirmDelivery | None,
     finally:
         if outcome.classification is not None:
             outcome.classification.cancel()   # a call nothing is waiting for any more
+
+
+def _not_sent(_to: str, _text: str) -> str | None:
+    """The website's turn sends nothing on WhatsApp: its reply goes back to the page."""
+    return None
+
+
+async def answer_on_web(user: User, body: str) -> AgentReply:
+    """A message typed on the website (wi_web_service /api/chat): the same
+    agent, conversation and waiting list as WhatsApp, under the same
+    one-turn-at-a-time lock, so a web message and a WhatsApp message never
+    run side by side on one conversation. The reply is returned, not sent:
+    nothing goes out on WhatsApp, and the WhatsApp-only steps (the 24-hour
+    reminder window, undelivered-reminder notes, demo carousels, merging
+    messages sent close together) are left out. Every path returns a reply:
+    the answer, SOMETHING_WENT_WRONG or TOO_SLOW_MESSAGE."""
+    from_number = user.phone_number or ""
+    flags = get_data_access_settings().feature_flags
+    if not flags.agent_enabled_for(from_number):
+        return AgentReply.from_text(NOT_YET_AVAILABLE_MESSAGE)
+    settings = get_agent_settings().agent
+    turn = _Turn(from_number, body, _not_sent)
+    outcome = _Outcome()
+    async with _one_turn_at_a_time(from_number):
+        start = time.monotonic()
+        try:
+            await asyncio.wait_for(_run_agent(turn, user, flags, outcome), timeout=settings.turn_timeout_seconds)
+        except TimeoutError:
+            outcome.status, outcome.error_message = "TIMEOUT", f"no answer after {settings.turn_timeout_seconds:.0f}s"
+            logger.error("web turn timed out", extra={"user_id": str(user.id)})
+            outcome.answer = TOO_SLOW_MESSAGE
+        except Exception as error:
+            outcome.status, outcome.error_message = "FAILED", f"{type(error).__name__}: {error}"
+            logger.error("web turn failed", exc_info=True, extra={"user_id": str(user.id)})
+            outcome.answer = SOMETHING_WENT_WRONG
+        elapsed = time.monotonic() - start
+        agent_telemetry.replies.add(1, {"status": outcome.status, "channel": "web"})
+        agent_telemetry.reply_duration.record(elapsed, {"status": outcome.status, "channel": "web"})
+        await _record_agent_event(from_number, body, outcome.status, int(elapsed * 1000), outcome.error_message,
+                                  user_id=user.id)
+        try:
+            reply = outcome.agent_reply if outcome.agent_reply is not None and outcome.status == "SUCCESS" \
+                else AgentReply.from_text(outcome.answer)
+            return await _with_criticality_note(reply, outcome)
+        finally:
+            if outcome.classification is not None:
+                outcome.classification.cancel()

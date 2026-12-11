@@ -31,6 +31,8 @@ export class ApiError extends Error {
 
 function messageForCode(code: string | undefined, status: number): string {
   switch (code) {
+    case "no_whatsapp":
+      return "Send Wi a message on WhatsApp first - this chat is the same conversation.";
     case "market_not_open":
       return "Wi Experts is open in India and the US for now.";
     case "consent_required":
@@ -137,8 +139,14 @@ function normalizeError(status: number, body: unknown): ApiError {
 
 function redirectToLogin() {
   if (typeof window === "undefined") return;
-  const target = appPath("/onboarding/phone");
   const current = window.location.pathname;
+  // The Wi web app signs in on the main site's login, not the expert onboarding.
+  if (current.startsWith(appPath("/wi"))) {
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- a wi_web_service page, not part of this app
+    window.location.href = "/login"; // the main site's login, outside this app
+    return;
+  }
+  const target = appPath("/onboarding/phone");
   // The login screens and the legal pages must stay put: /api/me is 401
   // there by definition, and bouncing would make the code screen unusable.
   if (current === target || current === appPath("/onboarding/otp") || current.startsWith(appPath("/legal"))) return;

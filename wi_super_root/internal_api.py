@@ -12,6 +12,10 @@ Meta webhook, so private networking alone is not the boundary.
                                                for the user's question (claude_connector.py)
     POST   /internal/claude/profile            what Wi knows about the user, for the connector
     POST   /internal/claude/save-profile       the profile the user approved in Claude/ChatGPT
+    POST   /internal/web/messages              wi-web-service: a message typed on the website -
+                                               answered in the same conversation, returned
+    GET    /internal/web/messages/{user_id}    the conversation's latest messages, for the website
+    GET    /internal/web/waiting/{user_id}     what Wi is waiting on the user for (open items)
     DELETE /internal/users/{user_id}           wi-web-service: delete the account everywhere
     DELETE /internal/users/by-phone/{phone}    wi-web-service ops: the same, by phone number
 
@@ -46,9 +50,11 @@ from wi_super_root.agent.graph import ainvoke_agent, get_agent_graph
 from wi_super_root.agent.memory.chat import window as memory_context
 from wi_super_root.agent.memory.chat.checkpoints import get_checkpointer
 from wi_super_root.agent.memory.user_attributes import sync_calendar_timezone
+from wi_super_root.agent.waiting import open_items
 from wi_super_root.demo import expert_booking
+from wi_super_root.whatsapp.reply import AgentReply
 from wi_super_root.whatsapp.send import send_reply_buttons_message, send_text_message
-from wi_super_root.whatsapp.turns import send_agent_reply
+from wi_super_root.whatsapp.turns import answer_on_web, send_agent_reply
 
 logger = logging.getLogger("wi_super_root.internal_api")
 
@@ -243,6 +249,62 @@ async def claude_save_profile(body: ClaudeSaveProfileRequest) -> dict[str, objec
         return await claude_connector.save_profile(body.user_id, body.source, body.summary, body.items)
     except claude_connector.UnknownUser:
         raise HTTPException(status_code=404, detail="no such user") from None
+
+
+# --- The website's chat (wi_web_service /api/chat): the same conversation as WhatsApp. ---
+
+WEB_HISTORY_LIMIT = 80          # messages the page shows when it opens
+
+
+class WebMessageRequest(BaseModel):
+    user_id: uuid.UUID
+    text: str = Field(min_length=1, max_length=4000)
+
+
+async def _web_user(user_id: uuid.UUID) -> User:
+    async with db_manager.session() as session:
+        user = await session.get(User, user_id)
+    if user is None:
+        raise HTTPException(status_code=404, detail="no such user")
+    if not user.phone_number:
+        # The conversation, its lock and the feature flags are all keyed by the number.
+        raise HTTPException(status_code=409, detail="no_whatsapp")
+    return user
+
+
+def _web_messages(reply: AgentReply) -> list[dict[str, object]]:
+    return [{"text": m.text, "buttons": [dict(b) for b in m.buttons]} for m in reply.messages]
+
+
+@router.post("/web/messages", response_model=dict)
+async def web_message(body: WebMessageRequest) -> dict[str, object]:
+    """A message typed (or a button tapped) on the website: answered by the
+    agent in the user's one conversation and returned - nothing is sent on
+    WhatsApp (turns.answer_on_web)."""
+    user = await _web_user(body.user_id)
+    logger.info("web message", extra={"user_id": str(user.id), "tap": open_items.parse_tap(body.text) is not None})
+    reply = await answer_on_web(user, body.text.strip())
+    return {"messages": _web_messages(reply)}
+
+
+@router.get("/web/messages/{user_id}", response_model=dict)
+async def web_history(user_id: uuid.UUID) -> dict[str, object]:
+    """The conversation's latest messages, the user's and Wi's words only
+    (tool calls, results and button ids left out), oldest first."""
+    await _web_user(user_id)
+    found = memory_context.exchanges(await memory_context.load_thread(get_agent_graph(), str(user_id)))
+    shown = [e for e in found if not (e.role == "user" and open_items.parse_tap(e.text))]
+    return {"messages": [{"role": e.role, "text": e.text, "at": e.at.isoformat() if e.at else None}
+                         for e in shown[-WEB_HISTORY_LIMIT:]]}
+
+
+@router.get("/web/waiting/{user_id}", response_model=dict)
+async def web_waiting(user_id: uuid.UUID) -> dict[str, object]:
+    """What Wi is waiting on the user for, newest first, each with its
+    [Finish it] [Drop it] buttons (open_items.waiting_list)."""
+    await _web_user(user_id)
+    return {"items": [{"ref": w.ref, "kind": w.kind, "title": w.title, "text": w.text,
+                       "buttons": [dict(b) for b in w.buttons]} for w in await open_items.waiting_list(user_id)]}
 
 
 async def _delete_presignup_thread(session: AsyncSession, phone_number: str) -> None:
