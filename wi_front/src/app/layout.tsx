@@ -1,0 +1,36 @@
+import type { Metadata, Viewport } from "next";
+// Fonts are self-hosted from npm, so the app runs and builds without internet access.
+import "@fontsource/inter/400.css";
+import "@fontsource/inter/500.css";
+import "@fontsource/inter/600.css";
+import "@fontsource/inter/700.css";
+import "@fontsource/space-grotesk/600.css";
+import "@fontsource/space-grotesk/700.css";
+import "./globals.css";
+import { WiShell } from "@/components/wi/WiShell";
+
+export const metadata: Metadata = {
+  title: "Wi",
+  description: "Chat with Wi - the same Wi as on WhatsApp.",
+  robots: { index: false, follow: false },
+};
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+  // The on-screen keyboard shrinks the page, so the message box stays above it.
+  interactiveWidget: "resizes-content",
+  themeColor: "#f5f8fd", // = --surface-page (metadata cannot read CSS vars)
+};
+
+/** Chat with Wi (the same conversation as WhatsApp), Circle Intelligence, connectors, channels and settings. */
+export default function RootLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <html lang="en" className="antialiased">
+      <body>
+        <WiShell>{children}</WiShell>
+      </body>
+    </html>
+  );
+}

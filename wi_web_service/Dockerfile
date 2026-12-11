@@ -12,6 +12,21 @@ COPY wi_experts_front/ ./
 RUN npm run build
 
 
+# The Wi web app for users (wi_front/), served at the site root. Its styles
+# read the design tokens from wi_experts_front/design-system, so both folders
+# keep their places under /build.
+FROM node:22-slim AS user-front-build
+
+WORKDIR /build/wi_front
+
+COPY wi_front/package.json wi_front/package-lock.json ./
+RUN npm ci
+
+COPY wi_experts_front/design-system /build/wi_experts_front/design-system
+COPY wi_front/ ./
+RUN npm run build
+
+
 FROM python:3.11-slim
 
 WORKDIR /app
@@ -48,6 +63,8 @@ RUN pip install --no-cache-dir --no-deps -e .
 # Outside /app on purpose: local docker-compose mounts ./wi_web_service over
 # /app and would hide the export. EXPERT_FRONT_DIR defaults to this path.
 COPY --from=expert-front-build /front/out /srv/experts_front
+# USER_FRONT_DIR defaults to this path; with it there, / is the user app (user_front.py).
+COPY --from=user-front-build /build/wi_front/out /srv/user_front
 
 EXPOSE 8000
 

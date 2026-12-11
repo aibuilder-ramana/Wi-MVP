@@ -1,0 +1,98 @@
+"""The Wi web app for users served at the site root (wi_web_service/user_front.py).
+
+No database: the export is a temporary directory and sign-in is faked. With
+the build there, a signed-in user gets the new app at /, /circle,
+/connectors, /channels and /settings; a visitor keeps the welcome page and
+/login. Without it, the old pages are served (test_web_misc.py et al.)."""
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from fastapi.testclient import TestClient
+
+from wi_web_service import main, user_front
+
+PAGES = {"/": "HOME", "/circle": "CIRCLE", "/connectors": "CONNECTORS", "/channels": "CHANNELS", "/settings": "SETTINGS"}
+
+
+def _page(text: str) -> str:
+    return f"<!doctype html><html><head></head><body>{text}</body></html>"
+
+
+@pytest.fixture
+def build(tmp_path: Path, monkeypatch):
+    for name, text in {"index": "HOME", "circle": "CIRCLE", "connectors": "CONNECTORS", "channels": "CHANNELS",
+                       "settings": "SETTINGS", "404": "NOTFOUND"}.items():
+        (tmp_path / f"{name}.html").write_text(_page(text))
+    (tmp_path / "circle.txt").write_text("rsc payload")
+    (tmp_path / "circle").mkdir()
+    (tmp_path / "circle" / "__next._tree.txt").write_text("tree")
+    (tmp_path / "_next" / "static").mkdir(parents=True)
+    (tmp_path / "_next" / "static" / "app.js").write_text("console.log('wi');")
+    settings = SimpleNamespace(app=SimpleNamespace(user_front_dir=str(tmp_path)))
+    monkeypatch.setattr(user_front, "get_settings", lambda: settings)
+    return tmp_path
+
+
+def _signed_in(monkeypatch, who):
+    async def current(request):
+        return who
+    monkeypatch.setattr(user_front, "get_signed_in_user_or_none", current)
+    monkeypatch.setattr(main, "get_signed_in_user_or_none", current)
+
+
+@pytest.fixture
+def user(build, monkeypatch):
+    _signed_in(monkeypatch, SimpleNamespace(id="u1"))
+    return TestClient(main.app)
+
+
+@pytest.fixture
+def visitor(build, monkeypatch):
+    _signed_in(monkeypatch, None)
+    return TestClient(main.app)
+
+
+@pytest.mark.parametrize(("path", "text"), PAGES.items())
+def test_a_signed_in_user_gets_the_new_app_pages(user, path, text):
+    response = user.get(path, follow_redirects=False)
+    assert response.status_code == 200 and text in response.text
+    assert response.headers["cache-control"] == "no-store"
+    assert "nonce=" in response.text           # the strict CSP still hardens the page
+
+
+def test_the_old_workspace_sends_a_signed_in_user_home(user):
+    assert user.get("/workspace", follow_redirects=False).headers["location"] == "/"
+
+
+@pytest.mark.parametrize("path", ["/circle", "/connectors", "/channels", "/settings", "/workspace"])
+def test_a_visitor_is_sent_to_login(visitor, path):
+    response = visitor.get(path, follow_redirects=False)
+    assert response.status_code in (302, 303, 307) and response.headers["location"] == "/login"
+
+
+def test_a_visitor_still_gets_the_welcome_page(visitor):
+    response = visitor.get("/", follow_redirects=False)
+    assert response.status_code == 200 and "Welcome to Wi" in response.text
+
+
+def test_the_app_files_and_page_data_are_served(visitor):
+    js = visitor.get("/_next/static/app.js")
+    assert js.status_code == 200 and js.headers["cache-control"] == "public, max-age=31536000, immutable"
+    assert visitor.get("/circle.txt").text == "rsc payload"
+    assert visitor.get("/circle/__next._tree.txt").text == "tree"
+
+
+@pytest.mark.parametrize("path", ["/index.html", "/circle.html", "/api/nothing-here", "/internal/x.js",
+                                  "/nothing.js", "/circle/", "/%2e%2e/%2e%2e/etc/passwd"])
+def test_html_api_paths_and_missing_files_are_not_answered_from_the_build(visitor, path):
+    assert visitor.get(path, follow_redirects=False).status_code == 404
+
+
+def test_without_the_build_the_old_pages_are_served(tmp_path, monkeypatch):
+    monkeypatch.setattr(user_front, "get_settings", lambda: SimpleNamespace(app=SimpleNamespace(user_front_dir=str(tmp_path))))
+    _signed_in(monkeypatch, SimpleNamespace(id="u1"))
+    client = TestClient(main.app)
+    assert client.get("/", follow_redirects=False).headers["location"] == "/workspace"
+    assert client.get("/connectors", follow_redirects=False).headers["location"] == "/workspace"
+    assert client.get("/_next/static/app.js").status_code == 404

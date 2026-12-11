@@ -16,22 +16,20 @@ import {
   UsersIcon,
   cn,
 } from "@/components/ui";
-import { appPath } from "@/lib/api/client";
 import { getMe, signOut, type WiMe } from "@/lib/api/wi";
 import { useWaiting, WaitingProvider } from "./WaitingContext";
 
 const NAV = [
-  { href: "/wi", label: "Chat", Icon: MessageCircleIcon },
-  { href: "/wi/circle", label: "Circle Intelligence", Icon: UsersIcon },
-  { href: "/wi/connectors", label: "Connectors", Icon: PlugIcon },
-  { href: "/wi/channels", label: "Channels", Icon: SmartphoneIcon },
-  { href: "/wi/settings", label: "Settings", Icon: SettingsIcon },
+  { href: "/", label: "Chat", Icon: MessageCircleIcon },
+  { href: "/circle", label: "Circle Intelligence", Icon: UsersIcon },
+  { href: "/connectors", label: "Connectors", Icon: PlugIcon },
+  { href: "/channels", label: "Channels", Icon: SmartphoneIcon },
+  { href: "/settings", label: "Settings", Icon: SettingsIcon },
 ] as const;
 
 function isActive(pathname: string, href: string): boolean {
-  const here = pathname.replace(/\/$/, "");
-  const target = appPath(href);
-  return href === "/wi" ? here === target : here.startsWith(target);
+  const here = pathname.replace(/\/$/, "") || "/";
+  return href === "/" ? here === "/" : here === href || here.startsWith(`${href}/`);
 }
 
 function initialsOf(name: string | null | undefined): string {
@@ -64,7 +62,7 @@ function Menu({ me, onNavigate }: { me: WiMe | null; onNavigate?: () => void }) 
               >
                 <Icon />
                 <span className="flex-1">{label}</span>
-                {href === "/wi" && items.length > 0 && (
+                {href === "/" && items.length > 0 && (
                   <span
                     className="flex h-[22px] min-w-[22px] items-center justify-center rounded-pill bg-brand-blue px-1.5 text-xs font-bold text-white"
                     aria-label={`${items.length} waiting on you`}

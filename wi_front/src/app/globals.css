@@ -1,0 +1,168 @@
+@import "tailwindcss";
+
+/*
+ * Wi design tokens - the single source of truth is
+ * wi_experts_front/design-system/tokens.css (the Wi Design System), shared by
+ * both fronts. This file only maps those variables to Tailwind, exactly as
+ * wi_experts_front/src/app/globals.css does.
+ */
+@import "../../../wi_experts_front/design-system/tokens.css" layer(base);
+
+@theme inline {
+  --color-*: initial;
+  --color-white: #fff;
+  --color-black: #000;
+
+  --color-brand-blue: var(--brand-blue);
+  --color-brand-blue-logo: var(--brand-blue-logo);
+  --color-brand-green: var(--brand-green);
+
+  --color-ink: var(--ink);
+  --color-ink-strong-blue: var(--ink-strong-blue);
+  --color-text-secondary: var(--text-secondary);
+  --color-text-muted: var(--text-muted);
+  --color-text-chip: var(--text-chip);
+
+  --color-surface-page: var(--surface-page);
+  --color-surface-card: var(--surface-card);
+  --color-surface-subtle: var(--surface-subtle);
+
+  --color-tint-blue: var(--tint-blue);
+  --color-tint-blue-soft: var(--tint-blue-soft);
+  --color-tint-selected: var(--tint-selected);
+
+  --color-border-subtle: var(--border-subtle);
+  --color-border-control: var(--border-control);
+  --color-border-info: var(--border-info);
+  --color-border-selected: var(--border-selected);
+  --color-border-dashed: var(--border-dashed);
+
+  --color-success: var(--success);
+  --color-success-ink: var(--success-ink);
+  --color-success-tint: var(--success-tint);
+  --color-success-border: var(--success-border);
+  --color-warning-tint: var(--warning-tint);
+  --color-warning-ink: var(--warning-ink);
+  --color-danger: var(--danger);
+  --color-danger-text: var(--danger-text);
+  --color-disabled-fill: var(--disabled-fill);
+  --color-disabled-ink: var(--disabled-ink);
+  --color-autofill: var(--autofill);
+  --color-ai-tint: var(--ai-tint);
+  --color-ai-ink: var(--ai-ink);
+
+  --color-tick-sent: var(--tick-sent);
+  --color-tick-read-ai: var(--tick-read-ai);
+  --color-tick-read-human: var(--tick-read-human);
+  --color-chat-bubble-mine: var(--chat-bubble-mine);
+  --color-chat-bubble-mine-ink: var(--chat-bubble-mine-ink);
+  --color-chat-bubble-mine-meta: var(--chat-bubble-mine-meta);
+  --color-chat-bubble-theirs: var(--chat-bubble-theirs);
+  --color-chat-surface: var(--chat-surface);
+  --color-unread-badge: var(--unread-badge);
+  --color-unread-badge-ink: var(--unread-badge-ink);
+  --color-switch-off: var(--switch-off);
+  --color-scrim: var(--scrim);
+}
+
+
+/*
+ * Tokens with no matching Tailwind namespace (or whose name would collide
+ * with one) get explicit utilities. Spacing needs nothing: Tailwind's 4px
+ * scale already equals --space-1..6 (p-5 = 20px = --space-5).
+ */
+/*
+ * Type styles: use the design system classes (.display .h1 .h2 .h3
+ * .header-title .body-lg .body .label .button .caption .meta .tag .link-text .action-text
+ * .error-text .callout-text) — EXCEPT
+ * .overline, which collides with Tailwind's `overline` (text-decoration).
+ * Use `type-overline` instead.
+ */
+@utility type-overline {
+  font: var(--text-overline);
+  letter-spacing: 0.04em;
+}
+
+@utility font-display {
+  font-family: var(--font-display);
+}
+@utility rounded-pill {
+  border-radius: var(--radius-pill);
+}
+@utility shadow-card {
+  box-shadow: var(--shadow-card);
+}
+@utility shadow-lift {
+  box-shadow: var(--shadow-lift);
+}
+@utility shadow-footer {
+  box-shadow: var(--shadow-footer);
+}
+@utility h-button {
+  height: var(--size-button);
+}
+@utility h-button-compact {
+  height: var(--size-button-compact);
+}
+@utility border-emphasis {
+  border-width: var(--border-emphasis);
+}
+@utility h-input {
+  height: var(--size-input);
+}
+@utility min-h-touch {
+  min-height: var(--size-touch);
+}
+@utility min-w-touch {
+  min-width: var(--size-touch);
+}
+@utility w-screen-mobile {
+  width: var(--size-screen);
+}
+@utility max-w-screen-mobile {
+  max-width: var(--size-screen);
+}
+@utility size-avatar-list {
+  width: var(--size-avatar-list);
+  height: var(--size-avatar-list);
+}
+/* Room for the phone's home indicator under a bottom bar (needs viewport-fit=cover). */
+@utility pb-safe {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+/* The same, plus --space-6 of breathing room: content that ends at the screen's bottom edge (the Sheet). */
+@utility pb-safe-6 {
+  padding-bottom: calc(var(--space-6) + env(safe-area-inset-bottom));
+}
+
+@keyframes wiSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@layer base {
+  body {
+    margin: 0;
+    background: var(--surface-page);
+    color: var(--ink);
+    font-family: var(--font-sans);
+  }
+
+  a {
+    color: var(--brand-blue);
+  }
+  a:hover {
+    color: var(--ink);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}

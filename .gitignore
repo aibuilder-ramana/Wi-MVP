@@ -242,3 +242,10 @@ wi_experts_front/*.tsbuildinfo
 # The repo ignores lib/ at any level (Python build dir), but the front's
 # src/lib is source: re-include it explicitly.
 !wi_experts_front/src/lib/
+# Wi web app for users, served at the site root (same layout as wi_experts_front)
+wi_front/node_modules/
+wi_front/.next/
+wi_front/out/
+wi_front/*.tsbuildinfo
+wi_front/AGENTS.md
+!wi_front/src/lib/
