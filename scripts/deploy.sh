@@ -12,7 +12,7 @@
 # The 'production' tag moves only after every service was deployed, Railway
 # reports each one live and the smoke tests pass.
 set -euo pipefail
-ALL=(wi-super-root wi-web-service wi-ingestion wi-nudges-worker llm-gateway wi-criticality)
+ALL=(wi-super-root wi-web-service wi-ingestion wi-nudges-worker llm-gateway wi-expert wi-criticality)
 SERVICES=("$@"); [ ${#SERVICES[@]} -eq 0 ] && SERVICES=("${ALL[@]}")
 
 cd "$(git rev-parse --show-toplevel)"
