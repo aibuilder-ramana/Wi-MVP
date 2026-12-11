@@ -47,6 +47,7 @@ request_id.install_logging_filter()
 init_error_tracking("wi-expert")  # Sentry - off until SENTRY_DSN is set
 init_telemetry("wi-expert")  # OpenTelemetry - export off until OTEL_EXPORTER_OTLP_ENDPOINT is set
 logger = logging.getLogger("wi_expert")
+get_settings()  # validated now: outside development the service does not start without EXPERT_SIGNING_KEY
 
 OPEN_PATHS = frozenset({"/health"})
 

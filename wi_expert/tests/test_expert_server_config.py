@@ -2,7 +2,12 @@
 of its own. It signs the expert's Google state and the twin's challenge
 tokens; SESSION_SECRET_KEY, which signs the web's session cookies, is never
 given to wi-expert."""
+import base64
+import os
+import subprocess
+import sys
 import uuid
+from pathlib import Path
 
 import jwt
 import pytest
@@ -53,3 +58,17 @@ def test_the_challenge_token_is_signed_with_the_signing_key_only(monkeypatch):
     claims = jwt.decode(token, get_settings().signing.key, algorithms=["HS256"])
     forged = jwt.encode(claims, common_settings().session.secret_key, algorithm="HS256")
     assert tokens.read(forged, expert_id) is None
+
+
+def _import_the_app(**extra: str) -> subprocess.CompletedProcess[str]:
+    """Imports wi_expert.main in a fresh interpreter, as a production start would."""
+    env = {"PATH": os.environ["PATH"], "PYTHONPATH": str(Path(__file__).resolve().parents[2]), "APP_ENV": "production",
+           "ENCRYPTION_KEY": base64.urlsafe_b64encode(os.urandom(32)).decode(), "INTERNAL_SERVICE_TOKEN": "t" * 24, **extra}
+    return subprocess.run([sys.executable, "-c", "import wi_expert.main"], env=env, capture_output=True,  # noqa: S603
+                          text=True, timeout=120)
+
+
+def test_the_service_does_not_start_in_production_without_the_signing_key():
+    refused = _import_the_app()
+    assert refused.returncode != 0 and "EXPERT_SIGNING_KEY" in refused.stderr
+    assert _import_the_app(EXPERT_SIGNING_KEY="a-real-secret-" + "x" * 30).returncode == 0
