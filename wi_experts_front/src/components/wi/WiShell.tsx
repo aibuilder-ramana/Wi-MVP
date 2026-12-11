@@ -13,6 +13,7 @@ import {
   PlugIcon,
   SettingsIcon,
   SmartphoneIcon,
+  UsersIcon,
   cn,
 } from "@/components/ui";
 import { appPath } from "@/lib/api/client";
@@ -21,6 +22,7 @@ import { useWaiting, WaitingProvider } from "./WaitingContext";
 
 const NAV = [
   { href: "/wi", label: "Chat", Icon: MessageCircleIcon },
+  { href: "/wi/circle", label: "Circle Intelligence", Icon: UsersIcon },
   { href: "/wi/connectors", label: "Connectors", Icon: PlugIcon },
   { href: "/wi/channels", label: "Channels", Icon: SmartphoneIcon },
   { href: "/wi/settings", label: "Settings", Icon: SettingsIcon },
