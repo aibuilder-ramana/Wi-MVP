@@ -1,11 +1,9 @@
 """The gate: forwards the expert routes of table.py to wi-expert.
 
-Registered ahead of the old routers and of the /experts front's catch-all
-(main.py), so a request for a table route reaches this code first. Each route
-is a Starlette route that only matches while EXPERT_SERVER_ENABLED is on; off,
-it matches nothing and the old routers answer as they always did. The flag is
-read from the cached settings, so it is not a hot switch (a change in Railway
-restarts the service).
+Registered ahead of every router and of the /experts front's catch-all
+(main.py), so a request for a table route reaches this code first. There is
+no switch: since S04 the expert code lives only in wi-expert, and this is the
+only way to it.
 
 What crosses, both ways, is decided here and nowhere else:
 
@@ -36,8 +34,7 @@ import anyio
 import httpx
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
-from starlette.routing import Match, Route
-from starlette.types import Scope
+from starlette.routing import Route
 
 from llm_gateway.telemetry import current_trace_id
 from wi_common.db.models import User
@@ -71,10 +68,6 @@ WRITE_SECONDS = 30.0
 # only the ceiling above all of them, so nothing unbounded reaches wi-expert.
 MAX_UPLOAD_BODY_BYTES = 12 * 1024 * 1024
 MAX_BODY_BYTES = 1024 * 1024
-
-
-def gate_enabled() -> bool:
-    return get_settings().app.expert_server_enabled
 
 
 # --- the connection to wi-expert ---------------------------------------------
@@ -253,16 +246,6 @@ async def forward(request: Request, route: GateRoute) -> Response:
 
 # --- registration -----------------------------------------------------------
 
-class GatedRoute(Route):
-    """Matches only while the gate is on; off, the request falls through to
-    the old routers."""
-
-    def matches(self, scope: Scope) -> tuple[Match, Scope]:
-        if not gate_enabled():
-            return Match.NONE, {}
-        return super().matches(scope)
-
-
 def _endpoint(route: GateRoute) -> Callable[[Request], Awaitable[Response]]:
     async def endpoint(request: Request) -> Response:
         return await forward(request, route)
@@ -272,7 +255,7 @@ def _endpoint(route: GateRoute) -> Callable[[Request], Awaitable[Response]]:
 def gate_routes() -> list[Route]:
     """One route per table row, most specific path first."""
     return [
-        GatedRoute(route.path, _endpoint(route), methods=[route.method], name=f"expert_gate:{route.method}:{route.path}")
+        Route(route.path, _endpoint(route), methods=[route.method], name=f"expert_gate:{route.method}:{route.path}")
         for route in sorted(ROUTES, key=match_order)
     ]
 
@@ -281,4 +264,4 @@ def install_gate(app: FastAPI) -> None:
     """Puts the gate's routes first in the app's router, ahead of every
     router and of the /experts catch-all."""
     app.router.routes[0:0] = gate_routes()
-    logger.info("expert gate installed", extra={"enabled": gate_enabled(), "routes": len(ROUTES)})
+    logger.info("expert gate installed", extra={"routes": len(ROUTES)})

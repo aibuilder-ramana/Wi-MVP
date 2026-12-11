@@ -14,7 +14,7 @@ from wi_common.db.models import UserStatus
 from wi_common.tests.test_web_live_db import client, live_db, requires_db, run, sign_in  # noqa: F401 - fixtures
 from wi_web_service import main
 from wi_web_service.api import ops
-from wi_web_service.auth import invites, redis_client, session
+from wi_web_service.auth import invites, session
 from wi_web_service.config import AppConfig, SessionConfig, Settings, get_settings
 
 PAGES = ["/settings", "/workspace", "/circle", "/invite", "/usage"]
@@ -253,9 +253,11 @@ def test_a_real_deployment_refuses_the_placeholder_secrets(monkeypatch):
 
 
 def test_redis_is_one_shared_lazy_client(monkeypatch):
-    redis_client.get_redis.cache_clear()
+    from wi_common.security import redis as shared_redis
+
+    shared_redis.get_redis.cache_clear()
     try:
-        first = redis_client.get_redis()
-        assert first is redis_client.get_redis()
+        first = shared_redis.get_redis()
+        assert first is shared_redis.get_redis()
     finally:
-        redis_client.get_redis.cache_clear()
+        shared_redis.get_redis.cache_clear()

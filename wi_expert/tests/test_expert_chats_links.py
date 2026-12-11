@@ -4,7 +4,7 @@ asks) and POST /internal/expert-chats/{id}/link, against a disposable
 Postgres. A link is a bearer credential: these tests pin down when it
 resolves to a user, what it says when it does not, and that the token never
 lands in the database or the logs. The cookie and the redirect are the gate's
-(wi_common/tests/test_expert_gate.py, test_expert_chats_links.py).
+(wi_common/tests/test_expert_gate.py, test_expert_gate_links.py).
 """
 import hashlib
 import logging

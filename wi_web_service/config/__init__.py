@@ -14,10 +14,7 @@ from wi_common.config import (
 from wi_common.config import (
     DEV_PLACEHOLDER_SECRET_KEY as _DEV_PLACEHOLDER_SECRET_KEY,
 )
-from wi_common.config import (
-    RedisConfig,
-    SessionConfig,
-)
+from wi_common.config import SessionConfig
 
 
 class AppConfig(BaseSettings):
@@ -56,33 +53,6 @@ class AppConfig(BaseSettings):
     # wi_common/config, this is a narrow, deliberate allowlist, not a
     # master on/off switch for existing behavior.
     demo_phone_allowlist: str = Field(default="", alias="DEMO_PHONE_ALLOWLIST")
-    # Wi Experts onboarding (/api/me/expert, expert_onboarding/). Off by
-    # default: every route answers 404 and /api/me carries no expert.
-    expert_onboarding_enabled: bool = Field(default=False, alias="EXPERT_ONBOARDING_ENABLED")
-    # Markets an expert can sign up from, comma-separated: "IN,US". Closed
-    # by default (empty = nobody), like every new allowlist.
-    expert_markets: str = Field(default="", alias="EXPERT_MARKETS")
-    # The model for the onboarding's AI steps (OpenAI only; other providers
-    # use LLM_MODEL). gpt-6-luna with reasoning "none": the demo's tuned
-    # setup. Empty effort = the model's default reasoning.
-    expert_llm_model: str = Field(default="gpt-6-luna", alias="EXPERT_LLM_MODEL")
-    expert_llm_reasoning_effort: str = Field(default="none", alias="EXPERT_LLM_REASONING_EFFORT")
-    # Voice notes in "Tell us about you" (OpenAI only). Compared in the demo
-    # (2026-11-29): same accuracy as larger models on English, twice as fast.
-    expert_transcribe_model: str = Field(default="gpt-4o-mini-transcribe", alias="EXPERT_TRANSCRIBE_MODEL")
-
-    # The real-person check (/api/me/expert/identity-check). The method is
-    # still being chosen (contract §7.1), so there is no "live" yet:
-    # "off" (default) answers 503; "mock" decides from the file name and is
-    # refused when APP_ENV=production, so it can never verify a real expert.
-    expert_identity_mode: str = Field(default="off", alias="EXPERT_IDENTITY_MODE")
-
-    # "Sign in with Google" for the expert's name and verified email
-    # (/api/me/expert/google/connect). "off" (default): 503. "live": Google,
-    # identity scopes only, through EXPERT_GOOGLE_REDIRECT_URI (register it
-    # in the Google client). "mock": no Google, a fixed identity; ignored in
-    # production. After the callback the browser goes to
-    # EXPERT_ONBOARDING_RETURN_URL (the front's onboarding).
     # "Continue with Google" - the website's sign-in (auth/google_signin.py).
     # "off" (default): 503. "live": Google, identity scopes only, through
     # GOOGLE_SIGNIN_REDIRECT_URI (register it in the Google OAuth client).
@@ -90,14 +60,6 @@ class AppConfig(BaseSettings):
     google_signin_mode: str = Field(default="off", alias="GOOGLE_SIGNIN_MODE")
     google_signin_redirect_uri: str = Field(
         default="http://localhost:8003/auth/google/callback", alias="GOOGLE_SIGNIN_REDIRECT_URI",
-    )
-
-    expert_google_mode: str = Field(default="off", alias="EXPERT_GOOGLE_MODE")
-    expert_google_redirect_uri: str = Field(
-        default="http://localhost:8003/auth/expert-google/callback", alias="EXPERT_GOOGLE_REDIRECT_URI",
-    )
-    expert_onboarding_return_url: str = Field(
-        default="http://localhost:3000/onboarding", alias="EXPERT_ONBOARDING_RETURN_URL",
     )
 
     # The Wi Experts front (static export) served under /experts. Off by
@@ -112,44 +74,9 @@ class AppConfig(BaseSettings):
     # without it - local runs, tests - the old app pages are served instead.
     user_front_dir: str = Field(default="/srv/user_front", alias="USER_FRONT_DIR")
 
-    # Wi Experts chats (wi_web_service/expert_chats/):
-    # a user talks to an expert's AI twin, and to the expert in person, inside
-    # the Wi app. Off by default: the chat API, the short links and the
-    # realtime stream all answer 404, and production behaves exactly as before.
-    expert_chats_enabled: bool = Field(default=False, alias="EXPERT_CHATS_ENABLED")
-    # How the twin writes its replies. "mock" (default): canned text, no LLM
-    # call, safe locally. "live": the model below. Anything else counts as mock.
-    expert_twin_mode: str = Field(default="mock", alias="EXPERT_TWIN_MODE")
-    # The twin's model (OpenAI only). Empty = the onboarding's EXPERT_LLM_MODEL.
-    expert_twin_model: str = Field(default="", alias="EXPERT_TWIN_MODEL")
-    # How long a short chat link (/c/{token}) logs a user in. Hours.
-    expert_chat_link_ttl_hours: int = Field(default=24, ge=1, alias="EXPERT_CHAT_LINK_TTL_HOURS")
-    # This service's public address, the start of every link we hand out
-    # (today the short chat links: {PUBLIC_BASE_URL}/c/{token}). Production:
-    # https://beta.getwi.app. No trailing slash needed.
-    public_base_url: str = Field(default="http://localhost:8003", alias="PUBLIC_BASE_URL")
-    # The Wi agent's chat inside the chat list. Off: that row shows a
-    # placeholder instead of the WhatsApp agent's conversation.
-    expert_chat_wi_agent_enabled: bool = Field(default=False, alias="EXPERT_CHAT_WI_AGENT_ENABLED")
-    # The expert's twin training (D24/D25): the training API under
-    # /api/me/expert/twin and the v2 engine in the chats. Off by default.
-    expert_twin_training_enabled: bool = Field(default=False, alias="EXPERT_TWIN_TRAINING_ENABLED")
-    # Adding links and files as twin sources (X07): it reads the web, so it
-    # has its own flag. Off by default.
-    expert_twin_sources_enabled: bool = Field(default=False, alias="EXPERT_TWIN_SOURCES_ENABLED")
-    # The expert's chat-list Home: the "Needs you" and "Today" sections. Off
-    # by default; without it, those fields are not returned.
-    expert_home_enabled: bool = Field(default=False, alias="EXPERT_HOME_ENABLED")
-    # The expert's Calendar tab (D29/D30): availability, consultations, and
-    # the front's four-tab bar. Off by default: the app is the one of today,
-    # and the calendar routes answer 404. Requires EXPERT_CHATS_ENABLED.
-    expert_calendar_enabled: bool = Field(default=False, alias="EXPERT_CALENDAR_ENABLED")
-    # The Expert server (wi-expert, martin-docs plan-expert-server): when on,
-    # the gate (expert_gate/) forwards every expert route to it and the old
-    # code in this service stops answering them. Off by default: nothing
-    # changes. Not a hot switch: the setting is read once at startup, so
-    # changing it in Railway restarts the service.
-    expert_server_enabled: bool = Field(default=False, alias="EXPERT_SERVER_ENABLED")
+    # The Expert server (wi-expert, wi_expert/README.md): the gate
+    # (expert_gate/) forwards every expert route there over the private
+    # network. Since S04 there is no switch: the expert code lives only there.
     expert_server_url: str = Field(default="http://wi-expert.railway.internal:8000", alias="EXPERT_SERVER_URL")
 
     def google_signin(self) -> str:
@@ -158,29 +85,6 @@ class AppConfig(BaseSettings):
         if mode == "mock" and self.env == "production":
             return "off"
         return mode if mode in ("live", "mock") else "off"
-
-    def expert_google(self) -> str:
-        """"live", "mock" or "off" (anything else, and mock in production)."""
-        mode = self.expert_google_mode.strip().lower()
-        if mode == "mock" and self.env == "production":
-            return "off"
-        return mode if mode in ("live", "mock") else "off"
-
-    def public_link(self, path: str) -> str:
-        """An absolute link to `path` (starting with "/") on PUBLIC_BASE_URL."""
-        return self.public_base_url.strip().rstrip("/") + path
-
-    def expert_twin_live(self) -> bool:
-        return self.expert_twin_mode.strip().lower() == "live"
-
-    def expert_twin_model_name(self) -> str:
-        return self.expert_twin_model.strip() or self.expert_llm_model
-
-    def expert_identity_mock(self) -> bool:
-        return self.expert_identity_mode.strip().lower() == "mock" and self.env != "production"
-
-    def expert_markets_open(self) -> frozenset[str]:
-        return frozenset(m.strip().upper() for m in self.expert_markets.split(",") if m.strip())
 
     def is_demo_phone(self, phone_number: str | None) -> bool:
         if not phone_number:
@@ -271,7 +175,6 @@ class Settings(BaseSettings):
 
     app: AppConfig = AppConfig()
     meta_whatsapp: MetaWhatsAppConfig = MetaWhatsAppConfig()
-    redis: RedisConfig = RedisConfig()
     session: SessionConfig = SessionConfig()
     admin: ServiceUrlsConfig = ServiceUrlsConfig()
     mcp: McpConfig = McpConfig()
@@ -285,8 +188,8 @@ class Settings(BaseSettings):
         so silently accepting them in production would mean anyone can
         forge a session cookie or OTP code.
         """
-        if self.app.expert_server_enabled and not self.app.expert_server_url.startswith(("http://", "https://")):
-            raise RuntimeError("EXPERT_SERVER_URL must be an http(s) URL when EXPERT_SERVER_ENABLED is on.")
+        if not self.app.expert_server_url.startswith(("http://", "https://")):
+            raise RuntimeError("EXPERT_SERVER_URL must be an http(s) URL.")
         if self.app.env == "development":
             return self
         leaked = []

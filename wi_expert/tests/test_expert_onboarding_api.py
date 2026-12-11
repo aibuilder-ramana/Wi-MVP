@@ -11,6 +11,7 @@ import pytest
 from sqlalchemy import select
 
 from wi_common.config import get_settings as get_data_access_settings
+from wi_common.security.gate import EXPERT_SUMMARY_PATH
 from wi_expert.config import get_settings
 from wi_expert.expert_onboarding import rules
 from wi_expert.tests.support import client, live_db, requires_db, sign_in  # noqa: F401 - fixtures
@@ -74,7 +75,9 @@ def test_everything_is_a_404_while_the_flag_is_off(live_db, client):
     signed = sign_in(client, user.id)
     assert signed.get("/api/me/expert").status_code == 404
     assert signed.post("/api/me/expert", json=START).status_code == 404
-    # GET /api/me (its "expert" summary) stays on the web until S04: tested there.
+    # The web's GET /api/me asks for its "expert" here: none while the flag is off.
+    summary = signed.get(EXPERT_SUMMARY_PATH)
+    assert summary.status_code == 200 and summary.json() is None
 
 
 @requires_db
@@ -97,7 +100,18 @@ def test_creating_an_expert_takes_the_market_and_records_consents(live_db, clien
     assert body["pricing"]["currency"] == "INR" and body["pricing"]["hourly_minor"] == 200_000
 
     assert signed.post("/api/me/expert", json=START).json()["detail"]["code"] == "expert_exists"
-    # The summary GET /api/me carries stays on the web until S04: tested there.
+    # The summary the web's GET /api/me carries (wi_web_service/expert_gate/summary.py).
+    assert signed.get(EXPERT_SUMMARY_PATH).json() == {
+        "id": body["id"], "lifecycle": "onboarding", "bookable": False, "next_action": "connect_google"}
+
+
+@requires_db
+def test_the_summary_for_the_web_needs_the_token_and_a_user(live_db, client, enabled):
+    user = live_db.user(phone_number="+919822061234")
+    assert client.get(EXPERT_SUMMARY_PATH).status_code == 401                  # token, no user
+    assert sign_in(client, user.id).get(EXPERT_SUMMARY_PATH).json() is None    # no expert yet
+    client.headers.pop("X-Service-Token")
+    assert client.get(EXPERT_SUMMARY_PATH).status_code == 401                  # user, no token
 
 
 @requires_db

@@ -1,5 +1,5 @@
 // The Calendar API's JSON (N05), exactly as it comes (snake_case). Source of
-// truth: wi_web_service/expert_calendar/schemas.py.
+// truth: wi_expert/expert_calendar/schemas.py.
 
 export interface Availability {
   weekdays: number;          // bitmask, Monday = 1 … Sunday = 64

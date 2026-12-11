@@ -2,8 +2,8 @@
 
 One row per method + path the Expert server owns, generated from the apps'
 registered routes (not from the router prefixes: Calendar hangs off /api/me,
-and onboarding and the twin share /api/me/expert). While EXPERT_SERVER_ENABLED
-is on the gate forwards every row to wi-expert.
+and onboarding and the twin share /api/me/expert). The gate forwards every
+row to wi-expert, always (since S04 the expert code lives only there).
 
 Who the caller is (`Auth`):
   USER           a signed-in browser: the gate resolves the session and sends
@@ -20,13 +20,13 @@ UPLOAD (multipart: a bigger body limit and a longer timeout), COOKIES
 (the OAuth state/PKCE cookies travel both ways), REDIRECT (the answer is a
 redirect: it is returned as it is, never followed).
 
-A test (tests/test_expert_gate.py) compares this table with the routes the
-four expert packages register: a new expert route that is not added here
-fails CI. Not in the table, on purpose: GET /c/{token} (the gate's own
-session issuing, links.py here), the /experts front and the demo of
-wi_web_service.expert. #318's Calendar routes (/experts/calendar/google/
-connect, /auth/expert-calendar/callback, /api/me/calendar/google/disconnect)
-go in the day that PR merges.
+A test (wi_common/tests/test_expert_gate.py) compares this table with the
+routes wi-expert serves: a new expert route that is not added here fails CI.
+Not in the table, on purpose: GET /c/{token} (the gate's own session issuing,
+links.py here), the /experts front and the demo of wi_web_service.expert.
+#318's Calendar routes (/experts/calendar/google/connect,
+/auth/expert-calendar/callback, /api/me/calendar/google/disconnect) go in the
+day that PR merges.
 """
 from dataclasses import dataclass
 from enum import StrEnum
@@ -52,7 +52,7 @@ SSE, UPLOAD, COOKIES, REDIRECT = Mark.SSE, Mark.UPLOAD, Mark.COOKIES, Mark.REDIR
 class GateRoute:
     method: str
     path: str
-    package: str      # where the code lives today (wi_web_service.<package>)
+    package: str      # the package of wi_expert that serves it
     auth: Auth
     marks: tuple[Mark, ...] = ()
 

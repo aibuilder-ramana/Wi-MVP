@@ -40,9 +40,9 @@ class Feature(StrEnum):
     EXPERT_MATCH = "expert.match"
     # The expert's digital twin answering the user in the Wi Expert chat.
     EXPERT_TWIN = "expert.twin"
-    # The expert's AI twin replying in the Wi Experts chats (wi_web_service/expert_chats/twin.py).
+    # The expert's AI twin replying in the Wi Experts chats (wi_expert/expert_chats/twin.py).
     EXPERT_CHAT_TWIN = "expert.chat_twin"
-    # Building and using the training's card, embeddings and answers (wi_web_service/twin_training/).
+    # Building and using the training's card, embeddings and answers (wi_expert/twin_training/).
     EXPERT_TWIN_TRAINING = "expert.twin_training"
     # Reading a twin source: its embeddings and "What Wi learned" (D27). It has
     # its own per-expert cap so a big source never blocks training.

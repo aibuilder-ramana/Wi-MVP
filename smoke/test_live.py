@@ -55,6 +55,9 @@ _PROTECTED = [
     ("super_root", "POST", "/internal/agent/run"),
     # Not a phone number: even with auth broken this could never match an account.
     ("web", "DELETE", "/internal/ops/accounts/by-phone/not-a-phone"),
+    # wi-expert has no public address: this one crosses the web's gate and is
+    # refused by wi-expert itself (a 502 here means the gate cannot reach it).
+    ("web", "POST", "/internal/expert-chats/open"),
     ("llm_gateway", "GET", "/v1/models"),
     ("llm_gateway", "POST", "/v1/chat/completions"),
     ("llm_gateway", "POST", "/v1/embeddings"),
@@ -65,6 +68,16 @@ _PROTECTED = [
 def test_internal_routes_refuse_anonymous_callers(http, name, method, path):
     response = http.request(method, f"{URLS[name]}{path}", json={})
     assert response.status_code in (401, 403), f"{method} {path} answered {response.status_code}"
+
+
+def test_an_unknown_chat_link_goes_to_the_login(http):
+    """GET /c/{token} asks wi-expert (private) through the gate: an unknown
+    token is a redirect to the login and no session. A 502 means the web
+    cannot reach wi-expert."""
+    response = http.get(f"{URLS['web']}/c/smoke-not-a-real-token")
+    assert response.status_code == 303, response.status_code
+    assert response.headers["location"] == "/experts/login"
+    assert "wi_session=" not in response.headers.get("set-cookie", "")
 
 
 # --- 4. webhooks refuse anything Google or Meta didn't sign ---------------------------

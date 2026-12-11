@@ -2,12 +2,15 @@
 import asyncio
 import os
 
+import httpx
 import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 
+from wi_common.security.gate import EXPERT_SUMMARY_PATH
 from wi_web_service.auth import store
+from wi_web_service.expert_gate import use_client
 
 
 @pytest.fixture(autouse=True)
@@ -21,41 +24,19 @@ def _fresh_auth_store():
 
 
 @pytest.fixture(autouse=True)
-def fake_redis():
-    """The chat events (wi_web_service/expert_chats/events.py) on an
-    in-memory Redis, fresh per test: CI has no Redis."""
-    from wi_common.tests.fake_redis import FakeRedis
-    from wi_web_service.expert_chats import events
+def _no_expert_server():
+    """wi-expert as the web's gate sees it when there is none to reach: GET
+    /api/me asks it for the user's expert summary (expert_gate/summary.py),
+    and the answer here is "no expert"; anything else is a 404. Tests of the
+    gate swap in their own wi-expert (use_client)."""
+    def answer(request: httpx.Request) -> httpx.Response:
+        if request.url.path == EXPERT_SUMMARY_PATH:
+            return httpx.Response(200, json=None)
+        return httpx.Response(404, json={"detail": "Not Found"})
 
-    fake = FakeRedis()
-    previous = events.use_redis(fake)
-    yield fake
-    events.use_redis(previous)
-
-
-@pytest.fixture(autouse=True)
-def twin_jobs(monkeypatch):
-    """The twin's background jobs (wi_web_service/expert_chats/twin.py, E07)
-    are recorded instead of started: a TestClient request runs on a loop that
-    ends with the request, and most tests don't want the twin at all. A test
-    runs them by hand: `run(job())` for each `(chat_id, job)`."""
-    from wi_web_service.expert_chats import twin
-
-    jobs: list = []
-    monkeypatch.setattr(twin, "spawn", lambda job, chat_id: jobs.append((chat_id, job)))
-    return jobs
-
-
-@pytest.fixture(autouse=True)
-def twin_test_runs(monkeypatch):
-    """The fixed test set's background runs (X09) are recorded instead of
-    started: the request's loop ends with it. A test runs one with
-    `run(testset.run(expert_id))`."""
-    from wi_web_service.twin_training import testset
-
-    spawned: list = []
-    monkeypatch.setattr(testset, "spawn", lambda expert_id: spawned.append(expert_id))
-    return spawned
+    previous = use_client(httpx.AsyncClient(transport=httpx.MockTransport(answer), base_url="http://wi-expert"))
+    yield
+    use_client(previous)
 
 
 @pytest.fixture(scope="session", autouse=True)

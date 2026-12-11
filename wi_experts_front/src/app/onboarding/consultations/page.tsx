@@ -4,7 +4,7 @@
 // (paise/cents) in one place. The suggested lengths are always listed, plus any
 // other length the expert added ("Add other length", 10-240 min like the API).
 // A new length starts at the same curve the server uses for its suggestions
-// (wi_web_service/expert_onboarding/rules.py::suggested_price_minor), from the
+// (wi_expert/expert_onboarding/rules.py::suggested_price_minor), from the
 // server's hourly rate: only a starting point the expert edits.
 import { useRouter } from "next/navigation";
 import { useState } from "react";

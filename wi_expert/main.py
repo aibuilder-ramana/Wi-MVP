@@ -7,10 +7,10 @@ is unset, except in development), checked for every route in one middleware so
 a router added later cannot forget it. Who the user is comes from the gate:
 see auth.py.
 
-S03: the four expert packages (expert_onboarding, twin_training,
-expert_chats, expert_calendar) moved here from wi_web_service, with the same
-paths. The gate (wi_web_service/expert_gate/) forwards to them while
-EXPERT_SERVER_ENABLED is on.
+The four expert packages (expert_onboarding, twin_training, expert_chats,
+expert_calendar) moved here from wi_web_service in S03, with the same paths,
+and S04 deleted the old copy there. The gate (wi_web_service/expert_gate/)
+forwards every expert route here.
 """
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -40,6 +40,7 @@ from .expert_onboarding.internal import router as expert_onboarding_internal_rou
 from .expert_onboarding.router import router as expert_onboarding_router
 from .expert_onboarding.verify import router as expert_onboarding_verify_router
 from .links import router as links_router
+from .summary import router as summary_router
 from .twin_training.router import router as expert_twin_training_router
 
 configure_logging("wi-expert")
@@ -86,13 +87,14 @@ async def _require_service_token(request: Request, call_next: Callable[[Request]
 install_http_hardening(app, csp="default-src 'none'; frame-ancestors 'none'")
 instrument_app(app)  # request spans, HTTP metrics, X-Request-ID
 
-# The same routers, in the same order, as wi_web_service/main.py had them.
+# The same routers, in the same order, as wi_web_service/main.py had them before S04.
 app.include_router(expert_onboarding_router)
 app.include_router(expert_twin_training_router)
 app.include_router(expert_onboarding_verify_router)
 app.include_router(expert_onboarding_internal_router)
 app.include_router(expert_chats_internal_router)
 app.include_router(links_router)  # POST /internal/expert-chats/links/resolve: the gate's /c/{token}
+app.include_router(summary_router)  # GET /internal/experts/summary: the web's /api/me
 app.include_router(expert_chats_router)
 app.include_router(expert_calendar_router)
 app.include_router(expert_google_router)
