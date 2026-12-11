@@ -53,6 +53,8 @@ from .expert_chats.internal import router as expert_chats_internal_router
 from .expert_chats.links import router as expert_chats_links_router
 from .expert_chats.router import router as expert_chats_router
 from .expert_front import router as expert_front_router
+from .expert_gate import close_client as close_expert_gate_client
+from .expert_gate import install_gate as install_expert_gate
 from .expert_onboarding.google import callback_router as expert_google_callback_router
 from .expert_onboarding.google import router as expert_google_router
 from .expert_onboarding.internal import router as expert_onboarding_internal_router
@@ -77,11 +79,14 @@ if get_settings().mcp.enabled:
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     await ensure_code_matches_database("wi-web-service")
-    if _mcp_server is None:
-        yield
-        return
-    async with _mcp_server.session_manager.run():
-        yield
+    try:
+        if _mcp_server is None:
+            yield
+            return
+        async with _mcp_server.session_manager.run():
+            yield
+    finally:
+        await close_expert_gate_client()
 
 
 app = FastAPI(
@@ -165,6 +170,9 @@ app.include_router(expert_calendar_router)
 app.include_router(expert_google_router)
 app.include_router(expert_google_callback_router)
 app.include_router(expert_front_router)
+# The expert gate (EXPERT_SERVER_ENABLED): its routes go first, ahead of every
+# router above and of the /experts front's catch-all. Off, they match nothing.
+install_expert_gate(app)
 app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")
 if _mcp_server is not None:
     # The connector's own paths on its host (MCP_PUBLIC_URL) go to it, first;

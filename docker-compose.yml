@@ -143,6 +143,32 @@ services:
     profiles:
       - services
 
+  # The Expert server (wi_expert/README.md): private, reached by wi-web-service's
+  # gate when EXPERT_SERVER_ENABLED is on (then EXPERT_SERVER_URL=http://wi-expert:8000
+  # on wi-web-service). APP_ENV is development here and no INTERNAL_SERVICE_TOKEN
+  # is passed (like wi-web-service), so the service token is not enforced locally.
+  wi-expert:
+    build:
+      context: .
+      dockerfile: wi_expert/Dockerfile
+    ports:
+      - "8006:8000"
+    environment:
+      - DATABASE_URL=postgresql+asyncpg://wi_user:wi_password@postgres:5432/wi
+      - REDIS_URL=redis://redis:6379/0
+      - GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID}
+      - GOOGLE_CLIENT_SECRET=${GOOGLE_CLIENT_SECRET}
+      - ENCRYPTION_KEY=${ENCRYPTION_KEY}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - ./wi_expert:/app
+    profiles:
+      - services
+
   ingestion-pipeline:
     build:
       context: .

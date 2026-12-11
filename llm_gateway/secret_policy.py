@@ -31,7 +31,8 @@ INGESTION = "wi-ingestion"
 NUDGES = "wi-nudges-worker"
 GATEWAY = "llm-gateway"
 CRITICALITY = "wi-criticality"
-APP_SERVICES = (WEB, SUPER_ROOT, INGESTION, NUDGES, GATEWAY, CRITICALITY)
+EXPERT = "wi-expert"
+APP_SERVICES = (WEB, SUPER_ROOT, INGESTION, NUDGES, GATEWAY, CRITICALITY, EXPERT)
 
 
 @dataclass(frozen=True)
@@ -45,13 +46,13 @@ def _only(*services: str) -> frozenset[str]:
 
 
 POLICY: dict[str, Secret] = {
-    "DATABASE_URL": Secret(_only(WEB, SUPER_ROOT, INGESTION, NUDGES, GATEWAY), "Postgres connection, including its password"),
+    "DATABASE_URL": Secret(_only(WEB, SUPER_ROOT, INGESTION, NUDGES, GATEWAY, EXPERT), "Postgres connection, including its password"),
     "CRITICALITY_LOG_HMAC_KEY": Secret(_only(CRITICALITY), "HMAC key: the prompt hash in classification logs"),
     "DATABASE_URL_SYNC": Secret(_only(INGESTION), "Postgres connection for migrations at deploy"),
     "ENCRYPTION_KEY": Secret(_only(WEB, SUPER_ROOT, INGESTION), "Encrypts / decrypts stored Google and Swiggy OAuth tokens"),
     "EXA_API_KEY": Secret(_only(SUPER_ROOT), "Exa web search for research questions, under the daily budget"),
     "GOOGLE_CLIENT_SECRET": Secret(_only(WEB, SUPER_ROOT, INGESTION), "Google OAuth client: code exchange and token refresh"),
-    "INTERNAL_SERVICE_TOKEN": Secret(_only(WEB, SUPER_ROOT, INGESTION, NUDGES, GATEWAY, CRITICALITY), "Service-to-service calls (X-Service-Token)"),
+    "INTERNAL_SERVICE_TOKEN": Secret(_only(WEB, SUPER_ROOT, INGESTION, NUDGES, GATEWAY, CRITICALITY, EXPERT), "Service-to-service calls (X-Service-Token)"),
     "JEV_API_KEY": Secret(_only(CRITICALITY), "Calls to TypeSafe AI's Jev model (criticality score)"),
     # wi_connectors.wi_linkedin runs in-process wherever a LinkedIn link is
     # pasted: the website (onboarding, Workspace) and the WhatsApp agent.
@@ -62,7 +63,7 @@ POLICY: dict[str, Secret] = {
     "META_WHATSAPP_WEBHOOK_VERIFY_TOKEN": Secret(_only(SUPER_ROOT), "Meta's webhook subscription handshake"),
     "NEO4J_PASSWORD": Secret(_only(SUPER_ROOT, INGESTION), "Knowledge-graph database (Neo4j Aura)"),
     "OPENAI_API_KEY": Secret(_only(WEB, SUPER_ROOT, INGESTION, NUDGES, GATEWAY), "LLM calls, under the daily budget"),
-    "OTEL_EXPORTER_OTLP_HEADERS": Secret(_only(WEB, SUPER_ROOT, INGESTION, NUDGES, GATEWAY, CRITICALITY), "Ingest token for our own telemetry collector"),
+    "OTEL_EXPORTER_OTLP_HEADERS": Secret(_only(WEB, SUPER_ROOT, INGESTION, NUDGES, GATEWAY, CRITICALITY, EXPERT), "Ingest token for our own telemetry collector"),
     "SESSION_OTP_SECRET_KEY": Secret(_only(WEB, SUPER_ROOT), "HMAC key: one-time WhatsApp links and login-code records"),
     "MCP_TOKEN_SECRET": Secret(_only(WEB), "signs the Claude connector's OAuth tokens (wi_web_service/mcp_connector)"),
     "SESSION_SECRET_KEY": Secret(_only(WEB), "Signs browser session cookies"),

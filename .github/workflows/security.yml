@@ -41,7 +41,7 @@ jobs:
       - name: bandit (medium+ severity and confidence)
         run: |
           pip install bandit
-          bandit -r wi_common wi_connectors wi_consumers wi_super_root wi_web_service llm_gateway wi_meta wi_criticality \
+          bandit -r wi_common wi_connectors wi_consumers wi_super_root wi_web_service wi_expert llm_gateway wi_meta wi_criticality \
             -x '*/tests/*,*/wi_rag_testing/*' -ll -ii
       - uses: actions/setup-node@v7
         with:
