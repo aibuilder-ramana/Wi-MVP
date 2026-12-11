@@ -35,7 +35,7 @@ the two disagree.
 | `NEO4J_PASSWORD` | wi-super-root, wi-ingestion | Knowledge-graph database (Neo4j Aura) |
 | `OPENAI_API_KEY` | wi-web-service, wi-super-root, wi-ingestion, wi-nudges-worker, llm-gateway, wi-expert | LLM calls, under the $5/day budget |
 | `OTEL_EXPORTER_OTLP_HEADERS` | wi-web-service, wi-super-root, wi-ingestion, wi-nudges-worker, llm-gateway, wi-criticality, wi-expert | Ingest token for our own telemetry collector |
-| `SESSION_OTP_SECRET_KEY` | wi-web-service, wi-super-root, wi-expert | HMAC key for one-time WhatsApp links and login-code records (wi-expert: the single-use state of the Google round trip) |
+| `SESSION_OTP_SECRET_KEY` | wi-web-service, wi-super-root, wi-expert | HMAC key for one-time WhatsApp links and login-code records (wi-expert holds its **own** value, not the one the others share: it only marks its Google round-trip state as used, and with the shared value it could mint login codes and WhatsApp links) |
 | `MCP_TOKEN_SECRET` | wi-web-service | Signs the Claude connector's OAuth tokens (wi_web_service/mcp_connector) |
 | `SESSION_SECRET_KEY` | wi-web-service | Signs browser session cookies |
 
