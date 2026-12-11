@@ -80,3 +80,13 @@ def test_the_criticality_service_may_hold_exactly_its_own_secrets():
     assert audit("wi-criticality", env).violations == ()
     assert audit("wi-super-root", {"JEV_API_KEY": VALUE}).not_permitted == ("JEV_API_KEY",)
     assert audit("wi-criticality", {"OPENAI_API_KEY": VALUE}).not_permitted == ("OPENAI_API_KEY",)
+
+
+def test_the_expert_server_may_hold_exactly_its_own_secrets():
+    """S02 (the skeleton): its database, the service token and telemetry. The
+    keys the moved code needs (S03: OpenAI, Google, encryption, LinkedIn, the
+    session and OTP keys) are added to the policy when it moves, not before."""
+    env = {name: VALUE for name in ("DATABASE_URL", "INTERNAL_SERVICE_TOKEN", "OTEL_EXPORTER_OTLP_HEADERS")}
+    assert audit("wi-expert", env).violations == ()
+    result = audit("wi-expert", {"OPENAI_API_KEY": VALUE, "SESSION_SECRET_KEY": VALUE, "ENCRYPTION_KEY": VALUE})
+    assert result.not_permitted == ("ENCRYPTION_KEY", "OPENAI_API_KEY", "SESSION_SECRET_KEY")

@@ -22,14 +22,26 @@ from fastapi import APIRouter, Depends
 from fastapi.responses import RedirectResponse
 
 from wi_common.db.session import db_manager
+from wi_common.security.gate import ChatLinkResolution
 
 from ..auth.session import issue_session_cookie
+from ..config import get_settings
+from ..expert_gate.links import resolve_chat_link as resolve_chat_link_on_expert_server
 from . import service
 from .deps import require_chats_enabled
 
 logger = logging.getLogger("wi_web_service.expert_chats")
 
-router = APIRouter(tags=["expert-chats-links"], dependencies=[Depends(require_chats_enabled)])
+
+
+def _require_chats_enabled_here() -> None:
+    """With the expert gate on, wi-expert owns the link (and its own
+    EXPERT_CHATS_ENABLED); this service only issues the session."""
+    if not get_settings().app.expert_server_enabled:
+        require_chats_enabled()
+
+
+router = APIRouter(tags=["expert-chats-links"], dependencies=[Depends(_require_chats_enabled_here)])
 
 LOGIN_PATH = "/experts/login"
 CHATS_PATH = "/experts/chats"
@@ -59,8 +71,12 @@ def _redirect(location: str) -> RedirectResponse:
 
 @router.get("/c/{token}", include_in_schema=False)
 async def open_chat_link(token: str) -> RedirectResponse:
-    async with db_manager.session() as session:
-        found = await service.resolve_chat_link(session, token)
+    found: service.LinkResolution | ChatLinkResolution
+    if get_settings().app.expert_server_enabled:
+        found = await resolve_chat_link_on_expert_server(token)
+    else:
+        async with db_manager.session() as session:
+            found = await service.resolve_chat_link(session, token)
     if found.user_id is None:
         logger.info("expert chat link refused",
                     extra={"reason": found.reason, "chat_id": str(found.chat_id) if found.chat_id else None})

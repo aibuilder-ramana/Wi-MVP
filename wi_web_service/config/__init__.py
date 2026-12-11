@@ -144,6 +144,13 @@ class AppConfig(BaseSettings):
     # the front's four-tab bar. Off by default: the app is the one of today,
     # and the calendar routes answer 404. Requires EXPERT_CHATS_ENABLED.
     expert_calendar_enabled: bool = Field(default=False, alias="EXPERT_CALENDAR_ENABLED")
+    # The Expert server (wi-expert, martin-docs plan-expert-server): when on,
+    # the gate (expert_gate/) forwards every expert route to it and the old
+    # code in this service stops answering them. Off by default: nothing
+    # changes. Not a hot switch: the setting is read once at startup, so
+    # changing it in Railway restarts the service.
+    expert_server_enabled: bool = Field(default=False, alias="EXPERT_SERVER_ENABLED")
+    expert_server_url: str = Field(default="http://wi-expert.railway.internal:8000", alias="EXPERT_SERVER_URL")
 
     def google_signin(self) -> str:
         """"live", "mock" or "off" (anything else, and mock in production)."""
@@ -278,6 +285,8 @@ class Settings(BaseSettings):
         so silently accepting them in production would mean anyone can
         forge a session cookie or OTP code.
         """
+        if self.app.expert_server_enabled and not self.app.expert_server_url.startswith(("http://", "https://")):
+            raise RuntimeError("EXPERT_SERVER_URL must be an http(s) URL when EXPERT_SERVER_ENABLED is on.")
         if self.app.env == "development":
             return self
         leaked = []

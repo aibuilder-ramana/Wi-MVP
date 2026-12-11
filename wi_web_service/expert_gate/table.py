@@ -1,0 +1,146 @@
+"""The route table of the expert gate (martin-docs plan-expert-server, S00/S02).
+
+One row per method + path the Expert server owns, generated from the apps'
+registered routes (not from the router prefixes: Calendar hangs off /api/me,
+and onboarding and the twin share /api/me/expert). While EXPERT_SERVER_ENABLED
+is on the gate forwards every row to wi-expert.
+
+Who the caller is (`Auth`):
+  USER           a signed-in browser: the gate resolves the session and sends
+                 the user id; no session = the same 401 as today, nothing sent.
+  OPTIONAL_USER  the route works with or without a session (Google's return
+                 trip: it answers "failed" without one): the id goes only if
+                 there is a session.
+  SERVICE        another service (super-root, ops tooling) with its own
+                 X-Service-Token: the gate passes the caller's token through
+                 unchanged and sends no user.
+
+Marks (`Mark`): SSE (an open event stream: no read timeout, never buffered),
+UPLOAD (multipart: a bigger body limit and a longer timeout), COOKIES
+(the OAuth state/PKCE cookies travel both ways), REDIRECT (the answer is a
+redirect: it is returned as it is, never followed).
+
+A test (tests/test_expert_gate.py) compares this table with the routes the
+four expert packages register: a new expert route that is not added here
+fails CI. Not in the table, on purpose: GET /c/{token} (the gate's own
+session issuing, links.py here), the /experts front and the demo of
+wi_web_service.expert. #318's Calendar routes (/experts/calendar/google/
+connect, /auth/expert-calendar/callback, /api/me/calendar/google/disconnect)
+go in the day that PR merges.
+"""
+from dataclasses import dataclass
+from enum import StrEnum
+
+
+class Auth(StrEnum):
+    USER = "user"
+    OPTIONAL_USER = "optional_user"
+    SERVICE = "service"
+
+
+class Mark(StrEnum):
+    SSE = "sse"
+    UPLOAD = "upload"
+    COOKIES = "cookies"
+    REDIRECT = "redirect"
+
+
+SSE, UPLOAD, COOKIES, REDIRECT = Mark.SSE, Mark.UPLOAD, Mark.COOKIES, Mark.REDIRECT
+
+
+@dataclass(frozen=True)
+class GateRoute:
+    method: str
+    path: str
+    package: str      # where the code lives today (wi_web_service.<package>)
+    auth: Auth
+    marks: tuple[Mark, ...] = ()
+
+    @property
+    def key(self) -> tuple[str, str]:
+        return self.method, self.path
+
+
+_ROWS: tuple[tuple[str, str, str, Auth, tuple[Mark, ...]], ...] = (
+    ("GET", "/api/me/availability", "expert_calendar", Auth.USER, ()),
+    ("PUT", "/api/me/availability", "expert_calendar", Auth.USER, ()),
+    ("GET", "/api/me/calendar", "expert_calendar", Auth.USER, ()),
+    ("GET", "/api/me/consultations", "expert_calendar", Auth.USER, ()),
+    ("GET", "/api/me/consultations/{consultation_id}", "expert_calendar", Auth.USER, ()),
+    ("POST", "/api/me/consultations/{consultation_id}/cancel", "expert_calendar", Auth.USER, ()),
+    ("POST", "/api/me/consultations/{consultation_id}/seen", "expert_calendar", Auth.USER, ()),
+    ("GET", "/api/me/expert/twin/to-teach", "expert_calendar", Auth.USER, ()),
+    ("POST", "/api/me/expert/twin/to-teach/{message_id}/dismiss", "expert_calendar", Auth.USER, ()),
+    ("POST", "/api/me/time-off", "expert_calendar", Auth.USER, ()),
+    ("DELETE", "/api/me/time-off/{time_off_id}", "expert_calendar", Auth.USER, ()),
+    ("POST", "/internal/expert-chats/open", "expert_chats", Auth.SERVICE, ()),
+    ("POST", "/internal/expert-chats/{chat_id}/link", "expert_chats", Auth.SERVICE, ()),
+    ("GET", "/api/chats", "expert_chats", Auth.USER, ()),
+    ("GET", "/api/chats/events", "expert_chats", Auth.USER, (SSE,)),
+    ("GET", "/api/chats/me", "expert_chats", Auth.USER, ()),
+    ("POST", "/api/chats/pin", "expert_chats", Auth.USER, ()),
+    ("POST", "/api/chats/twin", "expert_chats", Auth.USER, ()),
+    ("GET", "/api/chats/{chat_id}", "expert_chats", Auth.USER, ()),
+    ("POST", "/api/chats/{chat_id}/arrive", "expert_chats", Auth.USER, ()),
+    ("POST", "/api/chats/{chat_id}/consultation", "expert_chats", Auth.USER, ()),
+    ("GET", "/api/chats/{chat_id}/expert", "expert_chats", Auth.USER, ()),
+    ("GET", "/api/chats/{chat_id}/messages", "expert_chats", Auth.USER, ()),
+    ("POST", "/api/chats/{chat_id}/messages", "expert_chats", Auth.USER, ()),
+    ("POST", "/api/chats/{chat_id}/read", "expert_chats", Auth.USER, ()),
+    ("POST", "/api/chats/{chat_id}/slots/{message_id}", "expert_chats", Auth.USER, ()),
+    ("POST", "/api/chats/{chat_id}/twin", "expert_chats", Auth.USER, ()),
+    ("POST", "/api/chats/{chat_id}/typing", "expert_chats", Auth.USER, ()),
+    ("GET", "/api/me/expert/google/connect", "expert_onboarding", Auth.USER, (COOKIES,)),
+    ("GET", "/auth/expert-google/callback", "expert_onboarding", Auth.OPTIONAL_USER, (COOKIES, REDIRECT)),
+    ("GET", "/internal/experts/credentials/pending", "expert_onboarding", Auth.SERVICE, ()),
+    ("POST", "/internal/experts/{expert_id}/expertises/{expertise}/credential", "expert_onboarding", Auth.SERVICE, ()),
+    ("GET", "/internal/experts/{expert_id}/expertises/{expertise}/credential/file", "expert_onboarding", Auth.SERVICE, ()),
+    ("GET", "/internal/taxonomy", "expert_onboarding", Auth.SERVICE, ()),
+    ("PUT", "/internal/taxonomy/expertises/{expertise}", "expert_onboarding", Auth.SERVICE, ()),
+    ("POST", "/internal/taxonomy/expertises/{expertise}/merge", "expert_onboarding", Auth.SERVICE, ()),
+    ("DELETE", "/api/me/expert", "expert_onboarding", Auth.USER, ()),
+    ("GET", "/api/me/expert", "expert_onboarding", Auth.USER, ()),
+    ("PATCH", "/api/me/expert", "expert_onboarding", Auth.USER, ()),
+    ("POST", "/api/me/expert", "expert_onboarding", Auth.USER, ()),
+    ("PUT", "/api/me/expert/about-you", "expert_onboarding", Auth.USER, ()),
+    ("POST", "/api/me/expert/ai/expertises", "expert_onboarding", Auth.USER, ()),
+    ("POST", "/api/me/expert/ai/ideas", "expert_onboarding", Auth.USER, ()),
+    ("POST", "/api/me/expert/ai/profile", "expert_onboarding", Auth.USER, ()),
+    ("POST", "/api/me/expert/ai/transcribe", "expert_onboarding", Auth.USER, (UPLOAD,)),
+    ("POST", "/api/me/expert/consents", "expert_onboarding", Auth.USER, ()),
+    ("PATCH", "/api/me/expert/expertises/{expertise}", "expert_onboarding", Auth.USER, ()),
+    ("PUT", "/api/me/expert/source", "expert_onboarding", Auth.USER, ()),
+    ("POST", "/api/me/expert/source/resume", "expert_onboarding", Auth.USER, (UPLOAD,)),
+    ("POST", "/api/me/expert/complete", "expert_onboarding", Auth.USER, ()),
+    ("PUT", "/api/me/expert/expertises/{expertise}/credential", "expert_onboarding", Auth.USER, ()),
+    ("POST", "/api/me/expert/expertises/{expertise}/credential/file", "expert_onboarding", Auth.USER, (UPLOAD,)),
+    ("POST", "/api/me/expert/identity-check", "expert_onboarding", Auth.USER, (UPLOAD,)),
+    ("DELETE", "/api/me/expert/twin/knowledge", "twin_training", Auth.USER, ()),
+    ("GET", "/api/me/expert/twin/knowledge", "twin_training", Auth.USER, ()),
+    ("POST", "/api/me/expert/twin/rules", "twin_training", Auth.USER, ()),
+    ("DELETE", "/api/me/expert/twin/rules/{rule_id}", "twin_training", Auth.USER, ()),
+    ("PATCH", "/api/me/expert/twin/rules/{rule_id}", "twin_training", Auth.USER, ()),
+    ("POST", "/api/me/expert/twin/sources", "twin_training", Auth.USER, ()),
+    ("POST", "/api/me/expert/twin/sources/file", "twin_training", Auth.USER, (UPLOAD,)),
+    ("DELETE", "/api/me/expert/twin/sources/{source_id}", "twin_training", Auth.USER, ()),
+    ("GET", "/api/me/expert/twin/sources/{source_id}", "twin_training", Auth.USER, ()),
+    ("POST", "/api/me/expert/twin/sources/{source_id}/retry", "twin_training", Auth.USER, ()),
+    ("POST", "/api/me/expert/twin/sources/{source_id}/review", "twin_training", Auth.USER, ()),
+    ("GET", "/api/me/expert/twin/test", "twin_training", Auth.USER, ()),
+    ("POST", "/api/me/expert/twin/test/{run_id}/confirm", "twin_training", Auth.USER, ()),
+    ("POST", "/api/me/expert/twin/train/answers", "twin_training", Auth.USER, ()),
+    ("POST", "/api/me/expert/twin/train/challenge", "twin_training", Auth.USER, ()),
+    ("POST", "/api/me/expert/twin/train/correct", "twin_training", Auth.USER, ()),
+    ("POST", "/api/me/expert/twin/train/pick", "twin_training", Auth.USER, ()),
+    ("GET", "/api/me/expert/twin/train/questions", "twin_training", Auth.USER, ()),
+    ("POST", "/api/me/expert/twin/train/verdict", "twin_training", Auth.USER, ()),
+)
+
+ROUTES: tuple[GateRoute, ...] = tuple(GateRoute(*row) for row in _ROWS)
+
+
+def match_order(route: GateRoute) -> tuple[int, ...]:
+    """Sort key that puts a fixed path segment before a parameter at the same
+    position (/api/chats/events before /api/chats/{chat_id}), so the first
+    gate route to match a request is the most specific one, as in the apps."""
+    return tuple(1 if segment.startswith("{") else 0 for segment in route.path.split("/"))

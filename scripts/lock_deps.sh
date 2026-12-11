@@ -15,7 +15,7 @@
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 
-ALL=(llm_gateway wi_consumers/wi_nudges wi_connectors wi_web_service wi_super_root wi_criticality)
+ALL=(llm_gateway wi_consumers/wi_nudges wi_connectors wi_web_service wi_expert wi_super_root wi_criticality)
 packages_for() {   # Wi's own packages, in each Dockerfile's install order
   case "$1" in
     llm_gateway) echo "llm_gateway" ;;
@@ -23,6 +23,7 @@ packages_for() {   # Wi's own packages, in each Dockerfile's install order
     wi_consumers/wi_nudges) echo "llm_gateway wi_meta wi_common wi_consumers/wi_nudges" ;;
     wi_connectors) echo "llm_gateway wi_meta wi_common wi_connectors" ;;
     wi_web_service) echo "llm_gateway wi_meta wi_common wi_connectors wi_web_service" ;;
+    wi_expert) echo "llm_gateway wi_meta wi_common wi_connectors wi_expert" ;;
     wi_super_root) echo "llm_gateway wi_meta wi_common wi_consumers/wi_personfinder wi_consumers/wi_nudges wi_consumers/wi_rag wi_connectors wi_super_root" ;;
     *) echo "unknown service: $1" >&2; return 1 ;;
   esac
