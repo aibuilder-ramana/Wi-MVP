@@ -267,3 +267,27 @@ async def mark_skipped(user_id: uuid.UUID) -> None:
             await _update(user_id, pending.ref(live[0]), offer_due=True)
     except Exception:
         logger.warning("could not mark the waiting item skipped", exc_info=True)
+
+
+@dataclass(frozen=True)
+class Waiting:
+    """One row of the website's "Waiting on you" list."""
+    ref: str
+    kind: str
+    title: str
+    text: str
+    buttons: list[ReplyButton] = field(default_factory=list)
+
+
+async def waiting_list(user_id: uuid.UUID) -> list[Waiting]:
+    """Everything still waiting for the user's answer, newest first, each
+    with [Finish it] [Drop it]: the same taps as the WhatsApp offer
+    (resume_offer), so the website needs no new answer paths. Wi's own
+    "which one?" questions, undo windows and queued emails are left out."""
+    rows = [i for i in await _live(user_id) if i.kind not in NOT_OFFERED and not (i.payload or {}).get("send_at")]
+    return [
+        Waiting(ref, item.kind, pending.title(item), pending.describe(item),
+                [button(ref, RESUME, "Finish it"), button(ref, DROP, "Drop it")])
+        for item in rows
+        for ref in (pending.ref(item),)
+    ]

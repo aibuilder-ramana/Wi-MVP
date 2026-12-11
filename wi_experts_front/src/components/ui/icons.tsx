@@ -6,6 +6,7 @@
 // Never use emoji as icons.
 import {
   ArrowLeft,
+  ArrowUp,
   Award,
   Bot,
   BotOff,
@@ -23,15 +24,21 @@ import {
   Landmark,
   Link,
   Lock,
+  LogOut,
+  Mail,
+  Menu,
   MessageCircle,
+  Monitor,
   Mic,
   Pause,
   Pencil,
   Pin,
   PinOff,
+  Plug,
   Plus,
   Send,
   Settings,
+  Smartphone,
   Shield,
   ShieldCheck,
   Sparkles,
@@ -99,3 +106,12 @@ export const BotIcon = wi(Bot);
 export const BotOffIcon = wi(BotOff);
 export const MessageCircleIcon = wi(MessageCircle);
 export const SettingsIcon = wi(Settings);
+
+// The Wi web app (src/app/wi): menu, channels and connectors
+export const ArrowUpIcon = wi(ArrowUp);
+export const HamburgerIcon = wi(Menu);
+export const LogOutIcon = wi(LogOut);
+export const MailIcon = wi(Mail);
+export const MonitorIcon = wi(Monitor);
+export const PlugIcon = wi(Plug);
+export const SmartphoneIcon = wi(Smartphone);

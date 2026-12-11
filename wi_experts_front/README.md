@@ -13,6 +13,13 @@ Node server.
   `npm run dev` here and open `http://localhost:3000/experts`. In development `next.config.ts`
   sends `/api/*` and `/auth/*` to `WI_BACKEND_URL` (default `http://127.0.0.1:8003`).
   Log in with a test number only, never a real user's.
+- **The Wi web app** (`/experts/wi`: chat, connectors, channels, settings): the user's chat with
+  Wi, the same conversation as their WhatsApp. `/api/chat/*` (wi_web_service/api/chat.py) passes
+  each message to wi-super-root's `/internal/web/*`, which runs the same agent under the same
+  per-number turn lock and returns the reply instead of sending it on WhatsApp
+  (`turns.answer_on_web`). Signing in is the main site's `/login`. Locally a real message runs
+  the real agent (and the model, with the key in `.env`): to look at the screens, point
+  `WI_BACKEND_URL` at a stand-in that returns fixed data instead.
 - **Develop the chats** (needs `REDIS_URL`, so run `make infra` first): in `.env.local` set
   `EXPERT_CHATS_ENABLED=true`, `EXPERT_TWIN_MODE=mock` (canned twin replies, no LLM call; `live`
   asks the model of `EXPERT_TWIN_MODEL`, empty = `EXPERT_LLM_MODEL`, and needs the OpenAI key) and

@@ -26,6 +26,7 @@ from wi_common.utils.logging import configure_logging
 from wi_common.utils.phone import find_or_create_user_by_phone, find_user_by_phone, normalize_phone_number
 
 from . import app_ui, ui
+from .api.chat import router as chat_router
 from .api.circle import router as circle_router
 from .api.google_connected import notify_google_connected, register_gmail_watch
 from .api.invite import router as invite_router
@@ -148,6 +149,7 @@ app.include_router(workspace_router)
 app.include_router(circle_router)
 app.include_router(invite_router)
 app.include_router(usage_router)
+app.include_router(chat_router)
 app.include_router(waitlist_router)
 app.include_router(google_signin_router)
 app.include_router(ops_router)

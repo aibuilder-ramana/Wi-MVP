@@ -1,0 +1,188 @@
+"""The website's chat (/internal/web/*, turns.answer_on_web, open_items.
+waiting_list): a message typed on the website is answered by the same agent
+in the same conversation as WhatsApp, under the same one-turn-at-a-time
+lock, and the reply comes back instead of going out on WhatsApp."""
+import asyncio
+import uuid
+from contextlib import asynccontextmanager
+from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
+
+import pytest
+from fastapi import HTTPException
+from langchain_core.messages import AIMessage, HumanMessage
+
+from wi_super_root import internal_api as api
+from wi_super_root.agent.waiting import open_items
+from wi_super_root.whatsapp import turns
+from wi_super_root.whatsapp.reply import AgentReply, OutboundMessage
+
+PHONE = "+918000000001"
+
+
+# --- turns.answer_on_web ------------------------------------------------------------
+
+@pytest.fixture
+def web(monkeypatch):
+    state = SimpleNamespace(ran=[], events=[], delay=0.0, error=None, enabled=True, order=[])
+    flags = SimpleNamespace(agent_enabled_for=lambda number: state.enabled)
+    monkeypatch.setattr(turns, "get_data_access_settings", lambda: SimpleNamespace(feature_flags=flags))
+    monkeypatch.setattr(turns, "get_agent_settings",
+                        lambda: SimpleNamespace(agent=SimpleNamespace(turn_timeout_seconds=0.2)))
+
+    async def run_agent(turn, user, flags, outcome):
+        state.ran.append((turn.from_number, turn.body))
+        state.order.append(("start", turn.body))
+        if state.error:
+            raise state.error
+        await asyncio.sleep(state.delay)
+        state.order.append(("end", turn.body))
+        outcome.agent_reply = AgentReply([OutboundMessage(f"answer to {turn.body}", [{"id": "oi:abcd1234:y", "title": "Yes"}])])
+
+    async def record(from_number, body, status, duration_ms, error_message, user_id=None):
+        state.events.append((from_number, body, status, user_id))
+
+    monkeypatch.setattr(turns, "_run_agent", run_agent)
+    monkeypatch.setattr(turns, "_record_agent_event", record)
+    return state
+
+
+def _user():
+    return SimpleNamespace(id=uuid.uuid4(), phone_number=PHONE)
+
+
+async def test_the_answer_comes_back_with_its_buttons_and_nothing_is_sent(web):
+    user = _user()
+    reply = await turns.answer_on_web(user, "book a table")
+    assert [m.text for m in reply.messages] == ["answer to book a table"]
+    assert reply.messages[0].buttons == [{"id": "oi:abcd1234:y", "title": "Yes"}]
+    assert web.ran == [(PHONE, "book a table")]
+    assert web.events == [(PHONE, "book a table", "SUCCESS", user.id)]
+    assert turns._not_sent(PHONE, "x") is None
+
+
+async def test_web_and_whatsapp_turns_for_one_number_never_overlap(web):
+    web.delay = 0.05
+    user = _user()
+    await asyncio.gather(turns.answer_on_web(user, "one"), turns.answer_on_web(user, "two"))
+    assert web.order == [("start", "one"), ("end", "one"), ("start", "two"), ("end", "two")]
+    assert PHONE not in turns._turn_locks
+
+
+async def test_a_slow_turn_is_stopped_with_the_apology(web):
+    web.delay = 1.0
+    reply = await turns.answer_on_web(_user(), "slow")
+    assert reply.text == turns.TOO_SLOW_MESSAGE
+    assert web.events[0][2] == "TIMEOUT"
+
+
+async def test_a_failed_turn_says_so(web):
+    web.error = RuntimeError("boom")
+    reply = await turns.answer_on_web(_user(), "x")
+    assert reply.text == turns.SOMETHING_WENT_WRONG
+    assert web.events[0][2] == "FAILED"
+
+
+async def test_a_number_without_the_agent_is_told_so(web):
+    web.enabled = False
+    reply = await turns.answer_on_web(_user(), "x")
+    assert reply.text == turns.NOT_YET_AVAILABLE_MESSAGE and web.ran == []
+
+
+# --- /internal/web/* ----------------------------------------------------------------
+
+@pytest.fixture
+def endpoint(monkeypatch):
+    state = SimpleNamespace(user=SimpleNamespace(id=uuid.uuid4(), phone_number=PHONE), asked=[], thread=[], waiting=[])
+
+    class _Session:
+        async def get(self, model, key):
+            return state.user
+
+    @asynccontextmanager
+    async def session():
+        yield _Session()
+
+    async def answer(user, text):
+        state.asked.append(text)
+        return AgentReply([OutboundMessage("Sure", [{"id": "oi:abcd1234:y", "title": "Yes"}]), OutboundMessage("More")])
+
+    async def load_thread(graph, thread_id):
+        return state.thread
+
+    async def waiting(user_id):
+        return state.waiting
+
+    monkeypatch.setattr(api, "db_manager", SimpleNamespace(session=session))
+    monkeypatch.setattr(api, "answer_on_web", answer)
+    monkeypatch.setattr(api, "get_agent_graph", lambda: object())
+    monkeypatch.setattr(api.memory_context, "load_thread", load_thread)
+    monkeypatch.setattr(api.open_items, "waiting_list", waiting)
+    return state
+
+
+async def test_a_web_message_returns_every_reply_message_with_buttons(endpoint):
+    body = api.WebMessageRequest(user_id=endpoint.user.id, text="  remind me to pay rent  ")
+    assert await api.web_message(body) == {"messages": [
+        {"text": "Sure", "buttons": [{"id": "oi:abcd1234:y", "title": "Yes"}]},
+        {"text": "More", "buttons": []},
+    ]}
+    assert endpoint.asked == ["remind me to pay rent"]
+
+
+async def test_an_account_without_whatsapp_gets_409_and_an_unknown_one_404(endpoint):
+    endpoint.user = SimpleNamespace(id=uuid.uuid4(), phone_number=None)
+    with pytest.raises(HTTPException) as err:
+        await api.web_message(api.WebMessageRequest(user_id=uuid.uuid4(), text="hi"))
+    assert err.value.status_code == 409 and endpoint.asked == []
+    endpoint.user = None
+    with pytest.raises(HTTPException) as err:
+        await api.web_history(uuid.uuid4())
+    assert err.value.status_code == 404
+
+
+async def test_history_shows_words_only_and_leaves_out_button_ids(endpoint):
+    endpoint.thread = [HumanMessage("book a table"), AIMessage("Here's my plan"), HumanMessage("oi:abcd1234:y"),
+                       AIMessage("Booked")]
+    messages = (await api.web_history(endpoint.user.id))["messages"]
+    assert [(m["role"], m["text"]) for m in messages] == [("user", "book a table"), ("wi", "Here's my plan"), ("wi", "Booked")]
+
+
+async def test_history_keeps_only_the_latest_messages(endpoint):
+    endpoint.thread = [HumanMessage(f"m{i}") for i in range(api.WEB_HISTORY_LIMIT + 5)]
+    messages = (await api.web_history(endpoint.user.id))["messages"]
+    assert len(messages) == api.WEB_HISTORY_LIMIT and messages[-1]["text"] == f"m{api.WEB_HISTORY_LIMIT + 4}"
+
+
+async def test_waiting_lists_each_item_with_its_buttons(endpoint):
+    endpoint.waiting = [open_items.Waiting("abcd1234", "send_email", "Email to asha@x.test", "An email to asha@x.test",
+                                           [open_items.button("abcd1234", open_items.RESUME, "Finish it")])]
+    assert await api.web_waiting(endpoint.user.id) == {"items": [{
+        "ref": "abcd1234", "kind": "send_email", "title": "Email to asha@x.test", "text": "An email to asha@x.test",
+        "buttons": [{"id": "oi:abcd1234:resume", "title": "Finish it"}]}]}
+
+
+def test_the_web_endpoints_need_the_service_token():
+    paths = {route.path for route in api.router.routes}
+    assert {"/internal/web/messages", "/internal/web/messages/{user_id}", "/internal/web/waiting/{user_id}"} <= paths
+    assert any(getattr(d.dependency, "__name__", "") == "require_service_token" for d in api.router.dependencies)
+
+
+# --- open_items.waiting_list --------------------------------------------------------
+
+def _item(kind, **payload):
+    return SimpleNamespace(id=uuid.uuid4(), kind=kind, payload={"to": "asha@x.test", **payload},
+                           created_at=datetime.now(UTC), expires_at=datetime.now(UTC) + timedelta(hours=1))
+
+
+async def test_waiting_list_leaves_out_wi_own_questions_undo_and_queued_emails(monkeypatch):
+    email, pick, queued = _item("send_email"), _item(open_items.pending.REPLY_PICK_KIND), _item("send_email", send_at="x")
+
+    async def live(user_id):
+        return [email, pick, queued]
+
+    monkeypatch.setattr(open_items, "_live", live)
+    [row] = await open_items.waiting_list(uuid.uuid4())
+    ref = open_items.pending.ref(email)
+    assert (row.ref, row.kind, row.title) == (ref, "send_email", "Email to asha@x.test")
+    assert [b["id"] for b in row.buttons] == [f"oi:{ref}:resume", f"oi:{ref}:drop"]
