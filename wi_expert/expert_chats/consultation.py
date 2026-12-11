@@ -11,11 +11,11 @@ every pick writes a row in `expert_consultations`.
                revalidated under the expert's lock and saved; a taken time is
                a 409 `slot_taken` plus a fresh proposal
 
-These messages are Wi's, not the twin's (`sender="system"` with kind `text` /
-`slots`; the app signs them "Wi"): booking is a function of the app, not an
-answer, so it never counts as a twin turn, works with the twin paused or
-finished, and never shows "AI twin" right after "{Name} paused the AI twin"
-(Martin, 2026-12-07). Without availability, the times are the next three
+These messages are the app's, not the twin's (`sender="system"` with kind
+`text` / `slots`): booking is a function of the app, not an answer, so it never
+counts as a twin turn and works with the twin paused or finished. In the chat
+the app signs them like the twin, in the expert's name (Martin, 2026-12-11;
+until then they were signed "Wi"). Without availability, the times are the next three
 business days at 10:00, 15:00 and 17:00 in the user's time zone (else the
 expert's, else UTC). With availability they are the first free times in the
 expert's saved zone, shown in the user's zone. Callers own the session and
@@ -87,17 +87,17 @@ class PickConflict:
 PickOutcome = PickBooked | PickConflict
 
 
-def intro_text(minutes: int, first_name: str) -> str:
-    return f"Great — let me find a time for a {minutes}-minute consultation with {first_name}."
+def intro_text(minutes: int) -> str:
+    # Signed in the expert's name (like the twin), so it speaks as the expert.
+    return f"Great — let me find a time for our {minutes}-minute consultation."
 
 
 def booked_text(label: str) -> str:
     return f"Consultation booked: {label} (simulated — nothing is charged)."
 
 
-def no_free_times_text(first_name: str) -> str:
-    return (f"{first_name} has no free times in the next two weeks. "
-            f"Write here and {first_name} will get back to you.")
+def no_free_times_text() -> str:
+    return "I have no free times in the next two weeks. Write here and I'll get back to you."
 
 
 def slot_label(moment: datetime) -> str:
@@ -208,9 +208,8 @@ def _fixed_starts(now: datetime, zone_name: str, duration_minutes: int, busy: li
     return starts
 
 
-async def _renewal(  # noqa: PLR0913 - one call site; the names are the context it needs
-        session: AsyncSession, chat: ExpertChat, duration_minutes: int, display_zone: str,
-        now: datetime, first_name: str,
+async def _renewal(
+        session: AsyncSession, chat: ExpertChat, duration_minutes: int, display_zone: str, now: datetime,
 ) -> tuple[list[dict[str, str]], str | None]:
     """A fresh proposal after a taken time: the next free times, or the
     no-free-times text when there is nothing left."""
@@ -219,12 +218,12 @@ async def _renewal(  # noqa: PLR0913 - one call site; the names are the context 
         starts = await _free_slots(session, chat.expert_id, duration_minutes, now)
         if starts:
             return _options(starts, display_zone), None
-        return [], no_free_times_text(first_name)
+        return [], no_free_times_text()
     busy = await _busy_intervals(session, chat.expert_id, now)
     starts = _fixed_starts(now, display_zone, duration_minutes, busy)
     if starts:
         return _options(starts, display_zone), None
-    return [], no_free_times_text(first_name)
+    return [], no_free_times_text()
 
 
 def _parse_start(option: dict[str, object]) -> datetime:
@@ -313,7 +312,6 @@ async def finish(chat_id: uuid.UUID, message_id: uuid.UUID, duration_minutes: in
         message = await session.get(ExpertChatMessage, message_id, with_for_update=True, populate_existing=True)
         if chat is None or message is None or message.status != "pending":
             return
-        first_name = await actions.expert_first_name(session, chat.expert_id)
         user_zone = (await session.execute(select(User.timezone).where(User.id == chat.user_id))).scalar_one_or_none()
         expert_zone = (await session.execute(
             select(User.timezone).join(Expert, Expert.user_id == User.id).where(Expert.id == chat.expert_id)
@@ -329,11 +327,11 @@ async def finish(chat_id: uuid.UUID, message_id: uuid.UUID, duration_minutes: in
                 if starts:
                     options = _options(starts, zone)
                 else:
-                    no_free = no_free_times_text(first_name)
+                    no_free = no_free_times_text()
 
         # The bubble "arrives" now (as the twin's replies do): its time is when it was finished.
         message.status = "done"
-        message.body = no_free or intro_text(duration_minutes, first_name)
+        message.body = no_free or intro_text(duration_minutes)
         message.created_at = func.clock_timestamp()
         await session.flush()
         await session.refresh(message, ["created_at"])
@@ -401,9 +399,8 @@ async def pick(  # noqa: C901, PLR0915 - one booking transaction, kept in one re
                     select(User.timezone).join(Expert, Expert.user_id == User.id).where(Expert.id == chat.expert_id)
                 )).scalar_one_or_none()
                 display_zone = resolve_zone(user_zone, expert_zone)
-            first_name = await actions.expert_first_name(session, chat.expert_id)
             message.meta = {**meta, "picked": None, "expired": True}
-            options, no_free = await _renewal(session, chat, duration, display_zone, now, first_name)
+            options, no_free = await _renewal(session, chat, duration, display_zone, now)
             if no_free is not None:
                 renewal = actions.new_message(chat.id, sender="system", kind="text", body=no_free)
             else:

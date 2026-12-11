@@ -91,8 +91,7 @@ def test_finish_with_availability_and_no_free_times_writes_the_text(live_db, cli
     assert not any(message.kind == "slots" for message in messages)
     texts = [message for message in messages if message.sender == "system" and message.kind == "text"
              and message.status == "done"]
-    assert texts[-1].body == (f"{world.expert.first_name} has no free times in the next two weeks. "
-                              f"Write here and {world.expert.first_name} will get back to you.")
+    assert texts[-1].body == "I have no free times in the next two weeks. Write here and I'll get back to you."
 
 
 @requires_db

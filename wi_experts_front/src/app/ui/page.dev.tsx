@@ -480,8 +480,8 @@ export default function UiShowcase() {
           <ChatBubble from="me" time="5:03 PM" ticks="sending">
             Great, thank you!
           </ChatBubble>
-          <ChatBubble from="them" variant="wi" time="5:04 PM">
-            Great — let me find a time for a 30-minute consultation with Arjun.
+          <ChatBubble from="them" variant="expert-ai" sender={{ name: "Arjun Mehta" }} time="5:04 PM">
+            Great — let me find a time for our 30-minute consultation.
           </ChatBubble>
         </div>
       </Frame>

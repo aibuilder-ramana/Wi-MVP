@@ -191,7 +191,7 @@ def test_the_consultation_shows_a_spinner_then_the_fixed_text_then_the_slots(liv
     _run_jobs(twin_jobs)
     text, slots = _wi(live_db, world.chat_id)
     assert text.id == uuid.UUID(bubble["id"]) and text.status == "done"
-    assert text.body == f"Great — let me find a time for a 60-minute consultation with {world.expert.first_name}."
+    assert text.body == "Great — let me find a time for our 60-minute consultation."
     assert (slots.kind, slots.status, slots.seq > text.seq) == ("slots", "done", True)
     assert text.created_at < slots.created_at
     assert slots.meta["duration"] == 60 and slots.meta["picked"] is None and slots.meta["timezone"] == "UTC"

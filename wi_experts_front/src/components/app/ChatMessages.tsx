@@ -88,13 +88,15 @@ export function ChatMessages({
   const items: ReactNode[] = [];
 
   for (const [index, m] of thread.messages.entries()) {
-    // Wi's own bubbles (a system sender with a text or slots kind): booking a consultation.
+    // Booking a consultation (a system sender with a text or slots kind): the app writes these
+    // fixed messages, but in the chat they are the expert's, signed like the twin (Martin, 2026-12-11).
     if (m.sender === "system" && m.kind !== "system") {
       items.push(
         <ChatBubble
           key={m.id}
-          from="them"
-          variant="wi"
+          from={twinSide}
+          variant={viewer === "user" ? "expert-ai" : "twin"}
+          sender={twinSender}
           thinking={m.status === "pending"}
           time={m.status === "pending" ? undefined : formatBubbleTime(m.created_at)}
           footer={m.kind === "slots" ? <SlotsFooter chatId={chatId} message={m} readOnly={viewer !== "user"} /> : undefined}
