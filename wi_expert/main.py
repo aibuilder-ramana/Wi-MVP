@@ -7,7 +7,10 @@ is unset, except in development), checked for every route in one middleware so
 a router added later cannot forget it. Who the user is comes from the gate:
 see auth.py.
 
-S02: the skeleton. The expert routers arrive in S03.
+S03: the four expert packages (expert_onboarding, twin_training,
+expert_chats, expert_calendar) moved here from wi_web_service, with the same
+paths. The gate (wi_web_service/expert_gate/) forwards to them while
+EXPERT_SERVER_ENABLED is on.
 """
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -28,7 +31,16 @@ from wi_common.utils.logging import configure_logging
 
 from . import request_id
 from .config import get_settings
+from .expert_calendar.router import router as expert_calendar_router
+from .expert_chats.internal import router as expert_chats_internal_router
+from .expert_chats.router import router as expert_chats_router
+from .expert_onboarding.google import callback_router as expert_google_callback_router
+from .expert_onboarding.google import router as expert_google_router
+from .expert_onboarding.internal import router as expert_onboarding_internal_router
+from .expert_onboarding.router import router as expert_onboarding_router
+from .expert_onboarding.verify import router as expert_onboarding_verify_router
 from .links import router as links_router
+from .twin_training.router import router as expert_twin_training_router
 
 configure_logging("wi-expert")
 request_id.install_logging_filter()
@@ -73,7 +85,17 @@ async def _require_service_token(request: Request, call_next: Callable[[Request]
 install_http_hardening(app, csp="default-src 'none'; frame-ancestors 'none'")
 instrument_app(app)  # request spans, HTTP metrics, X-Request-ID
 
-app.include_router(links_router)
+# The same routers, in the same order, as wi_web_service/main.py had them.
+app.include_router(expert_onboarding_router)
+app.include_router(expert_twin_training_router)
+app.include_router(expert_onboarding_verify_router)
+app.include_router(expert_onboarding_internal_router)
+app.include_router(expert_chats_internal_router)
+app.include_router(links_router)  # POST /internal/expert-chats/links/resolve: the gate's /c/{token}
+app.include_router(expert_chats_router)
+app.include_router(expert_calendar_router)
+app.include_router(expert_google_router)
+app.include_router(expert_google_callback_router)
 
 
 @app.exception_handler(Exception)

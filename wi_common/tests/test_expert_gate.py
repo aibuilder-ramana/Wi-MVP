@@ -101,6 +101,22 @@ def test_the_table_is_exactly_the_routes_the_expert_packages_register():
     assert len(table) == len(ROUTES), "a row twice in the table"
 
 
+def test_wi_expert_serves_exactly_the_routes_of_the_table():
+    """The gate forwards every row of the table to wi-expert (S03): each one
+    must be answered there, and wi-expert has no route the gate would not
+    forward (its /health and the /c/{token} lookup the gate calls itself)."""
+    from wi_expert import main as expert_main
+
+    served = {
+        (method, path)
+        for path, route in _registered(expert_main.app.router.routes)
+        for method in route.methods
+    } - {("GET", "/health"), ("POST", RESOLVE_LINK_PATH)}
+    table = {route.key for route in ROUTES}
+    assert table - served == set(), "table rows that wi-expert does not serve"
+    assert served - table == set(), "wi-expert routes that the gate would not forward"
+
+
 def test_the_chat_link_stays_in_the_gate():
     registered = {(method, path) for path, route in _registered(main.app.router.routes) for method in route.methods}
     assert registered >= STAYS_IN_THE_GATE

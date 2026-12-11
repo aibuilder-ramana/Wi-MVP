@@ -1,6 +1,7 @@
-"""The wi-expert app (S02): /health is open, everything else needs the service
-token, the security headers are on every answer, the chat-link lookup is a
-stub, and the gate's request id reaches the log lines."""
+"""The wi-expert app: /health is open, everything else needs the service
+token, the security headers are on every answer, the chat-link lookup answers
+"no such link" with the chats off or an unknown token (the real lookup is in
+test_expert_chats_links.py), and the gate's request id reaches the log lines."""
 import logging
 
 import pytest
@@ -9,6 +10,7 @@ from fastapi.testclient import TestClient
 from wi_common.config import get_settings as common_settings
 from wi_common.security.gate import REQUEST_ID_HEADER, RESOLVE_LINK_PATH
 from wi_expert import main, request_id
+from wi_expert.config import get_settings
 from wi_expert.tests.conftest import SERVICE_TOKEN
 
 AUTH = {"X-Service-Token": SERVICE_TOKEN}
@@ -52,10 +54,15 @@ def test_the_security_headers_are_on_every_answer_even_a_refusal(client):
         assert "access-control-allow-origin" not in response.headers      # no browser ever calls this service
 
 
-def test_the_chat_link_lookup_is_a_stub_until_s03(client):
+def test_the_chat_link_lookup_answers_no_such_link_with_the_chats_off(client):
     assert client.post(RESOLVE_LINK_PATH, json={"token": "t" * 43}, headers=AUTH).status_code == 404
-    assert client.post(RESOLVE_LINK_PATH, json={}, headers=AUTH).status_code == 422
+    assert client.post(RESOLVE_LINK_PATH, json={}, headers=AUTH).status_code == 404      # off: nothing is read
     assert client.post(RESOLVE_LINK_PATH, json={"token": "t" * 43}).status_code == 401
+
+
+def test_the_chat_link_lookup_needs_a_token_in_the_body(client, monkeypatch):
+    monkeypatch.setattr(get_settings().app, "expert_chats_enabled", True)
+    assert client.post(RESOLVE_LINK_PATH, json={}, headers=AUTH).status_code == 422
 
 
 def test_the_gates_request_id_is_on_the_lines_of_that_request_only(client, caplog):

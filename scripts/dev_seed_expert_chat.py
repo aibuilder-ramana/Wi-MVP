@@ -18,7 +18,7 @@ not touch it):
   a chat is only opened for expertises that are offerable);
 - two offerings: 30 and 60 minutes, in USD;
 - the user of the test number +1 347 441 7737 (the one that logs in locally).
-Then open the chat with POST /internal/expert-chats/open (wi_web_service/
+Then open the chat with POST /internal/expert-chats/open (wi_expert/
 expert_chats/internal.py).
 """
 import asyncio
@@ -34,7 +34,7 @@ from wi_common.config import get_settings
 from wi_common.db.models import Expert, ExpertExpertise, ExpertOffering, TaxonomyExpertise
 from wi_common.db.session import db_manager
 from wi_common.utils.phone import find_or_create_user_by_phone
-from wi_web_service.expert_onboarding import rules
+from wi_expert.expert_onboarding import rules
 
 EXPERT_PHONE = "+15550100001"       # fictional (555-01xx is reserved for fiction)
 TEST_USER_PHONE = "+13474417737"    # the local test number

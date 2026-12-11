@@ -1,13 +1,23 @@
-"""Configuration local to wi-expert: host, port and logging.
+"""Configuration local to wi-expert: host, port, logging and the EXPERT_*
+settings the moved code reads.
 
-Postgres, Google, encryption, the service token and the LLM keys live in
-wi_common, shared with the other services. S03 copies the EXPERT_* settings
-of wi_web_service/config here under the same names.
+Postgres, Google, encryption, Redis, the service token and the LLM keys live in
+wi_common, shared with the other services. The EXPERT_* settings are copies of
+the ones in wi_web_service/config under the same names and defaults (they stay
+there until S04, so the flag can be turned back off); the code that moved reads
+them through `get_settings().app`, as it did on the web.
+
+The one secret that is its own: EXPERT_SIGNING_KEY signs the Google state and
+the twin's challenge tokens. wi-expert never receives SESSION_SECRET_KEY: with
+it, it could forge a session cookie for any user.
 """
 from functools import lru_cache
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# Committed to git: never a real key. Production refuses to start with it.
+DEV_PLACEHOLDER_SIGNING_KEY = "dev-only-change-me-expert-signing-key"  # noqa: S105 - dev placeholder
 
 
 class AppConfig(BaseSettings):
@@ -18,11 +28,114 @@ class AppConfig(BaseSettings):
     host: str = Field(default="0.0.0.0", alias="HOST")  # noqa: S104  # nosec B104 - must listen on all interfaces inside its container
     port: int = Field(default=8006, alias="PORT")
 
+    # Wi Experts onboarding (/api/me/expert, expert_onboarding/). Off by
+    # default: every route answers 404 and /api/me carries no expert.
+    expert_onboarding_enabled: bool = Field(default=False, alias="EXPERT_ONBOARDING_ENABLED")
+    # Markets an expert can sign up from, comma-separated: "IN,US". Closed
+    # by default (empty = nobody), like every new allowlist.
+    expert_markets: str = Field(default="", alias="EXPERT_MARKETS")
+    # The model for the onboarding's AI steps (OpenAI only; other providers
+    # use LLM_MODEL). gpt-6-luna with reasoning "none": the demo's tuned
+    # setup. Empty effort = the model's default reasoning.
+    expert_llm_model: str = Field(default="gpt-6-luna", alias="EXPERT_LLM_MODEL")
+    expert_llm_reasoning_effort: str = Field(default="none", alias="EXPERT_LLM_REASONING_EFFORT")
+    # Voice notes in "Tell us about you" (OpenAI only). Compared in the demo
+    # (2026-11-29): same accuracy as larger models on English, twice as fast.
+    expert_transcribe_model: str = Field(default="gpt-4o-mini-transcribe", alias="EXPERT_TRANSCRIBE_MODEL")
+
+    # The real-person check (/api/me/expert/identity-check). The method is
+    # still being chosen (contract §7.1), so there is no "live" yet:
+    # "off" (default) answers 503; "mock" decides from the file name and is
+    # refused when APP_ENV=production, so it can never verify a real expert.
+    expert_identity_mode: str = Field(default="off", alias="EXPERT_IDENTITY_MODE")
+
+    expert_google_mode: str = Field(default="off", alias="EXPERT_GOOGLE_MODE")
+    expert_google_redirect_uri: str = Field(
+        default="http://localhost:8003/auth/expert-google/callback", alias="EXPERT_GOOGLE_REDIRECT_URI",
+    )
+    expert_onboarding_return_url: str = Field(
+        default="http://localhost:3000/onboarding", alias="EXPERT_ONBOARDING_RETURN_URL",
+    )
+
+    # Wi Experts chats (wi_expert/expert_chats/):
+    # a user talks to an expert's AI twin, and to the expert in person, inside
+    # the Wi app. Off by default: the chat API, the short links and the
+    # realtime stream all answer 404, and production behaves exactly as before.
+    expert_chats_enabled: bool = Field(default=False, alias="EXPERT_CHATS_ENABLED")
+    # How the twin writes its replies. "mock" (default): canned text, no LLM
+    # call, safe locally. "live": the model below. Anything else counts as mock.
+    expert_twin_mode: str = Field(default="mock", alias="EXPERT_TWIN_MODE")
+    # The twin's model (OpenAI only). Empty = the onboarding's EXPERT_LLM_MODEL.
+    expert_twin_model: str = Field(default="", alias="EXPERT_TWIN_MODEL")
+    # How long a short chat link (/c/{token}) logs a user in. Hours.
+    expert_chat_link_ttl_hours: int = Field(default=24, ge=1, alias="EXPERT_CHAT_LINK_TTL_HOURS")
+    # This service's public address, the start of every link we hand out
+    # (today the short chat links: {PUBLIC_BASE_URL}/c/{token}). Production:
+    # https://beta.getwi.app. No trailing slash needed.
+    public_base_url: str = Field(default="http://localhost:8003", alias="PUBLIC_BASE_URL")
+    # The expert's twin training (D24/D25): the training API under
+    # /api/me/expert/twin and the v2 engine in the chats. Off by default.
+    expert_twin_training_enabled: bool = Field(default=False, alias="EXPERT_TWIN_TRAINING_ENABLED")
+    # Adding links and files as twin sources (X07): it reads the web, so it
+    # has its own flag. Off by default.
+    expert_twin_sources_enabled: bool = Field(default=False, alias="EXPERT_TWIN_SOURCES_ENABLED")
+    # The expert's chat-list Home: the "Needs you" and "Today" sections. Off
+    # by default; without it, those fields are not returned.
+    expert_home_enabled: bool = Field(default=False, alias="EXPERT_HOME_ENABLED")
+    # The expert's Calendar tab (D29/D30): availability, consultations, and
+    # the front's four-tab bar. Off by default: the app is the one of today,
+    # and the calendar routes answer 404. Requires EXPERT_CHATS_ENABLED.
+    expert_calendar_enabled: bool = Field(default=False, alias="EXPERT_CALENDAR_ENABLED")
+
+    def expert_google(self) -> str:
+        """"live", "mock" or "off" (anything else, and mock in production)."""
+        mode = self.expert_google_mode.strip().lower()
+        if mode == "mock" and self.env == "production":
+            return "off"
+        return mode if mode in ("live", "mock") else "off"
+
+    def public_link(self, path: str) -> str:
+        """An absolute link to `path` (starting with "/") on PUBLIC_BASE_URL."""
+        return self.public_base_url.strip().rstrip("/") + path
+
+    def expert_twin_live(self) -> bool:
+        return self.expert_twin_mode.strip().lower() == "live"
+
+    def expert_twin_model_name(self) -> str:
+        return self.expert_twin_model.strip() or self.expert_llm_model
+
+    def expert_identity_mock(self) -> bool:
+        return self.expert_identity_mode.strip().lower() == "mock" and self.env != "production"
+
+    def expert_markets_open(self) -> frozenset[str]:
+        return frozenset(m.strip().upper() for m in self.expert_markets.split(",") if m.strip())
+
+
+class SigningConfig(BaseSettings):
+    """Signs what only wi-expert issues and reads back: the state of the
+    expert's Google round trip and the twin's challenge tokens."""
+
+    model_config = SettingsConfigDict(env_prefix="EXPERT_SIGNING_", extra="ignore")
+
+    key: str = Field(default=DEV_PLACEHOLDER_SIGNING_KEY)
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", case_sensitive=False, extra="ignore")
 
     app: AppConfig = AppConfig()
+    signing: SigningConfig = SigningConfig()
+
+    @model_validator(mode="after")
+    def _require_a_real_signing_key_outside_dev(self) -> "Settings":
+        """Fails startup rather than signing with a key published in the
+        repo: anyone could forge a Google state or a challenge token."""
+        if self.app.env != "development" and self.signing.key == DEV_PLACEHOLDER_SIGNING_KEY:
+            raise RuntimeError(
+                "EXPERT_SIGNING_KEY must be set to a real secret when APP_ENV is not 'development' - "
+                "the default value is a known placeholder committed to source control."
+            )
+        return self
 
 
 @lru_cache
