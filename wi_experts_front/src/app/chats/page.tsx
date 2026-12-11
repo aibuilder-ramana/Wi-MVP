@@ -32,6 +32,7 @@ import {
   useChats,
 } from "@/lib/chats/store";
 import type { ChatSummary, TodayConsultation } from "@/lib/chats/types";
+import { previewOf, useWiHistory, type WiHistory } from "@/lib/chats/wi-history";
 
 /** A chat where I am the expert (the only ones with a twin I can switch). */
 const isMyExpertChat = (row: ChatSummary) => row.kind === "expert" && row.role === "expert" && row.twin !== null;
@@ -54,6 +55,8 @@ export default function Chats() {
   const [twinPending, setTwinPending] = useState<boolean | null>(null);
   const [error, setError] = useState("");
 
+  // The Wi row shows the last real message of the user's conversation with Wi (D35), read once on open.
+  const { history: wiHistory } = useWiHistory(session.status === "ready");
   const rows = list ?? [];
   const calendar = features?.calendar ?? false;
   // "Starting soon" goes first in "Needs you" (N07).
@@ -214,7 +217,7 @@ export default function Chats() {
   return (
     <AppShell title="Chats" active="chats" header={header} flush>
       <ChatRows
-        rows={rows}
+        rows={withWiPreview(rows, wiHistory)}
         needsRows={needsRows}
         todayRows={todayRows}
         calendar={calendar}
@@ -370,6 +373,17 @@ function HomeSection({ title, children }: { title: string; children: ReactNode }
       <h2 className="label m-0 px-4 pt-4 pb-2 text-text-secondary">{title}</h2>
       <ul className="m-0 p-0">{children}</ul>
     </section>
+  );
+}
+
+/** The Wi row with the last message of the conversation with Wi; the server's fixed preview until it is read. */
+function withWiPreview(rows: ChatSummary[], history: WiHistory): ChatSummary[] {
+  if (history.status !== "ready") return rows;
+  const last = history.messages[history.messages.length - 1];
+  return rows.map((row) =>
+    row.kind === "wi"
+      ? { ...row, last_message: { preview: previewOf(last.text), sender: last.role, at: last.at, ticks: null } }
+      : row,
   );
 }
 

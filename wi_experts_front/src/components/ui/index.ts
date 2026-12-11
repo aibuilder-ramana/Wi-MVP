@@ -39,6 +39,7 @@ export { ProfileHeader, ProfileSection } from "./ProfileHeader";
 export { ProfileMatchCard } from "./ProfileMatchCard";
 export { PromptChips } from "./PromptChips";
 export { ProposedRule } from "./ProposedRule";
+export { ReadOnlyFooter } from "./ReadOnlyFooter";
 export { QuestionGrid, type TrainingQuestion } from "./QuestionGrid";
 export { ProgressSteps, type Step, type StepStatus } from "./ProgressSteps";
 export { Screen, ScreenTitle } from "./Screen";

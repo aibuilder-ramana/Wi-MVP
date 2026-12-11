@@ -10,3 +10,4 @@ Buttons move people forward; each screen has exactly one primary button, placed 
 - **Link**: `brand-blue` `link-text` (15/600) for quiet exits ("Not now", "Skip LinkedIn for now"). One per footer at most.
 - Optional leading icon: 18–20px line icon, 8px gap.
 - Busy state: a 16px white spinner before the label and a present-tense label ("Connecting to Google…").
+- **As a link** (`href`): the same look on an `<a>`. A page of this app goes through the app's router (the `/experts` base path is added). A page of the site outside this app (`external`, e.g. **Continue with Wi** to the Wi app at `/`) is a plain `<a href>`: the browser loads it, with no base path.
