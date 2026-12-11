@@ -29,9 +29,9 @@ from wi_common.config import get_settings as common_settings
 from wi_common.db.models import Expert, User
 from wi_common.db.session import db_manager
 from wi_common.google import GoogleProfile
+from wi_common.google.connections import oauth_manager
+from wi_common.security import auth_store as store
 
-from ..auth import store
-from ..auth.oauth import oauth_manager
 from ..auth.session import CurrentUser, get_signed_in_user_or_none
 from ..config import get_settings
 from .router import _expert_of, fail, require_enabled

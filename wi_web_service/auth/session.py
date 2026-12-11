@@ -12,15 +12,14 @@ import jwt
 from fastapi import Depends, HTTPException, Request, Response
 from jwt import PyJWTError
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from wi_common.db.models import User
 from wi_common.db.session import db_manager
+from wi_common.security.session import JWT_ALGORITHM, signed_in_row
 
 from ..config import get_settings
 
 SESSION_COOKIE = "wi_session"
-JWT_ALGORITHM = "HS256"
 
 
 def issue_session_cookie(response: Response, user_id: uuid.UUID) -> None:
@@ -97,16 +96,6 @@ async def revoke_sessions(request: Request) -> None:
             user.sessions_revoked_at = datetime.now(UTC)
 
 
-async def signed_in_row(session: AsyncSession, user: User) -> User:
-    """The signed-in user's row, re-read in this session for an update.
-    Missing only if the account was deleted mid-request: treated as
-    signed out."""
-    db_user = await session.get(User, user.id)
-    if db_user is None:
-        raise HTTPException(status_code=401, detail="Not signed in")
-    return db_user
-
-
 async def get_signed_in_user_or_none(request: Request) -> User | None:
     """Same lookup as get_current_user, but returns None instead of raising
     on any failure (missing cookie, bad signature, expired, deleted user) -
@@ -152,3 +141,16 @@ async def get_current_user(request: Request) -> User:
 
 
 CurrentUser = Depends(get_current_user)
+
+
+__all__ = [
+    "CurrentUser",
+    "JWT_ALGORITHM",
+    "SESSION_COOKIE",
+    "clear_session_cookie",
+    "get_current_user",
+    "get_signed_in_user_or_none",
+    "issue_session_cookie",
+    "revoke_sessions",
+    "signed_in_row",
+]

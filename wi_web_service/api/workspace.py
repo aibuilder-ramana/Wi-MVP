@@ -3,7 +3,6 @@ connectors list (today: just Google - see AVAILABLE_SOURCES in auth/oauth.py
 for the only connector type that exists).
 """
 import logging
-import re
 from datetime import UTC, datetime, timezone
 from typing import List, Optional
 
@@ -13,6 +12,7 @@ from sqlalchemy import select
 
 from wi_common.db.models import GoogleConnection, GoogleConnectionStatus, User
 from wi_common.db.session import db_manager
+from wi_common.utils.linkedin import normalize_linkedin_url as _normalize_linkedin_url
 from wi_connectors.wi_linkedin import LinkedInLookupUnavailable, lookup_linkedin_profile
 
 from ..auth.session import CurrentUser, signed_in_row
@@ -23,23 +23,6 @@ router = APIRouter(prefix="/api", tags=["workspace"])
 logger = logging.getLogger("wi_web_service")
 
 REPLY_CHANNELS = ("messages", "whatsapp")
-
-# Same pattern as wi_super_root/agent/connections/linkedin_tool.py's
-# _LINKEDIN_URL_RE - duplicated rather than imported, since wi_web_service
-# and wi_super_root deliberately share no code of their own, only the
-# wi_linkedin lookup package and the users DB underneath both of them.
-_LINKEDIN_URL_RE = re.compile(
-    r"(?:https?://)?(?:[a-z]{2}\.)?(?:www\.)?(?:linkedin\.com/\S+|lnkd\.in/\S+)", re.IGNORECASE,
-)
-
-
-def _normalize_linkedin_url(raw: str) -> str | None:
-    match = _LINKEDIN_URL_RE.search(raw)
-    if not match:
-        return None
-    matched = match.group(0)
-    return matched if matched.lower().startswith("http") else f"https://{matched}"
-
 
 class ConnectorInfo(BaseModel):
     key: str

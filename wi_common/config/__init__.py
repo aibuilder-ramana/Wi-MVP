@@ -281,6 +281,30 @@ class SecurityConfig(BaseSettings):
         return [o.strip() for o in self.cors_allowed_origins.split(",") if o.strip()]
 
 
+DEV_PLACEHOLDER_SECRET_KEY = "dev-only-change-me"  # noqa: S105 - dev placeholder; production refuses to start with it
+DEV_PLACEHOLDER_OTP_SECRET_KEY = "dev-only-change-me-otp"  # noqa: S105 - dev placeholder; production refuses to start with it
+
+
+class SessionConfig(BaseSettings):
+    """Session/OTP secrets, shared since S01: the expert server uses the same
+    state tokens and challenge JWTs as wi-web-service."""
+
+    model_config = SettingsConfigDict(env_prefix="SESSION_", extra="ignore")
+
+    secret_key: str = Field(default=DEV_PLACEHOLDER_SECRET_KEY)
+    max_age_days: int = Field(default=30, ge=1)
+    otp_secret_key: str = Field(default=DEV_PLACEHOLDER_OTP_SECRET_KEY)
+    # Empty for local dev; ".getwi.app" in production (the two subdomains
+    # share the session cookie).
+    cookie_domain: str = Field(default="")
+
+
+class RedisConfig(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="", extra="ignore")
+
+    url: str = Field(default="redis://localhost:6379/0", alias="REDIS_URL")
+
+
 class AppConfig(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="", env_file=_ENV_FILE, extra="ignore")
 
@@ -601,6 +625,8 @@ class Settings(BaseSettings):
     encryption: EncryptionConfig = EncryptionConfig()
     google: GoogleConfig = GoogleConfig()
     swiggy: SwiggyConfig = SwiggyConfig()
+    redis: RedisConfig = RedisConfig()
+    session: SessionConfig = SessionConfig()
     llm: LLMConfig = LLMConfig()
     ingestion: IngestionConfig = IngestionConfig()
     app: AppConfig = AppConfig()
