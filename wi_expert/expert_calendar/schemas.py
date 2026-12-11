@@ -1,0 +1,130 @@
+"""Request and response types of /api/me (Calendar, N05).
+
+Everything the expert's Calendar, the consultation page and the Twin badge
+need. Times come back as aware datetimes in UTC with `timezone` telling the
+front which zone to format them in; money comes formatted and in minor units.
+"""
+from datetime import date, datetime
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+ConsultationStatus = Literal["booked", "canceled"]
+ConsultationStage = Literal["before", "now", "after"]
+CanceledBy = Literal["expert", "user"]
+
+
+class _In(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class AvailabilityIn(_In):
+    weekdays: int = Field(ge=1, le=127)
+    start_minute: int = Field(ge=0, le=1_410)
+    end_minute: int = Field(gt=0, le=1_440)
+    max_per_day: int = Field(ge=1, le=10)
+    min_notice_minutes: int = Field(ge=120, le=2_880)
+
+
+class AvailabilityOut(BaseModel):
+    weekdays: int
+    start_minute: int
+    end_minute: int
+    max_per_day: int
+    min_notice_minutes: int
+    timezone: str
+
+
+class TimeOffIn(_In):
+    starts_on: date
+    ends_on: date
+
+
+class TimeOffOut(BaseModel):
+    id: str
+    starts_on: date
+    ends_on: date
+
+
+class AvailabilityResponse(BaseModel):
+    availability: AvailabilityOut | None
+    time_off: list[TimeOffOut]
+    # The zone the screen shows before the first save (the expert user's, else UTC).
+    timezone: str
+
+
+class ClientAvatar(BaseModel):
+    url: str | None
+    initials: str
+
+
+class ConsultationOut(BaseModel):
+    id: str
+    chat_id: str | None
+    client_name: str
+    client_avatar: ClientAvatar
+    topic: str | None
+    starts_at: datetime
+    ends_at: datetime
+    duration_minutes: int
+    price: str
+    price_minor: int
+    currency: str
+    simulated: bool
+    status: ConsultationStatus
+    stage: ConsultationStage
+    seen_by_expert_at: datetime | None
+    canceled_at: datetime | None
+    canceled_by: CanceledBy | None
+    timezone: str
+
+
+class CalendarDayOut(BaseModel):
+    date: date
+    consultations: list[ConsultationOut]
+
+
+class GoogleCalendarOut(BaseModel):
+    connected: bool = False
+    email: str | None = None
+    error: str | None = None
+
+
+class CalendarOut(BaseModel):
+    timezone: str
+    availability: AvailabilityOut | None
+    google: GoogleCalendarOut
+    next: ConsultationOut | None
+    days: list[CalendarDayOut]
+    # No earnings line while payments are simulated (D9/D22).
+    month: None = None
+
+
+class ConsultationsPageOut(BaseModel):
+    consultations: list[ConsultationOut]
+    next_cursor: str | None
+
+
+class ToTeachItemOut(BaseModel):
+    id: str
+    kind: Literal["question", "source", "changed"]
+    # question
+    question: str | None = None
+    wrong_answer: str | None = None
+    first_name: str | None = None
+    chat_id: str | None = None
+    # source
+    source_id: str | None = None
+    source_title: str | None = None
+    pending_points: int | None = None
+    # changed answer
+    test_run_id: str | None = None
+    example_id: str | None = None
+    approved_answer: str | None = None
+    answer: str | None = None
+    ran_at: str | None = None
+
+
+class ToTeachOut(BaseModel):
+    count: int
+    items: list[ToTeachItemOut]

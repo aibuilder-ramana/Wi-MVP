@@ -1,28 +1,13 @@
 """Fixtures of the wi-expert tests. They run against the disposable Postgres
-of NUDGES_TEST_DATABASE_URL (skipped without it) and never import the web."""
-import asyncio
-import os
-import uuid
-
+of NUDGES_TEST_DATABASE_URL (skipped without it) and never import the web.
+The database and client fixtures are in support.py."""
 import pytest
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 
-from wi_common.config import get_settings as common_settings
-from wi_common.db.models import Base, User
-from wi_common.db.session import db_manager
-from wi_common.utils.testing import assert_disposable_database
-
-TEST_URL = os.environ.get("NUDGES_TEST_DATABASE_URL")
-requires_db = pytest.mark.skipif(not TEST_URL, reason="set NUDGES_TEST_DATABASE_URL to a disposable Postgres")
-
-SERVICE_TOKEN = "expert-test-service-token"  # noqa: S105 - a test value
-
-
-def run(coro):
-    """One coroutine on its own loop (NullPool keeps connections from crossing loops)."""
-    return asyncio.run(coro)
+from wi_common.security import auth_store
+from wi_expert.tests.support import SERVICE_TOKEN, TEST_URL, LiveDb, live_db, requires_db, run, service_token  # noqa: F401 - re-exported fixtures and names
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -40,59 +25,47 @@ def _vector_extension():
     run(ensure())
 
 
-@pytest.fixture
-def service_token(monkeypatch):
-    monkeypatch.setattr(common_settings().security, "internal_service_token", SERVICE_TOKEN)
-    return SERVICE_TOKEN
+@pytest.fixture(autouse=True)
+def _fresh_auth_store():
+    """The Google state's single-use nonce in memory, fresh per test (the
+    Postgres store has its own tests in wi_common)."""
+    previous = auth_store.use(auth_store.MemoryStore())
+    yield
+    auth_store.use(previous)
 
 
-class LiveDb:
-    def __init__(self, factory) -> None:
-        self.factory = factory
-        self.user_ids: list[uuid.UUID] = []
+@pytest.fixture(autouse=True)
+def fake_redis():
+    """The chat events (wi_expert/expert_chats/events.py) on an in-memory
+    Redis, fresh per test: CI has no Redis."""
+    from wi_common.tests.fake_redis import FakeRedis
+    from wi_expert.expert_chats import events
 
-    def user(self, **fields) -> User:
-        fields.setdefault("id", uuid.uuid4())
-        fields.setdefault("invite_code", uuid.uuid4().hex[:12].upper())
-        user = User(**fields)
-
-        async def _add():
-            async with self.factory() as session:
-                session.add(user)
-                await session.commit()
-
-        run(_add())
-        self.user_ids.append(user.id)
-        return user
+    fake = FakeRedis()
+    previous = events.use_redis(fake)
+    yield fake
+    events.use_redis(previous)
 
 
-@pytest.fixture
-def live_db(monkeypatch):
-    """The shared db_manager on the disposable database; the users a test
-    adds are removed after it (no table is truncated)."""
-    if not TEST_URL:
-        pytest.skip("set NUDGES_TEST_DATABASE_URL to a disposable Postgres")
-    assert_disposable_database(TEST_URL)
-    engine = create_async_engine(TEST_URL, poolclass=NullPool)
+@pytest.fixture(autouse=True)
+def twin_jobs(monkeypatch):
+    """The twin's background jobs (wi_expert/expert_chats/twin.py) are
+    recorded instead of started: a TestClient request runs on a loop that ends
+    with the request, and most tests don't want the twin at all. A test runs
+    them by hand: `run(job())` for each `(chat_id, job)`."""
+    from wi_expert.expert_chats import twin
 
-    async def _create():
-        async with engine.begin() as conn:
-            await conn.run_sync(Base.metadata.create_all)
+    jobs: list = []
+    monkeypatch.setattr(twin, "spawn", lambda job, chat_id: jobs.append((chat_id, job)))
+    return jobs
 
-    run(_create())
-    factory = async_sessionmaker(bind=engine, class_=AsyncSession, expire_on_commit=False, autoflush=False)
-    monkeypatch.setattr(db_manager, "_engine", engine)
-    monkeypatch.setattr(db_manager, "_session_factory", factory)
-    db = LiveDb(factory)
-    yield db
 
-    async def _cleanup():
-        async with factory() as session:
-            for user_id in db.user_ids:
-                user = await session.get(User, user_id)
-                if user is not None:
-                    await session.delete(user)
-            await session.commit()
-        await engine.dispose()
+@pytest.fixture(autouse=True)
+def twin_test_runs(monkeypatch):
+    """The fixed test set's background runs are recorded instead of started.
+    A test runs one with `run(testset.run(expert_id))`."""
+    from wi_expert.twin_training import testset
 
-    run(_cleanup())
+    spawned: list = []
+    monkeypatch.setattr(testset, "spawn", lambda expert_id: spawned.append(expert_id))
+    return spawned

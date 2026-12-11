@@ -21,20 +21,21 @@ the two disagree.
 | `DATABASE_URL` | wi-web-service, wi-super-root, wi-ingestion, wi-nudges-worker, llm-gateway, wi-expert | Postgres connection (includes the password) |
 | `CRITICALITY_LOG_HMAC_KEY` | wi-criticality | HMAC key for the prompt hash in classification logs |
 | `DATABASE_URL_SYNC` | wi-ingestion | Postgres connection for migrations at deploy |
-| `ENCRYPTION_KEY` | wi-web-service, wi-super-root, wi-ingestion | Encrypts / decrypts stored Google and Swiggy OAuth tokens |
+| `ENCRYPTION_KEY` | wi-web-service, wi-super-root, wi-ingestion, wi-expert | Encrypts / decrypts stored Google and Swiggy OAuth tokens |
+| `EXPERT_SIGNING_KEY` | wi-expert | Signs the expert's Google state and the twin's challenge tokens (its own key: wi-expert never holds `SESSION_SECRET_KEY`) |
 | `EXA_API_KEY` | wi-super-root | Exa web search for research questions, under the $5/day budget |
-| `GOOGLE_CLIENT_SECRET` | wi-web-service, wi-super-root, wi-ingestion | Google OAuth code exchange and token refresh |
+| `GOOGLE_CLIENT_SECRET` | wi-web-service, wi-super-root, wi-ingestion, wi-expert | Google OAuth code exchange and token refresh |
 | `INTERNAL_SERVICE_TOKEN` | wi-web-service, wi-super-root, wi-ingestion, wi-nudges-worker, llm-gateway, wi-criticality, wi-expert | Service-to-service calls (`X-Service-Token`) |
 | `JEV_API_KEY` | wi-criticality | Calls to TypeSafe AI's Jev model (criticality score) |
-| `LINKEDIN_DATAMAGNET_API_KEY` | wi-web-service, wi-super-root | LinkedIn profile lookup by URL (DataMagnet, the main provider) |
-| `LINKEDIN_REVERSE_CONTACT_API_KEY` | wi-web-service, wi-super-root | LinkedIn profile lookup by URL (Reverse Contact, the backup when DataMagnet is slow or down) |
+| `LINKEDIN_DATAMAGNET_API_KEY` | wi-web-service, wi-super-root, wi-expert | LinkedIn profile lookup by URL (DataMagnet, the main provider) |
+| `LINKEDIN_REVERSE_CONTACT_API_KEY` | wi-web-service, wi-super-root, wi-expert | LinkedIn profile lookup by URL (Reverse Contact, the backup when DataMagnet is slow or down) |
 | `META_WHATSAPP_ACCESS_TOKEN` | wi-web-service, wi-super-root, wi-nudges-worker | Sending WhatsApp messages (login codes, replies, reminders) |
 | `META_WHATSAPP_APP_SECRET` | wi-super-root | Verifying the signature on Meta's webhook calls |
 | `META_WHATSAPP_WEBHOOK_VERIFY_TOKEN` | wi-super-root | Meta's webhook subscription handshake |
 | `NEO4J_PASSWORD` | wi-super-root, wi-ingestion | Knowledge-graph database (Neo4j Aura) |
-| `OPENAI_API_KEY` | wi-web-service, wi-super-root, wi-ingestion, wi-nudges-worker, llm-gateway | LLM calls, under the $5/day budget |
+| `OPENAI_API_KEY` | wi-web-service, wi-super-root, wi-ingestion, wi-nudges-worker, llm-gateway, wi-expert | LLM calls, under the $5/day budget |
 | `OTEL_EXPORTER_OTLP_HEADERS` | wi-web-service, wi-super-root, wi-ingestion, wi-nudges-worker, llm-gateway, wi-criticality, wi-expert | Ingest token for our own telemetry collector |
-| `SESSION_OTP_SECRET_KEY` | wi-web-service, wi-super-root | HMAC key for one-time WhatsApp links and login-code records |
+| `SESSION_OTP_SECRET_KEY` | wi-web-service, wi-super-root, wi-expert | HMAC key for one-time WhatsApp links and login-code records (wi-expert holds its **own** value, not the one the others share: it only marks its Google round-trip state as used, and with the shared value it could mint login codes and WhatsApp links) |
 | `MCP_TOKEN_SECRET` | wi-web-service | Signs the Claude connector's OAuth tokens (wi_web_service/mcp_connector) |
 | `SESSION_SECRET_KEY` | wi-web-service | Signs browser session cookies |
 

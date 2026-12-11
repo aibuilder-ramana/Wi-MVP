@@ -83,10 +83,20 @@ def test_the_criticality_service_may_hold_exactly_its_own_secrets():
 
 
 def test_the_expert_server_may_hold_exactly_its_own_secrets():
-    """S02 (the skeleton): its database, the service token and telemetry. The
-    keys the moved code needs (S03: OpenAI, Google, encryption, LinkedIn, the
-    session and OTP keys) are added to the policy when it moves, not before."""
-    env = {name: VALUE for name in ("DATABASE_URL", "INTERNAL_SERVICE_TOKEN", "OTEL_EXPORTER_OTLP_HEADERS")}
-    assert audit("wi-expert", env).violations == ()
-    result = audit("wi-expert", {"OPENAI_API_KEY": VALUE, "SESSION_SECRET_KEY": VALUE, "ENCRYPTION_KEY": VALUE})
-    assert result.not_permitted == ("ENCRYPTION_KEY", "OPENAI_API_KEY", "SESSION_SECRET_KEY")
+    """S03: what the moved code needs - its database, the service token,
+    telemetry, OpenAI, Google, the token encryption (built at import by the
+    Google code), LinkedIn, the OTP key (the Google state's single-use nonce)
+    and its own signing key - and never the web's session secret."""
+    allowed = ("DATABASE_URL", "INTERNAL_SERVICE_TOKEN", "OTEL_EXPORTER_OTLP_HEADERS", "OPENAI_API_KEY",
+               "GOOGLE_CLIENT_SECRET", "ENCRYPTION_KEY", "LINKEDIN_DATAMAGNET_API_KEY",
+               "LINKEDIN_REVERSE_CONTACT_API_KEY", "SESSION_OTP_SECRET_KEY", "EXPERT_SIGNING_KEY")
+    assert audit("wi-expert", {name: VALUE for name in allowed}).violations == ()
+    result = audit("wi-expert", {"SESSION_SECRET_KEY": VALUE, "META_WHATSAPP_ACCESS_TOKEN": VALUE, "NEO4J_PASSWORD": VALUE,
+                                 "EXA_API_KEY": VALUE, "MCP_TOKEN_SECRET": VALUE})
+    assert result.not_permitted == ("EXA_API_KEY", "MCP_TOKEN_SECRET", "META_WHATSAPP_ACCESS_TOKEN", "NEO4J_PASSWORD",
+                                    "SESSION_SECRET_KEY")
+
+
+def test_the_signing_key_belongs_to_the_expert_server_alone():
+    for service in ("wi-web-service", "wi-super-root", "wi-ingestion", "llm-gateway"):
+        assert audit(service, {"EXPERT_SIGNING_KEY": VALUE}).not_permitted == ("EXPERT_SIGNING_KEY",)

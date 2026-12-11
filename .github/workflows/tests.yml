@@ -152,9 +152,10 @@ jobs:
       cancel-in-progress: false
     env:
       RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
-      # wi-criticality stays last: if queuing its deploy fails, the others are
+      # wi-expert deploys with the web (a schema change needs both); wi-criticality
+      # stays last: if queuing its deploy fails, the others are
       # already queued.
-      SERVICES: wi-super-root wi-web-service wi-ingestion wi-nudges-worker llm-gateway wi-criticality
+      SERVICES: wi-super-root wi-web-service wi-ingestion wi-nudges-worker llm-gateway wi-expert wi-criticality
       # Names this run's deployments in Railway.
       DEPLOY_MESSAGE: main ${{ github.sha }} (CI ${{ github.run_id }}.${{ github.run_attempt }})
     steps:

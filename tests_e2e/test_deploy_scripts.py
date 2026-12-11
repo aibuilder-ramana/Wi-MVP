@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-ALL = ["wi-super-root", "wi-web-service", "wi-ingestion", "wi-nudges-worker", "llm-gateway", "wi-criticality"]
+ALL = ["wi-super-root", "wi-web-service", "wi-ingestion", "wi-nudges-worker", "llm-gateway", "wi-expert", "wi-criticality"]
 
 # Records `up` calls; `deployment list` answers from states.json, newest first.
 FAKE_RAILWAY = f"""#!{sys.executable}

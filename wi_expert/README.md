@@ -4,9 +4,11 @@ The Expert server: everything about experts - onboarding, the twin and its train
 chat, Calendar and consultations - is meant to live here, behind wi-web-service. It is being moved out of
 `wi_web_service` in stages (S00-S04); see `martin-docs/plan-expert-server/` (private) and D33.
 
-**Today (S02) this is the skeleton**: `/health`, the door (service token + the user the gate sends), the
-`/c/{token}` lookup as a stub, and nothing else. The expert code still runs in wi-web-service. With
-`EXPERT_SERVER_ENABLED` off (the default) wi-expert gets no traffic and nothing changes.
+**Today (S03)** everything about experts runs here: `expert_onboarding/`, `twin_training/`, `expert_chats/` and
+`expert_calendar/` are copies of the packages in `wi_web_service` (same paths, same routers; only the imports and the
+signing key changed) and `links.py` answers the gate's `/c/{token}` lookup. The old code stays in wi-web-service
+until S04 so the move can be undone: with `EXPERT_SERVER_ENABLED` off (the default) wi-expert gets no traffic and
+nothing changes; on, the gate forwards every expert route here.
 
 ## How it is reached
 
@@ -23,6 +25,16 @@ browser --> wi-web-service (sessions, CSRF, screens) --gate--> wi-expert --> Pos
   the `User` row. Use `CurrentUser` (required) or `get_signed_in_user_or_none` (Google's return trip).
 - **Request id.** The gate's `X-Request-Id` is on every log line of that request (`request_id.py`) and the
   OpenTelemetry trace propagates, so one id finds the request in both services.
+
+## Settings and secrets
+
+- The `EXPERT_*` settings are read here under the same names and defaults as in `wi_web_service/config`
+  (`config.py`); the shared ones (Postgres, Redis, Google, encryption, the LLM keys, the service token) come from
+  `wi_common`. The variable list for Railway is in `martin-docs/plan-expert-server/etapas/S03-mudanza.md`.
+- **`EXPERT_SIGNING_KEY`** signs the expert's Google state and the twin's challenge tokens. It is wi-expert's own:
+  the service never receives `SESSION_SECRET_KEY` (with it, it could forge a session for any user). Outside
+  development it refuses to start without it. The allowed secrets are in `llm_gateway/secret_policy.py`.
+- **Never imports `wi_web_service`** (`tests/test_expert_server_isolation.py`).
 
 ## The gate (in wi-web-service)
 
@@ -42,6 +54,7 @@ uvicorn wi_expert.main:app --reload --port 8006          # or: docker compose --
 ```
 
 Tests (a disposable Postgres, never a real database): `NUDGES_TEST_DATABASE_URL=... pytest wi_expert/tests
-wi_common/tests/test_expert_gate*.py`.
+wi_common/tests/test_expert_gate*.py`. `tests/support.py` has the fixtures: `client` calls the app the way the gate
+does (service token, and the user id after `sign_in`).
 
 Dependencies are pinned in `requirements.lock` (`scripts/lock_deps.sh wi_expert`).
