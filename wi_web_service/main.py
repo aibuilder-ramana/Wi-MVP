@@ -25,7 +25,7 @@ from wi_common.security.whatsapp_signing import verify_token as verify_whatsapp_
 from wi_common.utils.logging import configure_logging
 from wi_common.utils.phone import find_or_create_user_by_phone, find_user_by_phone, normalize_phone_number
 
-from . import app_ui, ui
+from . import app_ui, ui, user_front
 from .api.chat import router as chat_router
 from .api.circle import router as circle_router
 from .api.google_connected import notify_google_connected, register_gmail_watch
@@ -193,11 +193,12 @@ async def health_check() -> dict[str, str]:
 
 
 @app.get("/", response_model=None)
-async def landing_page(request: Request) -> RedirectResponse | HTMLResponse:
-    """Signed in: the workspace. Otherwise the welcome page - pick ChatGPT
-    or WhatsApp; no sign-up form (app_ui.render_welcome_page)."""
+async def landing_page(request: Request) -> Response:
+    """Signed in: the chat with Wi (user_front.py; the old workspace without
+    that build). Otherwise the welcome page - pick ChatGPT or WhatsApp; no
+    sign-up form (app_ui.render_welcome_page)."""
     if await get_signed_in_user_or_none(request) is not None:
-        return RedirectResponse("/workspace")
+        return await user_front.page(request, "") or RedirectResponse("/workspace")
     settings = get_settings()
     return HTMLResponse(app_ui.render_welcome_page(
         settings.meta_whatsapp.display_number, settings.app.chatgpt_app_url,
@@ -569,12 +570,14 @@ async def login_page(request: Request) -> RedirectResponse | str:
 
 
 @app.get("/settings", response_model=None)
-async def settings_page(request: Request) -> RedirectResponse | HTMLResponse:
+async def settings_page(request: Request) -> Response:
     """Checked server-side, not just by app_ui.py's client-side loadMe()
     401-redirect - that alone would still hand the full page shell to an
     unauthenticated request. No session cookie means straight to /login
-    before any app HTML ever renders.
+    before any app HTML ever renders. With the user app built, its page.
     """
+    if (new := await user_front.page(request, "settings")) is not None:
+        return new
     if await get_signed_in_user_or_none(request) is None:
         return RedirectResponse("/login")
     return HTMLResponse(app_ui.render_settings_page())
@@ -584,11 +587,15 @@ async def settings_page(request: Request) -> RedirectResponse | HTMLResponse:
 async def workspace_page(request: Request) -> RedirectResponse | HTMLResponse:
     if await get_signed_in_user_or_none(request) is None:
         return RedirectResponse("/login")
+    if user_front.available():
+        return RedirectResponse("/")        # the user app's home replaced the workspace
     return HTMLResponse(app_ui.render_workspace_page())
 
 
 @app.get("/circle", response_model=None)
-async def circle_page(request: Request) -> RedirectResponse | HTMLResponse:
+async def circle_page(request: Request) -> Response:
+    if (new := await user_front.page(request, "circle")) is not None:
+        return new
     if await get_signed_in_user_or_none(request) is None:
         return RedirectResponse("/login")
     return HTMLResponse(app_ui.render_circle_page())
@@ -606,6 +613,12 @@ async def usage_page(request: Request) -> RedirectResponse | HTMLResponse:
     if await get_signed_in_user_or_none(request) is None:
         return RedirectResponse("/login")
     return HTMLResponse(app_ui.render_usage_page())
+
+
+# Last: the user app's static files (/_next/..., page data). After every
+# other route, so it can never shadow one (user_front.py).
+app.include_router(user_front.router)
+app.include_router(user_front.catch_all)
 
 
 if __name__ == "__main__":

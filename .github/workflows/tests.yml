@@ -108,9 +108,13 @@ jobs:
           wi_consumers/wi_nudges/tests wi_consumers/wi_rag/tests wi_consumers/wi_rag/answer/tests wi_consumers/wi_personfinder/tests
           wi_super_root/tests wi_criticality/tests tests_e2e
 
-  # The Wi Experts front (Next.js/Node) is part of the image wi_web_service
-  # builds; lint, typecheck and the static export must pass before deploy.
+  # Both fronts (Next.js/Node) - the Wi Experts app and the user app - are part
+  # of the image wi_web_service builds; lint, typecheck and the static export
+  # must pass before deploy.
   front:
+    strategy:
+      matrix:
+        app: [wi_experts_front, wi_front]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -119,18 +123,18 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: wi_experts_front/package-lock.json
+          cache-dependency-path: ${{ matrix.app }}/package-lock.json
       - name: npm ci
-        working-directory: wi_experts_front
+        working-directory: ${{ matrix.app }}
         run: npm ci
       - name: lint
-        working-directory: wi_experts_front
+        working-directory: ${{ matrix.app }}
         run: npm run lint
       - name: typecheck
-        working-directory: wi_experts_front
+        working-directory: ${{ matrix.app }}
         run: npx tsc --noEmit
       - name: build (static export)
-        working-directory: wi_experts_front
+        working-directory: ${{ matrix.app }}
         run: npm run build
 
   # Continuous deployment: every push to main that passes lint, test and front is

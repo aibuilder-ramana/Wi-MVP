@@ -46,9 +46,9 @@ def _root() -> Path:
     return Path(get_settings().app.expert_front_dir).resolve()
 
 
-def _resolve(path: str) -> Path | None:
+def _resolve(path: str, root: Path | None = None) -> Path | None:
     """A real file inside the front directory, or None (never directory listing)."""
-    root = _root()
+    root = root or _root()
     if not root.is_dir():
         return None
     cleaned = path.strip("/")
@@ -70,8 +70,8 @@ def _resolve(path: str) -> Path | None:
     return None
 
 
-def _headers(file: Path) -> dict[str, str]:
-    relative = file.relative_to(_root()).as_posix()
+def _headers(file: Path, root: Path | None = None) -> dict[str, str]:
+    relative = file.relative_to(root or _root()).as_posix()
     if file.suffix == ".html":
         return {"Permissions-Policy": _HTML_POLICY, "Cache-Control": "no-store"}
     if relative.startswith("_next/static/"):
@@ -79,22 +79,26 @@ def _headers(file: Path) -> dict[str, str]:
     return {"Cache-Control": "public, max-age=86400"}
 
 
-def _not_found() -> Response:
-    page = _root() / "404.html"
+def _not_found(root: Path | None = None) -> Response:
+    root = root or _root()
+    page = root / "404.html"
     try:
         resolved = page.resolve()
     except OSError:
         resolved = None
-    if resolved is not None and resolved.is_relative_to(_root()) and resolved.is_file():
-        return FileResponse(resolved, status_code=404, headers=_headers(resolved))
+    if resolved is not None and resolved.is_relative_to(root) and resolved.is_file():
+        return FileResponse(resolved, status_code=404, headers=_headers(resolved, root))
     raise HTTPException(status_code=404, detail="Not Found")
 
 
-def _serve(path: str) -> Response:
-    file = _resolve(path)
+def _serve(path: str, root: Path | None = None) -> Response:
+    """The file at `path` in a static export (`root`: the experts' by default;
+    user_front.py passes its own)."""
+    root = root or _root()
+    file = _resolve(path, root)
     if file is None:
-        return _not_found()
-    return FileResponse(file, headers=_headers(file))
+        return _not_found(root)
+    return FileResponse(file, headers=_headers(file, root))
 
 
 @router.api_route("/experts", methods=["GET", "HEAD"], include_in_schema=False)

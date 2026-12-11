@@ -12,3 +12,6 @@ wi_experts_front/out/
 .env
 .env.*
 !.env.example
+wi_front/node_modules/
+wi_front/.next/
+wi_front/out/

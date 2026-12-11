@@ -1,0 +1,73 @@
+"""Serve the Wi web app for users (wi_front/, a static export) at the site root.
+
+The Docker build copies wi_front's out/ to USER_FRONT_DIR (/srv/user_front).
+When that build is there, a signed-in user gets the new app at /, /circle,
+/connectors, /channels and /settings (main.py asks page() for each); a visitor
+who isn't signed in still gets the welcome page at / and /login elsewhere.
+Without the build (local runs, tests) page() returns None and main.py serves
+the old app pages, so nothing changes there.
+
+The app's own files (/_next/..., the per-page .txt data Next fetches when
+moving between pages, favicon.ico) are served by the catch-all at the end,
+which main.py registers after every other route. They hold no user data:
+the pages fetch everything from /api with the session. Paths under /api,
+/auth, /internal and /experts are never answered from here.
+
+File reading, cache headers and the 404 page are expert_front.py's (one
+implementation for both static fronts).
+"""
+from pathlib import Path
+
+from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi.responses import RedirectResponse
+
+from . import expert_front
+from .auth.session import get_signed_in_user_or_none
+from .config import get_settings
+
+router = APIRouter(tags=["user-front"])
+
+PAGES = {"": "index.html", "circle": "circle.html", "connectors": "connectors.html",
+         "channels": "channels.html", "settings": "settings.html"}
+_NEVER = ("api/", "auth/", "internal/", "experts/", "experts", "webhooks/", "mcp")
+
+
+def _root() -> Path:
+    return Path(get_settings().app.user_front_dir).resolve()
+
+
+def available() -> bool:
+    return (_root() / "index.html").is_file()
+
+
+async def page(request: Request, name: str) -> Response | None:
+    """The new app's page for a signed-in user, /login for anyone else, or
+    None when the build isn't there (the caller serves the old page)."""
+    if not available():
+        return None
+    if await get_signed_in_user_or_none(request) is None:
+        return RedirectResponse("/login")
+    return expert_front._serve(PAGES[name], _root())
+
+
+@router.api_route("/connectors", methods=["GET", "HEAD"], include_in_schema=False)
+async def connectors_page(request: Request) -> Response:
+    return await page(request, "connectors") or RedirectResponse("/workspace")
+
+
+@router.api_route("/channels", methods=["GET", "HEAD"], include_in_schema=False)
+async def channels_page(request: Request) -> Response:
+    return await page(request, "channels") or RedirectResponse("/workspace")
+
+
+catch_all = APIRouter(tags=["user-front"])
+
+
+@catch_all.api_route("/{path:path}", methods=["GET", "HEAD"], include_in_schema=False)
+async def app_file(path: str) -> Response:
+    """The app's static files. Pages go through page() above (sign-in first)."""
+    if not available() or path.startswith(_NEVER) or path.endswith(".html"):
+        raise HTTPException(status_code=404, detail="Not Found")
+    if expert_front._resolve(path, _root()) is None or Path(path).suffix == "":
+        raise HTTPException(status_code=404, detail="Not Found")
+    return expert_front._serve(path, _root())
