@@ -15,7 +15,7 @@ merge(from, into):
 2. The rows: every row that points at `from` through a foreign key to
    users.id is moved to `into`. A row that would collide with one `into`
    already has (a unique constraint) stays behind and goes with `from`.
-3. The identity: `from`'s email (its Google sign-in), name, picture, time
+3. The identity: `from`'s primary Google account and email (its sign-in), name, picture, time
    zone and location fill whatever `into` is missing.
 4. `from` is deleted everywhere (internal_api.delete_account_everywhere).
 
@@ -124,8 +124,16 @@ async def _copy_identity(from_id: uuid.UUID, into_id: uuid.UUID) -> None:
         target = await session.get(User, into_id)
         if source is None or target is None:
             return
-        email = source.email
-        if email and not target.email:
+        email, google_sub = source.email, source.google_sub
+        if google_sub and not target.google_sub:
+            source.google_sub = None        # the primary Google account (unique) moves too
+            if email and not target.email:
+                source.email = None
+            await session.flush()
+            target.google_sub = google_sub
+            if email and not target.email:
+                target.email = email
+        elif email and not target.email:
             source.email = None             # unique: free it before `into` takes it
             await session.flush()
             target.email = email

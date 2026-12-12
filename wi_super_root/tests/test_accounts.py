@@ -56,7 +56,7 @@ def _pref(user_id, key, value):
 @needs_db
 async def test_a_merge_moves_the_chat_the_rows_and_the_email(faked):
     async with bound_database(UserPreference) as db:
-        web = await add_user(db, phone_number=None, email="asha@example.com", name="Asha")
+        web = await add_user(db, phone_number=None, email="asha@example.com", name="Asha", google_sub="sub-asha")
         phone = await add_user(db, phone_number="+918000000011")
         async with db.session() as session:
             session.add_all([_pref(web, "diet", "vegetarian"), _pref(web, "language", "Hindi"),
@@ -78,6 +78,7 @@ async def test_a_merge_moves_the_chat_the_rows_and_the_email(faked):
             gone = await session.get(User, web)
         assert prefs == {("diet", "vegetarian"), ("language", "English")}     # its own language wins
         assert kept.email == "asha@example.com" and kept.name == "Asha" and kept.phone_number == "+918000000011"
+        assert kept.google_sub == "sub-asha"                                  # the primary Google account came along
         assert gone is None and faked["deleted"] == [web]
 
 

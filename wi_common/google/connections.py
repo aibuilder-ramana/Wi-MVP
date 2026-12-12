@@ -10,12 +10,13 @@ import uuid
 from datetime import UTC, datetime, timezone
 from typing import List, Optional, Tuple
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from wi_common.config import get_settings as get_data_access_settings
 from wi_common.db.models import GoogleConnection, GoogleConnectionStatus, User
 from wi_common.db.session import db_manager
+from wi_common.google.accounts import claim_primary
 from wi_common.google.oauth import GoogleOAuthManager, GoogleProfile
 from wi_common.security.encryption import TokenEncryption
 from wi_common.utils.phone import generate_unique_invite_code
@@ -108,6 +109,9 @@ async def complete_connection(  # noqa: PLR0913 - the OAuth contract's arguments
             session, user.id, profile, encrypted_refresh_token, token_data["scopes"], merge_scopes=merge_scopes,
         )
         await _disconnect_other_demo_connections(session, user.id, keep_connection_id=connection.id)
+        # The first Google account a user connects (on WhatsApp, say) is their
+        # primary: the one they then sign in with on the website.
+        await claim_primary(session, user, profile.subject_id, profile.email)
         await session.flush()
         await session.refresh(connection)
 
@@ -146,12 +150,10 @@ async def _find_or_create_user(
         result = await session.execute(select(User).where(User.id == onboarding_user_id))
         user = result.scalar_one_or_none()
         if user is not None:
-            # Always update, not just fill-when-empty: User.email tracks
-            # whichever Google account is most recently connected, so a
-            # disconnect-then-reconnect-a-different-account doesn't leave
-            # this pointing at a stale, no-longer-connected address.
-            user.email = email
-            user.name = name or email.split("@")[0]
+            # The email is the primary Google account's (accounts.py): set
+            # by claim_primary after the connection, never overwritten by a
+            # second Google account the user connects for Gmail/Calendar.
+            user.name = user.name or name or email.split("@")[0]
             if picture:
                 user.avatar_url = picture
             return user
@@ -159,8 +161,8 @@ async def _find_or_create_user(
         # between onboarding and callback) - fall through to the normal
         # email-based path below rather than failing the whole connection.
 
-    result = await session.execute(select(User).where(User.email == email))
-    user = result.scalar_one_or_none()
+    result = await session.execute(select(User).where(func.lower(User.email) == email.strip().casefold()))
+    user = result.scalars().first()
     if user is None:
         # No invited_by_id here deliberately: this is the "onboarding
         # cookie pointed at a deleted row" recovery path, not a real

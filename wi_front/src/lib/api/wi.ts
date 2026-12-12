@@ -99,3 +99,24 @@ export function disconnectLinkedin(): Promise<WiWorkspace> {
 export async function signOut(): Promise<void> {
   await fetch("/auth/logout", { method: "POST", credentials: "same-origin" });
 }
+
+/** A Google account on the user's Wi account (wi_web_service/api/google_accounts.py). */
+export type WiGoogleAccount = {
+  id: string | null; // null: the primary account is a sign-in only (no Gmail/Calendar access yet)
+  email: string | null;
+  primary: boolean;
+  status: "connected" | "reconnect" | "sign_in_only";
+  access: string[]; // "Gmail", "Calendar"
+};
+
+export async function getGoogleAccounts(): Promise<WiGoogleAccount[]> {
+  return (await apiFetch<{ accounts: WiGoogleAccount[] }>("/api/google-accounts")).accounts;
+}
+
+export async function makeGooglePrimary(id: string): Promise<WiGoogleAccount[]> {
+  return (await apiJson<{ accounts: WiGoogleAccount[] }>(`/api/google-accounts/${id}/primary`, "POST")).accounts;
+}
+
+export async function disconnectGoogleAccount(id: string): Promise<WiGoogleAccount[]> {
+  return (await apiJson<{ accounts: WiGoogleAccount[] }>(`/api/google-accounts/${id}/disconnect`, "POST")).accounts;
+}

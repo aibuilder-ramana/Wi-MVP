@@ -28,6 +28,7 @@ from wi_common.utils.phone import find_or_create_user_by_phone, find_user_by_pho
 from . import app_ui, ui, user_front
 from .api.chat import router as chat_router
 from .api.circle import router as circle_router
+from .api.google_accounts import router as google_accounts_router
 from .api.google_connected import notify_google_connected, register_gmail_watch
 from .api.invite import router as invite_router
 from .api.ops import router as ops_router
@@ -148,6 +149,7 @@ app.include_router(invite_router)
 app.include_router(usage_router)
 app.include_router(chat_router)
 app.include_router(whatsapp_number_router)
+app.include_router(google_accounts_router)
 app.include_router(waitlist_router)
 app.include_router(google_signin_router)
 app.include_router(ops_router)
@@ -369,7 +371,8 @@ async def google_callback(
     # cookie expiring during the round trip to Google and back, in which
     # case there's nowhere useful to land but /login.
     if await get_signed_in_user_or_none(request) is not None:
-        return RedirectResponse("/workspace", status_code=303)
+        # Back to the list of Google accounts (the old workspace without the new app's build).
+        return RedirectResponse("/connectors" if user_front.available() else "/workspace", status_code=303)
     return RedirectResponse("/login", status_code=303)
 
 
