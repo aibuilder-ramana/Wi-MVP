@@ -200,6 +200,23 @@ function ChatListDemo() {
   );
 }
 
+/** The JoinCard in its four states; "not yet" three times, to show the countdown steps. */
+function JoinCardDemo() {
+  const [base] = useState(() => Date.now());
+  const inFuture = (seconds: number) => new Date(base + seconds * 1_000).toISOString();
+  const past = new Date(base - 60_000).toISOString();
+  return (
+    <div className="flex flex-col gap-3 px-5">
+      <JoinCard state="not_yet" opensAt={inFuture(3 * 86_400 + 600)} meetUrl={null} />
+      <JoinCard state="not_yet" opensAt={inFuture(23 * 3_600 + 600)} meetUrl={null} />
+      <JoinCard state="not_yet" opensAt={inFuture(59 * 60)} meetUrl={null} />
+      <JoinCard state="open" opensAt={past} meetUrl="https://meet.google.com/abc-defg-hij" />
+      <JoinCard state="closed" opensAt={past} meetUrl={null} />
+      <JoinCard state="canceled" opensAt={past} meetUrl={null} />
+    </div>
+  );
+}
+
 function SwitchDemo() {
   const [a, setA] = useState(true);
   const [b, setB] = useState(false);
@@ -333,12 +350,7 @@ function CalendarPiecesDemo() {
       </Frame>
 
       <Frame title="JoinCard" note="The Meet room, decided by the server: disabled before it opens, the link while open, then ended or canceled.">
-        <div className="flex flex-col gap-3 px-5">
-          <JoinCard state="not_yet" opensAt="2026-12-10T15:10:00Z" meetUrl={null} />
-          <JoinCard state="open" opensAt="2026-12-10T15:10:00Z" meetUrl="https://meet.google.com/abc-defg-hij" />
-          <JoinCard state="closed" opensAt="2026-12-10T15:10:00Z" meetUrl={null} />
-          <JoinCard state="canceled" opensAt="2026-12-10T15:10:00Z" meetUrl={null} />
-        </div>
+        <JoinCardDemo />
       </Frame>
 
       <Frame title="WeekStrip" note="Dots on days with consultations; today marked; selected day outlined. Arrows move the week.">

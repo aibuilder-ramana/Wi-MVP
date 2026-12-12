@@ -5,6 +5,7 @@ One rule, one place: the room opens 10 minutes before the start and closes
 The front uses the server's seconds (not the device clock) to refresh its
 state at each boundary. A canceled consultation never hands out the link.
 """
+import math
 from datetime import datetime, timedelta
 
 from wi_common.db.models import ExpertConsultation
@@ -16,8 +17,13 @@ JOIN_CLOSES_AFTER = timedelta(minutes=15)
 
 
 def _seconds(delta: timedelta) -> int:
-    """Whole seconds left, never negative (the front schedules with these)."""
-    return max(0, int(delta.total_seconds()))
+    """Whole seconds left, rounded up, never negative (the front schedules with these).
+
+    Rounded up so that 0 means the boundary has passed: with a floor, a request
+    0.4 s before the boundary got "0 seconds left" and a state not yet changed,
+    and the front had nothing to wait for.
+    """
+    return max(0, math.ceil(delta.total_seconds()))
 
 
 def join_state(consultation: ExpertConsultation, now: datetime) -> JoinOut | None:

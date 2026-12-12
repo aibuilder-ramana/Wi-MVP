@@ -66,6 +66,18 @@ def test_join_state_boundaries_and_seconds():
     assert after.seconds_to_close == after.seconds_to_end == 0
 
 
+def test_join_state_fraction_of_a_second_before_a_boundary_still_has_one_second_left():
+    # Regression (J03): a request 0.4 s before the room opens answered
+    # "not_yet, 0 seconds left" and the front had nothing to wait for.
+    consultation = _simple()
+    opens_at = consultation.starts_at - JOIN_OPENS_BEFORE
+
+    almost = join_state(consultation, opens_at - timedelta(milliseconds=400))
+    assert almost is not None
+    assert almost.state == "not_yet" and almost.seconds_to_open == 1
+    assert almost.seconds_to_start == 601
+
+
 def test_join_state_canceled_and_without_meet():
     consultation = _simple()
     canceled = join_state(_simple(status="canceled"), consultation.starts_at)
