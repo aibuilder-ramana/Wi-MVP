@@ -133,7 +133,7 @@ export default function Connectors() {
                 <div className="flex min-w-[200px] flex-1 flex-col gap-1">
                   <span className="text-base font-semibold">Google accounts</span>
                   <span className="caption text-text-secondary">
-                    Your primary account is the one you sign in with. Add more so Wi can read their Gmail and Calendar too.
+                    Your primary account is the one you sign in with. Wi reads the Gmail and Calendar of the accounts connected here.
                   </span>
                 </div>
                 <StatusPill status={googleOn ? "connected" : "off"} />
@@ -151,9 +151,11 @@ export default function Connectors() {
                   ))}
                 </div>
               )}
-              <a className={`${googleAccounts.length ? buttonSecondary : buttonPrimary} self-start`} href="/connect/google">
-                {googleAccounts.length ? "Add another Google account" : "Connect Google"}
-              </a>
+              {googleAccounts.length === 0 && (
+                <a className={`${buttonPrimary} self-start`} href="/connect/google">
+                  Connect Google
+                </a>
+              )}
             </Card>
           </section>
 
