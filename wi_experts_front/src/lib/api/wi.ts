@@ -1,8 +1,28 @@
-// The user's conversation with Wi, read-only (D35). It belongs to the user app at the site root
-// (wi_front, the same conversation as WhatsApp); this app only shows it in the Wi row.
-// GET /api/chat/messages is wi_web_service/api/chat.py: the latest messages, oldest first, words only.
+// The user's conversation with Wi (D35, D39): the same conversation as WhatsApp and the user app at the
+// site root (wi_front), run by wi-super-root. Both calls are wi_web_service/api/chat.py:
+//   GET  /api/chat/messages  the latest messages, oldest first, words only
+//   POST /api/chat/messages  a typed message, or a tapped button's id; waits for Wi's answer (up to ~3.5 min).
+//        429: too many messages; 503: Wi couldn't answer (the detail is the text to show).
 // 409 {"code": "no_whatsapp"}: the user has no WhatsApp number, so no conversation with Wi.
-import { apiFetch } from "./client";
+import { apiFetch, apiJson } from "./client";
+
+export type WiButton = { id: string; title: string };
+export type WiReplyMessage = { text: string; buttons: WiButton[] };
+
+/** Sends a typed message (or a tapped button's id) and returns Wi's answer: one or more messages. */
+export async function sendToWi(text: string): Promise<WiReplyMessage[]> {
+  const data = await apiJson<{ messages?: unknown }>("/api/chat/messages", "POST", { text });
+  const messages = Array.isArray(data.messages) ? data.messages : [];
+  return messages.flatMap((raw): WiReplyMessage[] => {
+    const m = raw as { text?: unknown; buttons?: unknown };
+    if (typeof m.text !== "string") return [];
+    const buttons = (Array.isArray(m.buttons) ? m.buttons : []).flatMap((b): WiButton[] => {
+      const button = b as { id?: unknown; title?: unknown };
+      return typeof button.id === "string" && typeof button.title === "string" ? [{ id: button.id, title: button.title }] : [];
+    });
+    return [{ text: m.text, buttons }];
+  });
+}
 
 export type WiHistoryMessage = { role: "user" | "wi"; text: string; at: string | null };
 
