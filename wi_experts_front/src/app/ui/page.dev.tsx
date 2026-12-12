@@ -30,7 +30,6 @@ import {
   PromptChips,
   ProposedRule,
   QuestionGrid,
-  ReadOnlyFooter,
   SourceRow,
   MessageCircleIcon,
   Menu,
@@ -629,23 +628,34 @@ export default function UiShowcase() {
       </Frame>
 
       <Frame
-        title="ReadOnlyFooter · the Wi row"
-        note="The user's conversation with Wi, read-only (D35): Wi's bubbles and the user's, no text box. Continue with Wi goes to the Wi app at /."
+        title="The Wi row"
+        note="The user's conversation with Wi (D35, D39): the same one as on WhatsApp. The user writes in the Composer; Wi's buttons are compact secondary Buttons in the bubble's footer, gone once one is tapped; Wi's bubble thinks while the answer is on its way."
         surface="bg-chat-surface"
       >
         <div className="flex flex-col gap-2 px-3">
           <ChatBubble from="me" time="09:40">
             My dog limps after long walks. Who can help?
           </ChatBubble>
-          <ChatBubble from="them" variant="wi" time="09:41">
-            <ChatMarkdown text={"I can connect you with **Pedro**, a dog walker who knows joint care."} />
+          <ChatBubble
+            from="them"
+            variant="wi"
+            time="09:41"
+            footer={
+              <div className="flex flex-wrap gap-2">
+                <Button variant="secondary" size="compact" onClick={noop}>
+                  Yes, track it
+                </Button>
+                <Button variant="secondary" size="compact" onClick={noop}>
+                  No
+                </Button>
+              </div>
+            }
+          >
+            <ChatMarkdown text={"I can connect you with **Pedro**, a dog walker who knows joint care. Want Wi to track this with you?"} />
           </ChatBubble>
+          <ChatBubble from="them" variant="wi" thinking />
         </div>
-        <ReadOnlyFooter note="Read-only here. Keep talking to Wi in the Wi app.">
-          <Button href="/" external>
-            Continue with Wi
-          </Button>
-        </ReadOnlyFooter>
+        <Composer onSend={noop} placeholder="Message Wi" disabled />
       </Frame>
 
       <Frame title="ChatMarkdown" note="The twin's text: bold, lists, links (external: new tab; /c/ and /experts/: in the app). HTML and javascript: links stay inert.">

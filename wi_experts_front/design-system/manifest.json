@@ -49,7 +49,6 @@
     "components/PromptChips/README.md",
     "components/ProposedRule/README.md",
     "components/QuestionGrid/README.md",
-    "components/ReadOnlyFooter/README.md",
     "components/Screen/README.md",
     "components/ScreenHeader/README.md",
     "components/SelectableCard/README.md",
@@ -301,11 +300,6 @@
       "name": "QuestionGrid",
       "group": "Inputs",
       "summary": "The 2×2 quadrant of questions the twin proposes, with selected and disabled states."
-    },
-    {
-      "name": "ReadOnlyFooter",
-      "group": "Inputs",
-      "summary": "In place of the Composer in a chat that is read-only here (the Wi row): one line and the button that continues elsewhere."
     },
     {
       "name": "Screen",
