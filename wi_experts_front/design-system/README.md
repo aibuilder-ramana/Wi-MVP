@@ -77,7 +77,8 @@ The chat app (user ↔ AI twin ↔ expert, and the Wi agent) adds a few foundati
 
 With `EXPERT_CALENDAR_ENABLED`, Calendar shows the expert's 1:1 consultations and their availability; without the flag, none of these screens exist.
 
-- **The tab:** `NextConsultationCard` (the next one, blue border, "STARTING SOON" within 10 minutes), `WeekStrip` (Mon–Sun, a dot on days with consultations) and `AgendaRow` (time · name · duration · price, "New" / "Canceled" via `Badge`).
+- **The tab:** `NextConsultationCard` (the next one, blue border, "STARTING SOON" within 10 minutes; its action becomes Join while the Meet room is open), `WeekStrip` (Mon–Sun, a dot on days with consultations) and `AgendaRow` (time · name · duration · price, "New" / "Canceled" via `Badge`).
+- **Joining:** `JoinCard` (D41) is the disabled room before it opens, the Meet link while open, and the ended/canceled lines; it uses the server's `seconds_*`, never the device clock.
 - **Availability:** `DayChips` (Mon…Sun), `TimeRangeField` (From / To in 30-minute steps), max per day, minimum notice and days off. The saved time zone is shown under the hours ("Times in America/New_York") and rules every time in Calendar, even if the user's zone changes later.
 - **A consultation:** `StagePills` (Prepare · Join · Review as indicators), client and topic, price with the "simulated" note (D22). No brief, tasks or earnings in v0.
 - **Twin's "To teach":** up to three `ToTeachRow`s, one action each (Teach, Review, Check); the total is the Twin tab's badge.

@@ -437,7 +437,7 @@ async def create_event_for_consultation(consultation_id: uuid.UUID) -> None:
             still_booked = True
             if created.meet_url and row.meet_url is None:
                 row.meet_url = created.meet_url
-                meet_sent = await _send_meet_link(session, row, created.meet_url)
+                meet_sent = await _send_meet_link(session, row)
         await session.flush()
     if meet_sent is not None:
         await hooks.notify_saved(meet_sent[0], [meet_sent[1]])
@@ -448,17 +448,16 @@ async def create_event_for_consultation(consultation_id: uuid.UUID) -> None:
         )
 
 
-def meet_link_text(url: str) -> str:
-    # Signed in the expert's name, like the other booking messages (D38).
-    return f"Here's the Google Meet link for our consultation: {url}"
+MEET_MESSAGE = "Your consultation has a Google Meet room. The Join button opens 10 minutes before the start."
 
 
 async def _send_meet_link(
-    session: AsyncSession, consultation: ExpertConsultation, url: str,
+    session: AsyncSession, consultation: ExpertConsultation,
 ) -> tuple[ExpertChat, ExpertChatMessage] | None:
-    """The Meet link as a message in the consultation's chat (the user is not
-    a guest of the event, so this is how they get it). The caller commits,
-    then runs the chat hook."""
+    """Tell the consultation's chat that the Meet room exists (the user is not
+    a guest of the event). The link itself is never in the message: the front
+    asks the backend for its state (D41). The caller commits, then runs the
+    chat hook."""
     if consultation.chat_id is None:
         return None
     chat = (await session.execute(
@@ -467,7 +466,8 @@ async def _send_meet_link(
     if chat is None:
         return None
     message = actions.new_message(
-        chat.id, sender="system", kind="text", body=meet_link_text(url), meta={"consultation_id": str(consultation.id)},
+        chat.id, sender="system", kind="text", body=MEET_MESSAGE,
+        meta={"consultation_id": str(consultation.id), "event": "meet"},
     )
     await actions.save_messages(session, [message])
     chat.last_message_at = max(chat.last_message_at, message.created_at)

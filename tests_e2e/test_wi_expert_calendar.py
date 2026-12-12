@@ -21,7 +21,13 @@ from wi_common.db.models import (
 from wi_common.tests.fake_redis import FakeRedis
 from wi_expert.config import get_settings
 from wi_expert.expert_calendar import google
-from wi_expert.expert_calendar.router import calendar, cancel_consultation, mark_seen, past_consultations
+from wi_expert.expert_calendar.router import (
+    calendar,
+    cancel_consultation,
+    consultation_page,
+    mark_seen,
+    past_consultations,
+)
 from wi_expert.expert_calendar.slots import Interval
 from wi_expert.expert_chats import consultation, events, service, views
 from wi_expert.expert_chats.access import load_chat_for, load_viewer_by_id
@@ -203,6 +209,21 @@ async def test_the_calendar_chain_with_google(db, monkeypatch):  # noqa: F811, P
             row = await session.get(ExpertConsultation, consultation_id)
             assert (row.google_event_id, row.meet_url) == ("event-e2e", meet)
             expert_user = await session.get(User, expert_user_id)
+
+        # D41: the link is hidden before the window and handed out inside it.
+        before = (await consultation_page(str(consultation_id), user=expert_user)).join
+        assert before is not None and before.state == "not_yet" and before.meet_url is None
+        now = datetime.now(UTC)
+        async with db.session() as session:
+            await session.execute(text(
+                "UPDATE expert_consultations SET starts_at = :s, ends_at = :e WHERE id = :id"
+            ), {"s": now - timedelta(minutes=5), "e": now + timedelta(minutes=25), "id": consultation_id})
+            await session.commit()
+        inside = (await consultation_page(str(consultation_id), user=expert_user)).join
+        assert inside is not None and inside.state == "open" and inside.meet_url == meet
+        next_consultation = await calendar(user=expert_user)
+        assert next_consultation.next is not None and next_consultation.next.join is not None
+        assert next_consultation.next.join.meet_url == meet
 
         await cancel_consultation(str(consultation_id), user=expert_user)
         await google.delete_event_for_consultation(consultation_id)

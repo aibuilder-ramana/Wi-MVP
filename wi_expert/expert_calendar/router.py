@@ -44,6 +44,7 @@ from wi_expert.expert_chats.expert_profile import format_price
 from wi_expert.expert_onboarding.router import fail
 
 from . import google, to_teach
+from .join import JOIN_OPENS_BEFORE, join_state
 from .schemas import (
     AvailabilityIn,
     AvailabilityOut,
@@ -112,7 +113,7 @@ def _time_off_out(row: ExpertTimeOff) -> TimeOffOut:
 
 
 def _stage(consultation: ExpertConsultation, now: datetime) -> Literal["before", "now", "after"]:
-    if now < consultation.starts_at - timedelta(minutes=10):
+    if now < consultation.starts_at - JOIN_OPENS_BEFORE:
         return "before"
     if now < consultation.ends_at:
         return "now"
@@ -145,7 +146,8 @@ def _out(row: Any, zone: str, now: datetime) -> ConsultationOut:
         duration_minutes=consultation.duration_minutes,
         price=format_price(consultation.price_minor, consultation.currency),
         price_minor=consultation.price_minor, currency=consultation.currency,
-        simulated=consultation.simulated, meet_url=consultation.meet_url, status=consultation.status, stage=_stage(consultation, now),
+        simulated=consultation.simulated, join=join_state(consultation, now), status=consultation.status,
+        stage=_stage(consultation, now),
         seen_by_expert_at=consultation.seen_by_expert_at, canceled_at=consultation.canceled_at,
         canceled_by=consultation.canceled_by, timezone=zone,
     )
@@ -395,12 +397,14 @@ async def cancel_consultation(consultation_id: str, user: User = CurrentUser) ->
         expert_user_id = expert.user_id
         expert_id = expert.id
         chat_id = consultation.chat_id
+        client_user_id = consultation.user_id
     await google.invalidate(expert_id)
     google.schedule_delete(row_id)
     if line is not None and chat is not None:
         await hooks.notify_saved(chat, [line])
     await events.safely("consultation_changed", events.consultation_changed(
         expert_user_id, str(row_id), str(chat_id) if chat_id else None, "canceled",
+        also_user_id=client_user_id,
     ))
     return out
 

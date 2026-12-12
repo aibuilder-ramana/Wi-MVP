@@ -6,7 +6,17 @@
 // expert sees the user on the left and its own side (the twin, "AI twin", and itself) on the right, with the user's
 // read ticks.
 import { useState, type ReactNode } from "react";
-import { Button, ChatBubble, ChatMarkdown, Menu, PencilIcon, SlotOptions, SystemMessage } from "@/components/ui";
+import {
+  Button,
+  ChatBubble,
+  ChatMarkdown,
+  JoinCard,
+  Menu,
+  PencilIcon,
+  SlotOptions,
+  SystemMessage,
+} from "@/components/ui";
+import { useJoin } from "@/lib/calendar/use-join";
 import { pickSlot, retryChatMessage, type ChatThread } from "@/lib/chats/store";
 import { formatBubbleTime, tickStatus } from "@/lib/chats/format";
 import { bookedText, deviceZone, inZone, readSlots } from "@/lib/chats/slots";
@@ -48,6 +58,13 @@ function SlotsFooter({ chatId, message, readOnly }: { chatId: string; message: M
       onPick={(id) => void pick(id)}
     />
   );
+}
+
+/** The Meet room under the twin's message: its state comes from the backend (D41), never from the text. */
+function MeetFooter({ chatId, consultationId }: { chatId: string; consultationId: string }) {
+  const join = useJoin(chatId, consultationId);
+  if (!join) return null;
+  return <JoinCard state={join.state} opensAt={join.opens_at} meetUrl={join.meet_url} compact />;
 }
 
 /** Is a twin's `pending` bubble already in the thread (so the optimistic one must go)? */
@@ -92,6 +109,7 @@ export function ChatMessages({
     // Booking a consultation (a system sender with a text or slots kind): the app writes these
     // fixed messages, but in the chat they are the expert's, signed like the twin (Martin, 2026-12-11).
     if (m.sender === "system" && m.kind !== "system") {
+      const meetId = typeof m.meta.consultation_id === "string" ? m.meta.consultation_id : null;
       items.push(
         <ChatBubble
           key={m.id}
@@ -100,9 +118,15 @@ export function ChatMessages({
           sender={twinSender}
           thinking={m.status === "pending"}
           time={m.status === "pending" ? undefined : formatBubbleTime(m.created_at)}
-          footer={m.kind === "slots" ? <SlotsFooter chatId={chatId} message={m} readOnly={viewer !== "user"} /> : undefined}
+          footer={
+            m.kind === "slots" ? (
+              <SlotsFooter chatId={chatId} message={m} readOnly={viewer !== "user"} />
+            ) : m.meta.event === "meet" && meetId ? (
+              <MeetFooter chatId={chatId} consultationId={meetId} />
+            ) : undefined
+          }
         >
-          {/* Text ones can carry a link (the Google Meet of a booking, D37): drawn as markdown so it is tappable. */}
+          {/* Old text ones may carry a link; the new Meet message carries no URL (D41). */}
           {m.kind === "slots" ? <PlainText text={m.body} /> : <ChatMarkdown text={m.body} onInternalLink={onInternalLink} />}
         </ChatBubble>,
       );

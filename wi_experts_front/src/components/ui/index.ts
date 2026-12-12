@@ -23,6 +23,7 @@ export { GroundingNote, type Grounding } from "./GroundingNote";
 export { AddChip, ChoiceChips, ValueChip } from "./Chip";
 export { InfoCard } from "./InfoCard";
 export { InfoTip } from "./InfoTip";
+export { JoinCard } from "./JoinCard";
 export { LearnedItem, type LearnedState } from "./LearnedItem";
 export { LinkField } from "./LinkField";
 export { Logo } from "./Logo";

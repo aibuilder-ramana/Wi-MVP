@@ -23,6 +23,7 @@ import type { MenuItem } from "@/components/ui";
 import { useExpertAreaGuard } from "@/lib/expert/use-guard";
 import { formatDuration } from "@/lib/onboarding/pricing";
 import { loadCalendar, useCalendar } from "@/lib/calendar/store";
+import { useJoin } from "@/lib/calendar/use-join";
 import {
   addDays,
   dayHeading,
@@ -189,7 +190,9 @@ function CalendarBody({
 }) {
   const timezone = calendar.timezone;
   const availability = calendar.availability;
-  const hasConsultations = calendar.days.length > 0 || calendar.next !== null;
+  const next = calendar.next;
+  const nextJoin = useJoin(next?.chat_id ?? null, next?.id ?? null, next?.join ?? null);
+  const hasConsultations = calendar.days.length > 0 || next !== null;
   const week = weekOf(selected).map((day) => ({
     ...day,
     today: day.date === todayKey(timezone),
@@ -243,15 +246,16 @@ function CalendarBody({
         </div>
       )}
 
-      {calendar.next && (
+      {next && (
         <NextConsultationCard
-          when={nextOverline(calendar.next, timezone)}
-          name={calendar.next.client_name}
-          topic={calendar.next.topic ?? ""}
-          avatarSrc={calendar.next.client_avatar.url ?? undefined}
-          duration={formatDuration(calendar.next.duration_minutes)}
-          price={calendar.next.price}
-          onOpen={() => onOpen(calendar.next!.id)}
+          when={nextOverline(next, timezone, nextJoin)}
+          name={next.client_name}
+          topic={next.topic ?? ""}
+          avatarSrc={next.client_avatar.url ?? undefined}
+          duration={formatDuration(next.duration_minutes)}
+          price={next.price}
+          onOpen={() => onOpen(next.id)}
+          join={nextJoin ? { state: nextJoin.state, meetUrl: nextJoin.meet_url } : null}
         />
       )}
 

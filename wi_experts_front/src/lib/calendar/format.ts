@@ -2,7 +2,7 @@
 // saved availability zone), never the browser's. Dates without a time
 // (YYYY-MM-DD) are handled as calendar dates at UTC noon, so a browser west
 // of UTC never shifts them a day.
-import type { Availability, Consultation } from "./types";
+import type { Availability, Consultation, JoinData } from "./types";
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const;
 const WEEKDAY_LETTERS = ["M", "T", "W", "T", "F", "S", "S"] as const;
@@ -63,10 +63,22 @@ export function shortDate(key: string): string {
   }).format(dateFromKey(key));
 }
 
-/** "NEXT · TODAY 4:00 PM", "NEXT · TOMORROW 10:00 AM", or the weekday. */
-export function nextOverline(consultation: Consultation, timeZone: string, now = new Date()): string {
+/**
+ * "NEXT · TODAY 4:00 PM", "NEXT · TOMORROW 10:00 AM", or the weekday.
+ * With the server's Join state, "STARTING SOON" comes from its seconds, not
+ * the device clock; without it (no Meet), the old local rule stays.
+ */
+export function nextOverline(
+  consultation: Consultation,
+  timeZone: string,
+  join?: JoinData | null,
+  now = new Date(),
+): string {
   const start = new Date(consultation.starts_at);
-  if (start.getTime() - now.getTime() <= 10 * 60_000 && start.getTime() > now.getTime()) return "STARTING SOON";
+  if (join?.state === "open" && join.seconds_to_start > 0) return "STARTING SOON";
+  if (!join && start.getTime() - now.getTime() <= 10 * 60_000 && start.getTime() > now.getTime()) {
+    return "STARTING SOON";
+  }
   const key = dateKey(consultation.starts_at, timeZone);
   const today = todayKey(timeZone);
   const time = formatTime(consultation.starts_at, timeZone);

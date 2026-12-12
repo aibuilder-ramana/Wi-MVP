@@ -8,6 +8,7 @@ import type {
   CalendarData,
   Consultation,
   ConsultationsPage,
+  JoinData,
   TimeOff,
   TimeOffIn,
   ToTeachResponse,
@@ -43,6 +44,13 @@ export async function getPastConsultations(cursor?: string): Promise<Consultatio
 
 export async function getConsultation(id: string): Promise<Consultation> {
   return apiFetch<Consultation>(`/api/me/consultations/${encodeURIComponent(id)}`);
+}
+
+/** GET /api/chats/{chat}/consultations/{id}/join: either side of the chat; 404 without Meet. */
+export async function getJoin(chatId: string, consultationId: string): Promise<JoinData> {
+  return apiFetch<JoinData>(
+    `/api/chats/${encodeURIComponent(chatId)}/consultations/${encodeURIComponent(consultationId)}/join`,
+  );
 }
 
 export async function markConsultationSeen(id: string): Promise<void> {

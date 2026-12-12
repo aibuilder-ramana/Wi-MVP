@@ -314,10 +314,13 @@ async def chats_changed(user_id: uuid.UUID, summaries: Iterable[ChatSummary]) ->
 
 
 async def consultation_changed(user_id: uuid.UUID, consultation_id: str, chat_id: str | None,
-                               status: str) -> None:
+                               status: str, *, also_user_id: uuid.UUID | None = None) -> None:
     """A consultation was booked, seen or canceled: the expert's Calendar and
-    "Needs you" refetch. `status` is "booked" or "canceled" (validated by the schema)."""
-    await publish([user_id], "consultation_changed", ConsultationChangedEvent(
+    "Needs you" refetch; the user's chat JoinCard follows the same event.
+    `status` is "booked" or "canceled" (validated by the schema). `seen` stays
+    expert-only; booking and canceling also reach the consultation's user."""
+    recipients = [user_id] if also_user_id is None or also_user_id == user_id else [user_id, also_user_id]
+    await publish(recipients, "consultation_changed", ConsultationChangedEvent(
         consultation_id=consultation_id, chat_id=chat_id, status=status,  # type: ignore[arg-type]
     ))
 

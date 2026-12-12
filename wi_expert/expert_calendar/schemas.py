@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field
 ConsultationStatus = Literal["booked", "canceled"]
 ConsultationStage = Literal["before", "now", "after"]
 CanceledBy = Literal["expert", "user"]
+JoinState = Literal["not_yet", "open", "closed", "canceled"]
 
 
 class _In(BaseModel):
@@ -61,6 +62,20 @@ class ClientAvatar(BaseModel):
     initials: str
 
 
+class JoinOut(BaseModel):
+    """The Meet room of one consultation, as the front needs it to decide whether
+    the Join button is available (D41). The link is handed out only while open."""
+
+    state: JoinState
+    opens_at: datetime
+    closes_at: datetime
+    seconds_to_open: int = Field(ge=0)
+    seconds_to_start: int = Field(ge=0)
+    seconds_to_close: int = Field(ge=0)
+    seconds_to_end: int = Field(ge=0)
+    meet_url: str | None = None
+
+
 class ConsultationOut(BaseModel):
     id: str
     chat_id: str | None
@@ -74,8 +89,8 @@ class ConsultationOut(BaseModel):
     price_minor: int
     currency: str
     simulated: bool
-    # Google Meet link of the event in the expert's Google Calendar (D37); null without Google.
-    meet_url: str | None = None
+    # The Google Meet room of the event (D37) and whether it can be entered now (D41); null without Google.
+    join: JoinOut | None = None
     status: ConsultationStatus
     stage: ConsultationStage
     seen_by_expert_at: datetime | None

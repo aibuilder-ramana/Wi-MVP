@@ -97,6 +97,7 @@ ROUTES = [
     ("get", "/api/chats/me", None), ("get", "/api/chats", None),
     ("post", "/api/chats/pin", {"ids": ["wi"], "pinned": True}), ("post", "/api/chats/twin", {"enabled": True}),
     ("get", f"/api/chats/{uuid.uuid4()}", None), ("get", f"/api/chats/{uuid.uuid4()}/messages", None),
+    ("get", f"/api/chats/{uuid.uuid4()}/consultations/{uuid.uuid4()}/join", None),
     ("post", f"/api/chats/{uuid.uuid4()}/messages", {"body": "x", "client_id": "c"}),
     ("post", f"/api/chats/{uuid.uuid4()}/read", {"through_seq": 1}),
     ("post", f"/api/chats/{uuid.uuid4()}/twin", {"enabled": True}),

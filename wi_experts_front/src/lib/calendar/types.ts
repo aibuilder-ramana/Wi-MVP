@@ -30,6 +30,20 @@ export interface ClientAvatar {
 
 export type ConsultationStatus = "booked" | "canceled";
 export type ConsultationStage = "before" | "now" | "after";
+export type JoinState = "not_yet" | "open" | "closed" | "canceled";
+
+/** The Meet room of one consultation, as the backend decides it (D41). */
+export interface JoinData {
+  state: JoinState;
+  opens_at: string;
+  closes_at: string;
+  seconds_to_open: number;
+  seconds_to_start: number;
+  seconds_to_close: number;
+  seconds_to_end: number;
+  /** Only while `state === "open"`. */
+  meet_url: string | null;
+}
 
 export interface Consultation {
   id: string;
@@ -44,8 +58,8 @@ export interface Consultation {
   price_minor: number;
   currency: string;
   simulated: boolean;
-  /** Google Meet link of the event in the expert's Google Calendar (D37); null without Google. */
-  meet_url: string | null;
+  /** The Google Meet room of the event (D37) and whether it can be entered now (D41). */
+  join: JoinData | null;
   status: ConsultationStatus;
   stage: ConsultationStage;
   seen_by_expert_at: string | null;
