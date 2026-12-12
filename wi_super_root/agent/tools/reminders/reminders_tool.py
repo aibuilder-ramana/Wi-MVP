@@ -24,6 +24,12 @@ from wi_super_root.agent.llm import fast_client
 
 logger = logging.getLogger("wi_super_root.agent.tools.reminders")
 
+# Reminders and nudges arrive on WhatsApp; a website account adds its number first.
+REGISTER_NUMBER_FOR_REMINDERS = (
+    "Reminders come to you on WhatsApp. Add your WhatsApp number under Channels "
+    "(https://beta.getwi.app/channels) and I'll set this one up."
+)
+
 REMINDER_ARTIFACT_KIND = "reminder_reply"
 
 
@@ -84,6 +90,10 @@ async def manage_reminders(  # noqa: PLR0913 - LangChain @tool: the parameters a
     from_number = str(config["configurable"].get("from_number") or "")
     inbound_message_id = config["configurable"].get("inbound_message_id")
 
+    if not from_number:
+        # A website account with no WhatsApp number yet: reminders are delivered on WhatsApp.
+        needs_number = NudgeReply(status=NudgeStatus.TEMPORARILY_UNAVAILABLE, text=REGISTER_NUMBER_FOR_REMINDERS)
+        return needs_number.text, artifact(needs_number)
     if not get_data_access_settings().feature_flags.nudges_enabled_for(from_number):
         unavailable = NudgeReply(status=NudgeStatus.TEMPORARILY_UNAVAILABLE, text="Reminders aren't available on this number yet.")
         return unavailable.text, artifact(unavailable)

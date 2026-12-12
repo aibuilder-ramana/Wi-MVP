@@ -36,10 +36,34 @@ export type WiWorkspace = {
   connected_count: number;
 };
 
-/** Sends a typed message, or a tapped button's id, and waits for Wi's answer (up to a few minutes). */
-export async function sendToWi(text: string): Promise<WiReplyMessage[]> {
-  const data = await apiJson<{ messages: WiReplyMessage[] }>("/api/chat/messages", "POST", { text });
-  return data.messages;
+/** Who is chatting: a signed-in member, a guest (free messages, then sign in with Google) or a visitor. */
+export type ChatMe = {
+  kind: "member" | "guest" | "visitor";
+  name: string | null;
+  free_left: number | null;
+  has_whatsapp: boolean;
+};
+
+/** Where "Continue with Google" goes (wi_web_service/auth/google_signin.py). */
+export const GOOGLE_SIGN_IN = "/auth/google";
+
+export function getChatMe(): Promise<ChatMe> {
+  return apiFetch<ChatMe>("/api/chat/me");
+}
+
+/** Sends a typed message, or a tapped button's id, and waits for Wi's answer (up to a few minutes).
+ * For a guest, free_left is how many free messages remain. */
+export function sendToWi(text: string): Promise<{ messages: WiReplyMessage[]; free_left?: number }> {
+  return apiJson<{ messages: WiReplyMessage[]; free_left?: number }>("/api/chat/messages", "POST", { text });
+}
+
+/** Registering a WhatsApp number (wi_web_service/api/whatsapp_number.py). */
+export function sendWhatsappCode(phoneNumber: string): Promise<{ status: string }> {
+  return apiJson<{ status: string }>("/api/me/whatsapp/code", "POST", { phone_number: phoneNumber });
+}
+
+export function verifyWhatsappCode(phoneNumber: string, code: string): Promise<{ status: string; merged: boolean }> {
+  return apiJson<{ status: string; merged: boolean }>("/api/me/whatsapp/verify", "POST", { phone_number: phoneNumber, code });
 }
 
 export async function getWiHistory(): Promise<WiHistoryMessage[]> {

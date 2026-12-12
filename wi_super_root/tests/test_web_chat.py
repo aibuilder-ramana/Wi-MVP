@@ -69,6 +69,16 @@ async def test_web_and_whatsapp_turns_for_one_number_never_overlap(web):
     assert PHONE not in turns._turn_locks
 
 
+async def test_an_account_without_a_number_runs_one_turn_at_a_time_by_account(web):
+    # Signed in with Google, or a guest: no number for the tools, the lock is the account's.
+    web.delay = 0.05
+    user = SimpleNamespace(id=uuid.uuid4(), phone_number=None)
+    await asyncio.gather(turns.answer_on_web(user, "one"), turns.answer_on_web(user, "two"))
+    assert web.order == [("start", "one"), ("end", "one"), ("start", "two"), ("end", "two")]
+    assert web.ran == [("", "one"), ("", "two")]
+    assert f"web:{user.id}" not in turns._turn_locks
+
+
 async def test_a_slow_turn_is_stopped_with_the_apology(web):
     web.delay = 1.0
     reply = await turns.answer_on_web(_user(), "slow")
@@ -130,11 +140,11 @@ async def test_a_web_message_returns_every_reply_message_with_buttons(endpoint):
     assert endpoint.asked == ["remind me to pay rent"]
 
 
-async def test_an_account_without_whatsapp_gets_409_and_an_unknown_one_404(endpoint):
+async def test_an_account_without_whatsapp_chats_too_and_an_unknown_one_is_404(endpoint):
+    # Signed in with Google (or a guest): no number, the same chat.
     endpoint.user = SimpleNamespace(id=uuid.uuid4(), phone_number=None)
-    with pytest.raises(HTTPException) as err:
-        await api.web_message(api.WebMessageRequest(user_id=uuid.uuid4(), text="hi"))
-    assert err.value.status_code == 409 and endpoint.asked == []
+    await api.web_message(api.WebMessageRequest(user_id=endpoint.user.id, text="hi"))
+    assert endpoint.asked == ["hi"]
     endpoint.user = None
     with pytest.raises(HTTPException) as err:
         await api.web_history(uuid.uuid4())

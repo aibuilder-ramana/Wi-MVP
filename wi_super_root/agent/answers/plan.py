@@ -50,7 +50,7 @@ def _title(question: str) -> str:
 async def weekly_check_in(user_id: uuid.UUID, from_number: str, question: str, request_key: str) -> str:
     """A weekly WhatsApp check-in on the plan (wi_nudges' own reply), or ""
     when reminders aren't on for this number or it couldn't be set."""
-    if not get_data_access_settings().feature_flags.nudges_enabled_for(from_number):
+    if not from_number or not get_data_access_settings().feature_flags.nudges_enabled_for(from_number):
         return ""
     from wi_nudges.schemas import NudgeCommand, NudgeContext  # noqa: PLC0415 - wi_nudges only when used
     from wi_nudges.service import handle_command  # noqa: PLC0415

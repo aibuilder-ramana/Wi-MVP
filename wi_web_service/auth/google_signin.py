@@ -5,7 +5,7 @@ nothing else - no Gmail or Calendar access and no refresh token. Connecting
 those is still /connect/google.
 
     GET /auth/google            -> 307 to Google (mock mode: straight to the callback)
-    GET /auth/google/callback   -> the session cookie and 303 to /workspace,
+    GET /auth/google/callback   -> the session cookie and 303 to / (the chat),
                                    or 303 to /login?error=failed|full
 
 Which account: the Wi user that already has this Google account connected
@@ -13,6 +13,11 @@ Which account: the Wi user that already has this Google account connected
 else a new account with that email, name and picture - no phone number yet
 (the cap, MAX_USERS, applies). Existing users who connected Google on
 WhatsApp therefore land in their own account.
+
+A guest (auth/guest.py: the free messages before signing in) carries over:
+when the Google account is new, the guest account itself becomes it (same
+id, so its conversation simply continues); when the Google account already
+has a Wi account, the guest is folded into it (auth/merge.py).
 
 Against login CSRF the flow is bound to the browser that started it: the
 state is a short-lived signed JWT whose nonce must match the one in an
@@ -25,6 +30,7 @@ runs and tests; never in production).
 import asyncio
 import logging
 import secrets
+import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import urlencode, urlsplit
@@ -43,7 +49,8 @@ from wi_common.google import GoogleProfile
 from wi_common.utils.phone import count_active_users, generate_unique_invite_code
 
 from ..config import get_settings
-from . import store
+from . import guest, store
+from .merge import merge_accounts
 from .oauth import oauth_manager
 from .session import issue_session_cookie
 
@@ -53,7 +60,7 @@ STATE_AUDIENCE = "wi-google-signin"
 STATE_TTL = timedelta(minutes=10)
 FLOW_COOKIE = "wi_google_signin"
 MOCK_CODE = "mock"
-SIGNED_IN = "/workspace"
+SIGNED_IN = "/"
 
 router = APIRouter(tags=["auth"])
 
@@ -134,9 +141,11 @@ async def _profile(mode: str, claims: dict[str, Any], code: str, verifier: str) 
         return None
 
 
-async def find_or_create_account(session: AsyncSession, profile: GoogleProfile) -> tuple[User | None, bool]:
+async def find_or_create_account(session: AsyncSession, profile: GoogleProfile,
+                                 guest_id: uuid.UUID | None = None) -> tuple[User | None, bool]:
     """(the account for this Google identity, whether it is new); (None,
-    False) when a new account would pass the cap. The caller commits."""
+    False) when a new account would pass the cap. A new account reuses the
+    guest account `guest_id` when there is one. The caller commits."""
     live = User.status != UserStatus.DELETED
     user = (await session.execute(
         select(User).join(GoogleConnection, GoogleConnection.user_id == User.id)
@@ -152,6 +161,13 @@ async def find_or_create_account(session: AsyncSession, profile: GoogleProfile) 
         return user, False
     if await count_active_users(session) >= get_settings().app.max_users:
         return None, False
+    visitor = await session.get(User, guest_id) if guest_id else None
+    if visitor is not None and guest.is_guest(visitor):
+        visitor.email = email[:320]
+        visitor.name = (profile.name or "")[:255] or None
+        visitor.avatar_url = (profile.picture or "")[:500] or None
+        visitor.preferences = {k: v for k, v in (visitor.preferences or {}).items() if k not in ("guest", "guest_messages")}
+        return visitor, True
     user = User(email=email[:320], name=(profile.name or "")[:255] or None,
                 avatar_url=(profile.picture or "")[:500] or None,
                 invite_code=await generate_unique_invite_code(session))
@@ -177,9 +193,10 @@ async def callback(request: Request, state: str | None = None, code: str | None 
     profile = await _profile(mode, claims, code, verifier)
     if profile is None or not profile.email_verified or not profile.email:
         return _to_login("failed")
+    visitor = await guest.guest_or_none(request)
     try:
         async with db_manager.session() as session:
-            user, created = await find_or_create_account(session, profile)
+            user, created = await find_or_create_account(session, profile, visitor.id if visitor else None)
             if user is None:
                 return _to_login("full")
             user.last_login_at = datetime.now(UTC)
@@ -188,8 +205,13 @@ async def callback(request: Request, state: str | None = None, code: str | None 
     except IntegrityError:
         logger.warning("google sign-in could not create the account", exc_info=True)
         return _to_login("failed")
-    logger.info("signed in with google", extra={"user_id": str(user_id), "new_account": created, "mode": mode})
+    if visitor is not None and visitor.id != user_id:
+        await merge_accounts(visitor.id, user_id)   # the guest's messages join the account it signed in to
+    logger.info("signed in with google", extra={"user_id": str(user_id), "new_account": created, "mode": mode,
+                                                "from_guest": visitor is not None})
     response = RedirectResponse(SIGNED_IN, status_code=303)
+    if visitor is not None:
+        guest.clear_guest_cookie(response)
     response.delete_cookie(FLOW_COOKIE, path=_callback_path(), secure=True, httponly=True, samesite="lax")
     issue_session_cookie(response, user_id)
     return response

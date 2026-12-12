@@ -81,11 +81,8 @@ def test_an_empty_or_huge_message_is_refused_before_any_call(signed_in, super_ro
 
 
 @requires_db
-def test_no_whatsapp_number_and_failures_are_reported_plainly(signed_in, super_root):
+def test_failures_are_reported_plainly(signed_in, super_root):
     _, replies = super_root
-    replies["status"], replies["body"] = 409, {"detail": "no_whatsapp"}
-    response = signed_in.post("/api/chat/messages", json={"text": "hi"})
-    assert response.status_code == 409 and response.json()["detail"] == {"code": "no_whatsapp"}
     replies["status"] = 500
     response = signed_in.get("/api/chat/waiting")
     assert response.status_code == 503 and response.json()["detail"] == chat.UNAVAILABLE

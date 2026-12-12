@@ -1,0 +1,215 @@
+"""Guests (wi_web_service/auth/guest.py) and adding a WhatsApp number
+(api/whatsapp_number.py), end to end through the real app against a
+disposable Postgres. wi-super-root is faked with httpx.MockTransport; Google
+sign-in runs in mock mode; the WhatsApp code is faked.
+
+- With Google sign-in off nothing changes: a visitor gets 401 and the welcome page.
+- With it on, a visitor's first message starts a guest (its own wi_guest
+  cookie), GUEST_FREE_MESSAGES are answered, then sign_in_required.
+- A guest is never a signed-in user anywhere else, nor counted in the cap.
+- Signing in with Google turns the guest into the new account, or folds it
+  into the existing one.
+- Adding a free number puts it on the account; a number that already has an
+  account folds this one into it and signs the browser in to it.
+"""
+import json
+import uuid
+
+import httpx
+import pytest
+
+from wi_common.db.models import User
+from wi_common.tests.test_web_live_db import client, live_db, requires_db, run, sign_in  # noqa: F401 - fixtures
+from wi_common.utils.phone import count_active_users
+from wi_web_service.api import chat, whatsapp_number
+from wi_web_service.auth import google_signin, guest, merge
+from wi_web_service.config import get_settings
+
+
+@pytest.fixture
+def super_root(monkeypatch):
+    calls: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        if request.url.path == "/internal/web/messages" and request.method == "POST":
+            return httpx.Response(200, json={"messages": [{"text": "Hi", "buttons": []}]})
+        return httpx.Response(200, json={"messages": [], "items": [], "status": "merged"})
+
+    real = httpx.AsyncClient
+
+    def fake_client(**kwargs):
+        return real(transport=httpx.MockTransport(handler), **kwargs)
+
+    for module in (chat, merge):
+        monkeypatch.setattr(module.httpx, "AsyncClient", fake_client)
+        monkeypatch.setattr(module, "service_headers", lambda: {"X-Service-Token": "test-token"})
+    return calls
+
+
+@pytest.fixture
+def guests_on(monkeypatch):
+    app = get_settings().app
+    monkeypatch.setattr(app, "google_signin_mode", "mock")
+    monkeypatch.setattr(app, "env", "development")
+    monkeypatch.setattr(app, "guest_free_messages", 3)
+    monkeypatch.setattr(app, "guest_accounts_per_ip", 3)
+    return app
+
+
+def _send(client, text="hi"):  # noqa: F811
+    return client.post("/api/chat/messages", json={"text": text})
+
+
+def _sent_as(calls):
+    return [json.loads(c.content)["user_id"] for c in calls if c.method == "POST"]
+
+
+@requires_db
+def test_without_google_sign_in_a_visitor_is_not_a_guest(live_db, client, super_root):  # noqa: F811
+    assert _send(client).status_code == 401
+    assert client.get("/api/chat/me").status_code == 401
+    assert super_root == []
+
+
+@requires_db
+def test_a_visitor_gets_the_free_messages_then_must_sign_in(live_db, client, super_root, guests_on):  # noqa: F811
+    assert client.get("/api/chat/me").json() == {"kind": "visitor", "name": None, "free_left": 3, "has_whatsapp": False}
+    assert client.get("/api/chat/messages").json() == {"messages": []}
+
+    first = _send(client)
+    assert first.status_code == 200 and first.json()["free_left"] == 2
+    assert client.cookies.get(guest.GUEST_COOKIE) and not client.cookies.get("wi_session")
+    assert client.get("/api/chat/me").json()["kind"] == "guest"
+    assert [_send(client).json()["free_left"] for _ in range(2)] == [1, 0]
+
+    refused = _send(client)
+    assert refused.status_code == 403 and refused.json()["detail"]["code"] == "sign_in_required"
+    ids = _sent_as(super_root)
+    assert len(ids) == 3 and len(set(ids)) == 1        # one guest account, three answered messages
+
+    account = live_db.get(User, uuid.UUID(ids[0]))
+    assert account.preferences == {"guest": True, "guest_messages": 3}
+    assert account.email is None and account.phone_number is None
+
+
+@requires_db
+def test_a_guest_is_nobody_anywhere_else(live_db, client, super_root, guests_on):  # noqa: F811
+    _send(client)
+    assert client.get("/api/me").status_code == 401
+    assert client.get("/circle", follow_redirects=False).headers["location"] == "/login"
+
+    async def count():
+        from wi_common.db.session import db_manager
+
+        async with db_manager.session() as session:
+            return await count_active_users(session)
+    assert run(count()) == 0
+
+
+@requires_db
+def test_one_address_can_start_only_a_few_guests_a_day(live_db, super_root, guests_on):  # noqa: F811
+    from fastapi.testclient import TestClient
+
+    from wi_web_service import main
+
+    statuses = []
+    for _ in range(4):
+        fresh = TestClient(main.app, base_url="https://testserver")
+        statuses.append(fresh.post("/api/chat/messages", json={"text": "hi"},
+                                   headers={"x-forwarded-for": "203.0.113.9"}).status_code)
+    assert statuses == [200, 200, 200, 403]
+
+
+@requires_db
+def test_a_member_chats_as_before(live_db, client, super_root, guests_on):  # noqa: F811
+    asha = live_db.user(name="Asha", email="asha@example.com")
+    member = sign_in(client, asha.id)
+    assert member.get("/api/chat/me").json() == {"kind": "member", "name": "Asha", "free_left": None,
+                                                 "has_whatsapp": False}
+    for _ in range(5):
+        assert _send(member).status_code == 200
+    assert set(_sent_as(super_root)) == {str(asha.id)}
+
+
+def _google(client, email):  # noqa: F811
+    start = client.get("/auth/google", params={"mock_email": email}, follow_redirects=False)
+    return client.get(start.headers["location"], follow_redirects=False)
+
+
+@requires_db
+def test_a_guest_signing_in_with_a_new_google_account_becomes_it(live_db, client, super_root, guests_on):  # noqa: F811
+    _send(client)
+    guest_id = _sent_as(super_root)[0]
+    response = _google(client, "new@example.com")
+    assert response.status_code == 303 and response.headers["location"] == "/"
+    assert not client.cookies.get(guest.GUEST_COOKIE)
+    account = live_db.get(User, uuid.UUID(guest_id))     # the same account: its chat goes on
+    assert account.email == "new@example.com" and "guest" not in account.preferences
+    assert client.get("/api/chat/me").json()["kind"] == "member"
+    assert not [c for c in super_root if c.url.path == "/internal/accounts/merge"]
+
+
+@requires_db
+def test_a_guest_signing_in_to_an_existing_account_is_folded_into_it(live_db, client, super_root, guests_on):  # noqa: F811
+    asha = live_db.user(name="Asha", email="asha@example.com")
+    _send(client)
+    guest_id = _sent_as(super_root)[0]
+    response = _google(client, "asha@example.com")
+    assert response.headers["location"] == "/"
+    merges = [json.loads(c.content) for c in super_root if c.url.path == "/internal/accounts/merge"]
+    assert merges == [{"from_user_id": guest_id, "into_user_id": str(asha.id)}]
+    assert client.get("/api/chat/me").json()["name"] == "Asha"
+
+
+@pytest.fixture
+def codes(monkeypatch):
+    sent: list[str] = []
+
+    async def send(number):
+        sent.append(number)
+
+    async def verify(number, code):
+        if code != "123456":
+            raise whatsapp_number.otp.OTPInvalid("That code isn't right.")
+
+    monkeypatch.setattr(whatsapp_number.otp, "generate_and_send_otp", send)
+    monkeypatch.setattr(whatsapp_number.otp, "verify_otp", verify)
+    return sent
+
+
+@requires_db
+def test_adding_a_free_whatsapp_number(live_db, client, super_root, codes):  # noqa: F811
+    asha = live_db.user(name="Asha", email="asha@example.com")
+    member = sign_in(client, asha.id)
+    assert member.post("/api/me/whatsapp/code", json={"phone_number": "+91 80000 00007"}).json() == {"status": "sent"}
+    wrong = member.post("/api/me/whatsapp/verify", json={"phone_number": "+91 80000 00007", "code": "000000"})
+    assert wrong.status_code == 401
+    ok = member.post("/api/me/whatsapp/verify", json={"phone_number": "+91 80000 00007", "code": "123456"})
+    assert ok.json() == {"status": "registered", "merged": False}
+    assert live_db.get(User, asha.id).phone_number == "+918000000007"
+    assert member.post("/api/me/whatsapp/code", json={"phone_number": "+918000000008"}).status_code == 409
+
+
+@requires_db
+def test_a_number_that_has_an_account_folds_this_one_into_it(live_db, client, super_root, codes):  # noqa: F811
+    web = live_db.user(name="Asha", email="asha@example.com")
+    phone_account = live_db.user(name="Asha W", phone_number="+918000000009")
+    member = sign_in(client, web.id)
+    ok = member.post("/api/me/whatsapp/verify", json={"phone_number": "+918000000009", "code": "123456"})
+    assert ok.json() == {"status": "registered", "merged": True}
+    merges = [json.loads(c.content) for c in super_root if c.url.path == "/internal/accounts/merge"]
+    assert merges == [{"from_user_id": str(web.id), "into_user_id": str(phone_account.id)}]
+    # The browser is now signed in to the WhatsApp account.
+    assert member.get("/api/chat/me").json()["name"] == "Asha W"
+
+
+def test_guests_need_google_sign_in(monkeypatch):
+    app = get_settings().app
+    monkeypatch.setattr(app, "google_signin_mode", "off")
+    assert not guest.guests_on()
+    monkeypatch.setattr(app, "google_signin_mode", "mock")
+    monkeypatch.setattr(app, "env", "development")
+    monkeypatch.setattr(app, "guest_free_messages", 0)
+    assert not guest.guests_on()
+    assert google_signin.signin_available()

@@ -5,16 +5,24 @@
 // WhatsApp show up here too (read again every POLL_MS while the tab is open).
 import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { ArrowUpIcon, ChatMarkdown, ClockIcon, Logo, Spinner, cn } from "@/components/ui";
-import { buttonSecondary } from "@/components/wi/parts";
+import { buttonPrimary, buttonSecondary } from "@/components/wi/parts";
 import { useWaiting } from "@/components/wi/WaitingContext";
 import { ApiError } from "@/lib/api/client";
-import { getMe, getWiHistory, sendToWi, type WiButton, type WiWaitingItem } from "@/lib/api/wi";
+import { GOOGLE_SIGN_IN, getWiHistory, sendToWi, type WiButton, type WiWaitingItem } from "@/lib/api/wi";
+import { isMember, useChatter } from "@/components/wi/ChatterContext";
 
 const POLL_MS = 20_000;
 const SUGGESTIONS = [
   "What's on my calendar today?",
   "Anything important in my email?",
   "Remind me to call mom at 7 pm",
+  "Find me an expert for my back pain",
+];
+// Before signing in there's no Gmail or Calendar to ask about.
+const GUEST_SUGGESTIONS = [
+  "Plan a healthy week of dinners",
+  "Help me prepare for a job interview",
+  "What should I see in Jaipur in 2 days?",
   "Find me an expert for my back pain",
 ];
 
@@ -43,8 +51,10 @@ export default function WiChat() {
   const [loaded, setLoaded] = useState(false);
   const [sending, setSending] = useState(false);
   const [draft, setDraft] = useState("");
-  const [name, setName] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const { me, setFreeLeft } = useChatter();
+  const name = isMember(me) ? me?.name ?? null : null;
+  // A guest (or a visitor) who used the free messages: sign in to go on.
+  const signInNeeded = !!me && !isMember(me) && me.free_left === 0;
   const [failed, setFailed] = useState(false);   // the earlier messages couldn't be read
   const endRef = useRef<HTMLDivElement>(null);
   const sendingRef = useRef(false);
@@ -55,19 +65,14 @@ export default function WiChat() {
       const server = await getWiHistory();
       if (!sendingRef.current) setMessages((local) => mergeHistory(server, local));
       setFailed(false);
-    } catch (error) {
-      if (error instanceof ApiError && error.code === "no_whatsapp") {
-        setNotice("Link your WhatsApp number to chat with Wi here: send Wi a message on WhatsApp first.");
-      } else {
-        setFailed(true);
-      }
+    } catch {
+      setFailed(true);
     } finally {
       setLoaded(true);
     }
   }, []);
 
   useEffect(() => {
-    getMe().then((me) => setName(me.name), () => {});
     const first = window.setTimeout(() => void load(), 0);
     const timer = window.setInterval(() => {
       if (document.visibilityState === "visible") void load();
@@ -90,8 +95,15 @@ export default function WiChat() {
       setMessages((m) => [...m, { key: nextKey(), role: "user", text: shown }]);
       try {
         const reply = await sendToWi(text);
-        setMessages((m) => [...m, ...reply.map((r) => ({ key: nextKey(), role: "wi" as const, text: r.text, buttons: r.buttons }))]);
+        setMessages((m) => [...m, ...reply.messages.map((r) => ({ key: nextKey(), role: "wi" as const, text: r.text, buttons: r.buttons }))]);
+        if (typeof reply.free_left === "number") setFreeLeft(reply.free_left);
       } catch (error) {
+        if (error instanceof ApiError && error.code === "sign_in_required") {
+          setMessages((m) => m.slice(0, -1));   // not sent: it stays in the box below
+          setDraft(shown);
+          setFreeLeft(0);
+          return;
+        }
         const text = error instanceof ApiError ? error.message : "Wi couldn't answer just now. Please try again in a moment.";
         setMessages((m) => [...m, { key: nextKey(), role: "wi", text, error: true }]);
       } finally {
@@ -100,7 +112,7 @@ export default function WiChat() {
         void refresh();
       }
     },
-    [refresh],
+    [refresh, setFreeLeft],
   );
 
   const tap = (message: ChatMessage, button: WiButton) => {
@@ -112,7 +124,7 @@ export default function WiChat() {
   const submit = (event?: FormEvent) => {
     event?.preventDefault();
     const text = draft.trim();
-    if (!text || sending) return;
+    if (!text || sending || signInNeeded) return;
     setDraft("");
     void send(text);
   };
@@ -143,11 +155,10 @@ export default function WiChat() {
                 <div className="flex min-w-0 flex-1 flex-col gap-3">
                   <p className="body m-0 text-ink">
                     {greeting()}
-                    {name ? `, ${name.split(" ")[0]}` : ""}! Ask me anything, or hand me something to take care of. This is
-                    the same chat as your WhatsApp.
+                    {name ? `, ${name.split(" ")[0]}` : ""}! Ask me anything, or hand me something to take care of.
                   </p>
                   <div className="flex flex-wrap gap-2">
-                    {SUGGESTIONS.map((s) => (
+                    {(isMember(me) ? SUGGESTIONS : GUEST_SUGGESTIONS).map((s) => (
                       <button
                         key={s}
                         type="button"
@@ -170,8 +181,6 @@ export default function WiChat() {
                 </button>
               </div>
             )}
-
-            {notice && <p className="caption rounded-md bg-warning-tint px-4 py-3 text-warning-ink">{notice}</p>}
 
             {items.length > 0 && <WaitingStrip items={items} onTap={(b) => void send(b.id, b.title)} disabled={sending} />}
 
@@ -209,6 +218,8 @@ export default function WiChat() {
               ),
             )}
 
+            {signInNeeded && <SignInCard />}
+
             {sending && (
               <div className="flex items-center gap-3" aria-live="polite">
                 <Logo size={28} alt="" className="shrink-0" />
@@ -242,19 +253,32 @@ export default function WiChat() {
             <button
               type="submit"
               aria-label="Send"
-              disabled={!draft.trim() || sending}
+              disabled={!draft.trim() || sending || signInNeeded}
               className="flex size-10 shrink-0 items-center justify-center rounded-md bg-brand-blue text-white disabled:bg-disabled-fill disabled:text-disabled-ink"
             >
               <ArrowUpIcon size={18} />
             </button>
           </form>
           <p className="caption mx-auto mt-2 max-w-[760px] text-center text-text-muted">
-            Same chat as your WhatsApp. Wi asks before it sends, books or pays for anything.
+            {me && !isMember(me) ? (
+              signInNeeded ? (
+                "Sign in with Google to keep chatting."
+              ) : (
+                <>
+                  {me.free_left} free {me.free_left === 1 ? "message" : "messages"} left ·{" "}
+                  <a href={GOOGLE_SIGN_IN} className="font-semibold text-brand-blue">
+                    Sign in with Google
+                  </a>
+                </>
+              )
+            ) : (
+              "Same chat as your WhatsApp. Wi asks before it sends, books or pays for anything."
+            )}
           </p>
         </div>
       </section>
 
-      <aside aria-label="Waiting on you" className="hidden w-[300px] shrink-0 border-l border-border-subtle bg-surface-card xl:block">
+      <aside aria-label="Waiting on you" className={cn(!isMember(me) && "!hidden", "hidden w-[300px] shrink-0 border-l border-border-subtle bg-surface-card xl:block")}>
         <div className="sticky top-0 flex max-h-dvh flex-col gap-3 overflow-y-auto p-5">
           <div className="flex items-center justify-between">
             <h2 className="m-0 text-base font-semibold">Waiting on you</h2>
@@ -268,6 +292,24 @@ export default function WiChat() {
           <p className="caption m-0 text-text-muted">Answer here, in the chat or on WhatsApp - it&apos;s the same list.</p>
         </div>
       </aside>
+    </div>
+  );
+}
+
+/** After the free messages: sign in with Google to go on (the chat so far comes along). */
+function SignInCard() {
+  return (
+    <div className="flex items-start gap-3">
+      <Logo size={28} alt="Wi" className="mt-0.5 shrink-0" />
+      <div className="flex min-w-0 flex-1 flex-col gap-3 rounded-xl border border-border-info bg-tint-blue-soft p-4">
+        <p className="body m-0 text-ink">
+          You&apos;ve used your free messages. Sign in with Google to keep going - this chat comes with you, and you can connect
+          your Gmail and Calendar and add WhatsApp for reminders.
+        </p>
+        <a href={GOOGLE_SIGN_IN} className={`${buttonPrimary} self-start`}>
+          Sign in with Google
+        </a>
+      </div>
     </div>
   );
 }

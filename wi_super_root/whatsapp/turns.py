@@ -715,7 +715,9 @@ async def answer_on_web(user: User, body: str) -> AgentReply:
     settings = get_agent_settings().agent
     turn = _Turn(from_number, body, _not_sent)
     outcome = _Outcome()
-    async with _one_turn_at_a_time(from_number):
+    # A website account without a WhatsApp number (signed in with Google, or a
+    # guest) has no number to lock on: its turns are serialised by account.
+    async with _one_turn_at_a_time(from_number or f"web:{user.id}"):
         start = time.monotonic()
         try:
             await asyncio.wait_for(_run_agent(turn, user, flags, outcome), timeout=settings.turn_timeout_seconds)

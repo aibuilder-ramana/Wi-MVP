@@ -54,7 +54,7 @@ def test_off_by_default(live_db, client):  # noqa: F811
 @requires_db
 def test_a_new_google_identity_gets_a_new_account_and_is_signed_in(live_db, client, mock_mode):  # noqa: F811
     response = _sign_in(client, "Asha@Example.com")
-    assert response.status_code == 303 and response.headers["location"] == "/workspace"
+    assert response.status_code == 303 and response.headers["location"] == "/"
     assert session.SESSION_COOKIE in response.headers["set-cookie"]
     [user] = live_db.scalars(select(User))
     assert user.email == "asha@example.com" and user.phone_number is None and user.last_login_at is not None
@@ -64,7 +64,7 @@ def test_a_new_google_identity_gets_a_new_account_and_is_signed_in(live_db, clie
 def test_the_same_google_account_comes_back_to_the_same_account(live_db, client, mock_mode):  # noqa: F811
     _sign_in(client, "asha@example.com")
     client.cookies.clear()
-    assert _sign_in(client, "asha@example.com").headers["location"] == "/workspace"
+    assert _sign_in(client, "asha@example.com").headers["location"] == "/"
     assert len(live_db.scalars(select(User))) == 1
 
 
@@ -74,7 +74,7 @@ def test_a_whatsapp_user_with_that_google_account_connected_lands_in_their_accou
     live_db.add(GoogleConnection(user_id=user.id, google_subject_id="mock-ravi@work.com", google_email="ravi@work.com",
                                  encrypted_refresh_token="x"))
     response = _sign_in(client, "ravi@work.com")
-    assert response.headers["location"] == "/workspace"
+    assert response.headers["location"] == "/"
     assert [u.id for u in live_db.scalars(select(User))] == [user.id]
 
 
@@ -97,7 +97,7 @@ def test_the_callback_only_works_in_the_browser_that_started_it(live_db, client,
 def test_a_sign_in_link_works_once(live_db, client, mock_mode):  # noqa: F811
     url = _start(client, "asha@example.com")
     flow = client.cookies.get(google_signin.FLOW_COOKIE)
-    assert client.get(url, follow_redirects=False).headers["location"] == "/workspace"
+    assert client.get(url, follow_redirects=False).headers["location"] == "/"
     client.cookies.set(google_signin.FLOW_COOKIE, flow)
     assert _error(client.get(url, follow_redirects=False)) == "failed"
 

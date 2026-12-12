@@ -50,6 +50,12 @@ async def page(request: Request, name: str) -> Response | None:
     return expert_front._serve(PAGES[name], _root())
 
 
+def home_for_visitor() -> Response | None:
+    """The chat page for someone not signed in (the free guest messages), or
+    None when the build isn't there."""
+    return expert_front._serve(PAGES[""], _root()) if available() else None
+
+
 @router.api_route("/connectors", methods=["GET", "HEAD"], include_in_schema=False)
 async def connectors_page(request: Request) -> Response:
     return await page(request, "connectors") or RedirectResponse("/workspace")

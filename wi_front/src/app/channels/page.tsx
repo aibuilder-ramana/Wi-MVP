@@ -3,8 +3,9 @@
 // conversation; Claude and ChatGPT reach Wi through its connector (/mcp).
 import { useEffect, useState } from "react";
 import { CheckIcon, LinkIcon, MessageCircleIcon, MonitorIcon, SmartphoneIcon, SparkleIcon } from "@/components/ui";
-import { getWorkspace, type WiWorkspace } from "@/lib/api/wi";
-import { Card, IconBox, StatusPill, WiPage, buttonSecondary } from "@/components/wi/parts";
+import { ApiError } from "@/lib/api/client";
+import { getWorkspace, sendWhatsappCode, verifyWhatsappCode, type WiWorkspace } from "@/lib/api/wi";
+import { Card, IconBox, StatusPill, WiPage, buttonPrimary, buttonSecondary } from "@/components/wi/parts";
 
 function masked(phone: string | null): string {
   const digits = (phone ?? "").replace(/\D/g, "");
@@ -39,6 +40,82 @@ function CopyAddress({ address }: { address: string }) {
   );
 }
 
+const inputClass =
+  "h-10 rounded-md border border-border-control bg-surface-card px-3 text-base text-ink outline-none focus:border-brand-blue";
+
+/** Adds a WhatsApp number to this account: a code on WhatsApp, then the code here. */
+function RegisterWhatsapp({ onDone }: { onDone: () => void }) {
+  const [phone, setPhone] = useState("");
+  const [code, setCode] = useState("");
+  const [step, setStep] = useState<"phone" | "code">("phone");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const run = async (action: () => Promise<void>) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await action();
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "Something went wrong. Please try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form
+      className="flex flex-col gap-2"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (step === "phone") {
+          void run(async () => {
+            await sendWhatsappCode(phone);
+            setStep("code");
+          });
+        } else {
+          void run(async () => {
+            await verifyWhatsappCode(phone, code);
+            onDone();
+          });
+        }
+      }}
+    >
+      {step === "phone" ? (
+        <>
+          <label htmlFor="wa-number" className="caption font-semibold text-ink">
+            Your WhatsApp number
+          </label>
+          <div className="flex flex-wrap gap-2">
+            <input id="wa-number" type="tel" autoComplete="tel" placeholder="+91 98765 43210" value={phone}
+                   onChange={(e) => setPhone(e.target.value)} className={`${inputClass} min-w-0 flex-1`} />
+            <button type="submit" disabled={busy || phone.replace(/\D/g, "").length < 8} className={buttonPrimary}>
+              Send code
+            </button>
+          </div>
+        </>
+      ) : (
+        <>
+          <label htmlFor="wa-code" className="caption font-semibold text-ink">
+            The code Wi sent you on WhatsApp
+          </label>
+          <div className="flex flex-wrap gap-2">
+            <input id="wa-code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code}
+                   onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} className={`${inputClass} w-32`} />
+            <button type="submit" disabled={busy || code.length < 6} className={buttonPrimary}>
+              Confirm
+            </button>
+            <button type="button" disabled={busy} onClick={() => setStep("phone")} className={buttonSecondary}>
+              Change number
+            </button>
+          </div>
+        </>
+      )}
+      {error && <p className="caption m-0 text-danger-text">{error}</p>}
+    </form>
+  );
+}
+
 export default function Channels() {
   const [workspace, setWorkspace] = useState<WiWorkspace | null>(null);
   const [origin, setOrigin] = useState("");
@@ -67,10 +144,20 @@ export default function Channels() {
             </div>
             <StatusPill status={workspace?.phone_number ? "connected" : "off"} />
           </div>
-          <p className="caption m-0 text-text-secondary">
-            Your WhatsApp chat and this website are one conversation. Start on one, finish on the other.
-          </p>
-          {wiNumber && (
+          {workspace && !workspace.phone_number ? (
+            <>
+              <p className="caption m-0 text-text-secondary">
+                Add your number to get reminders and nudges on WhatsApp, and to chat with Wi there - it&apos;s the same
+                conversation as this website. Already use Wi on WhatsApp? Add that number and your chats come together.
+              </p>
+              <RegisterWhatsapp onDone={() => window.location.reload()} />
+            </>
+          ) : (
+            <p className="caption m-0 text-text-secondary">
+              Your WhatsApp chat and this website are one conversation. Start on one, finish on the other.
+            </p>
+          )}
+          {wiNumber && workspace?.phone_number && (
             <a className={`${buttonSecondary} self-start`} href={`https://wa.me/${wiNumber}`} target="_blank" rel="noopener noreferrer">
               Open WhatsApp
             </a>

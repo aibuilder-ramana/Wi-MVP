@@ -99,12 +99,14 @@ async def find_user_by_invite_code(session: AsyncSession, invite_code: str) -> U
 
 
 async def count_active_users(session: AsyncSession) -> int:
-    """Everyone except soft-deleted accounts - what wi_web_service's invite
-    cap (see auth/invites.py) measures itself against, so a deleted account
-    frees its slot for someone else rather than counting forever.
+    """Everyone except soft-deleted accounts and guests (the website's free
+    messages before signing in) - what wi_web_service's invite cap (see
+    auth/invites.py) measures itself against, so a deleted account frees its
+    slot for someone else rather than counting forever.
     """
     result = await session.execute(
-        select(func.count()).select_from(User).where(User.status != UserStatus.DELETED)
+        select(func.count()).select_from(User)
+        .where(User.status != UserStatus.DELETED, ~User.preferences.has_key("guest"))
     )
     return result.scalar_one()
 

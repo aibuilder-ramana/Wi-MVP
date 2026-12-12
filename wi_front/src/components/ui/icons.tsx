@@ -24,6 +24,7 @@ import {
   Landmark,
   Link,
   Lock,
+  LogIn,
   LogOut,
   Mail,
   Menu,
@@ -112,6 +113,7 @@ export const SettingsIcon = wi(Settings);
 // The Wi web app (src/app/wi): menu, channels and connectors
 export const ArrowUpIcon = wi(ArrowUp);
 export const HamburgerIcon = wi(Menu);
+export const LogInIcon = wi(LogIn);
 export const LogOutIcon = wi(LogOut);
 export const MailIcon = wi(Mail);
 export const MonitorIcon = wi(Monitor);
