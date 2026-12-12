@@ -28,7 +28,7 @@ logger = logging.getLogger("wi_web_service.api.chat")
 # wi-super-root stops a turn after 180s (AGENT_TURN_TIMEOUT_SECONDS) and still
 # answers; this only covers a call that never comes back.
 SEND_TIMEOUT_SECONDS = 210.0
-READ_TIMEOUT_SECONDS = 15.0
+READ_TIMEOUT_SECONDS = 30.0
 MESSAGES_PER_MINUTE = 20
 
 UNAVAILABLE = "Wi couldn't answer just now. Please try again in a moment."
