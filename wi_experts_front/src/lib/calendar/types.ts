@@ -44,6 +44,8 @@ export interface Consultation {
   price_minor: number;
   currency: string;
   simulated: boolean;
+  /** Google Meet link of the event in the expert's Google Calendar (D37); null without Google. */
+  meet_url: string | null;
   status: ConsultationStatus;
   stage: ConsultationStage;
   seen_by_expert_at: string | null;
@@ -83,6 +85,8 @@ export interface AvailabilityIn {
   end_minute: number;
   max_per_day: number;
   min_notice_minutes: number;
+  /** The device's zone (IANA): the hours above are in it. */
+  timezone?: string;
 }
 
 export interface TimeOffIn {

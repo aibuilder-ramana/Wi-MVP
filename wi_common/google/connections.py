@@ -65,12 +65,13 @@ def build_authorization_url(sources: list[str], redirect_uri: str, state: str) -
     return oauth_manager.get_authorization_url(scopes, redirect_uri, state)
 
 
-async def complete_connection(
+async def complete_connection(  # noqa: PLR0913 - the OAuth contract's arguments
     code: str,
     redirect_uri: str,
     sources: list[str],
     code_verifier: str | None = None,
     onboarding_user_id: uuid.UUID | None = None,
+    merge_scopes: bool = False,
 ) -> tuple[GoogleConnection, bool]:
     """Exchange the callback's code for tokens, then upsert the User and
     GoogleConnection rows. Returns (the created or updated connection,
@@ -84,6 +85,11 @@ async def complete_connection(
     identity instead of matching/creating by email. Falls back to the
     email-based lookup when absent, for any caller that lands here without
     having gone through the phone step first.
+
+    merge_scopes keeps the scopes already granted on that same connection and
+    adds the new ones. The expert Calendar flow (wi_expert) uses it: it asks
+    only for calendar, and the expert's existing Gmail grant (the Wi agent's)
+    must survive. The users' /connect/google flow leaves it off, as before.
     """
     scopes = oauth_manager.get_required_scopes(sources)
     token_data = await oauth_manager.exchange_code_for_tokens(code, redirect_uri, scopes, code_verifier)
@@ -99,7 +105,7 @@ async def complete_connection(
             session, profile.email, profile.name, profile.picture, onboarding_user_id,
         )
         connection, is_new = await _upsert_connection(
-            session, user.id, profile, encrypted_refresh_token, token_data["scopes"],
+            session, user.id, profile, encrypted_refresh_token, token_data["scopes"], merge_scopes=merge_scopes,
         )
         await _disconnect_other_demo_connections(session, user.id, keep_connection_id=connection.id)
         await session.flush()
@@ -174,12 +180,14 @@ async def _find_or_create_user(
     return user
 
 
-async def _upsert_connection(
+async def _upsert_connection(  # noqa: PLR0913 - one row, every field it needs
     session: AsyncSession,
     user_id: uuid.UUID,
     profile: GoogleProfile,
     encrypted_refresh_token: str,
     granted_scopes: list[str],
+    *,
+    merge_scopes: bool = False,
 ) -> tuple[GoogleConnection, bool]:
     """The user's GoogleConnection for this Google account (`profile`: its
     stable subject_id, email and name), created or refreshed; and whether it is new."""
@@ -211,7 +219,9 @@ async def _upsert_connection(
         # longer even requests (e.g. gmail.metadata, dropped in favor of
         # gmail.readonly alone) linger in granted_scopes forever after a
         # reconnect, since a union can only add, never drop, a stale entry.
-        granted_scopes = sorted(set(granted_scopes))
+        # The expert Calendar flow opts in (merge_scopes) because it asks for
+        # one incremental source and must keep the connection's other grants.
+        granted_scopes = sorted(set(granted_scopes) | (set(connection.granted_scopes) if merge_scopes else set()))
         connection.encrypted_refresh_token = encrypted_refresh_token
 
     # Refresh this even on reconnect: Google remains authoritative for the

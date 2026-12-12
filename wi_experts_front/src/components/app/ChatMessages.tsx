@@ -9,7 +9,7 @@ import { useState, type ReactNode } from "react";
 import { Button, ChatBubble, ChatMarkdown, Menu, PencilIcon, SlotOptions, SystemMessage } from "@/components/ui";
 import { pickSlot, retryChatMessage, type ChatThread } from "@/lib/chats/store";
 import { formatBubbleTime, tickStatus } from "@/lib/chats/format";
-import { readSlots } from "@/lib/chats/slots";
+import { bookedText, deviceZone, inZone, readSlots } from "@/lib/chats/slots";
 import type { Message } from "@/lib/chats/types";
 
 /** Plain text keeps its line breaks. */
@@ -23,7 +23,8 @@ function PlainText({ text }: { text: string }) {
  * can pick: the expert sees the same times, locked.
  */
 function SlotsFooter({ chatId, message, readOnly }: { chatId: string; message: Message; readOnly: boolean }) {
-  const { options, timezone, picked, expired } = readSlots(message);
+  // The user sees the server's labels (their zone); the expert, the same times in their own zone.
+  const { options, timezone, picked, expired } = readOnly ? inZone(readSlots(message), deviceZone()) : readSlots(message);
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [error, setError] = useState<string | undefined>();
 
@@ -101,13 +102,16 @@ export function ChatMessages({
           time={m.status === "pending" ? undefined : formatBubbleTime(m.created_at)}
           footer={m.kind === "slots" ? <SlotsFooter chatId={chatId} message={m} readOnly={viewer !== "user"} /> : undefined}
         >
-          <PlainText text={m.body} />
+          {/* Text ones can carry a link (the Google Meet of a booking, D37): drawn as markdown so it is tappable. */}
+          {m.kind === "slots" ? <PlainText text={m.body} /> : <ChatMarkdown text={m.body} onInternalLink={onInternalLink} />}
         </ChatBubble>,
       );
       continue;
     }
     if (m.sender === "system" || m.kind === "system") {
-      items.push(<SystemMessage key={m.id}>{m.body}</SystemMessage>);
+      // The booked line is written in the user's zone: the expert reads it in theirs.
+      const body = (viewer === "expert" && bookedText(m.meta, deviceZone())) || m.body;
+      items.push(<SystemMessage key={m.id}>{body}</SystemMessage>);
       continue;
     }
     const time = m.status === "pending" ? undefined : formatBubbleTime(m.created_at);

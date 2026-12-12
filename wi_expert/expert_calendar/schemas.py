@@ -24,6 +24,9 @@ class AvailabilityIn(_In):
     end_minute: int = Field(gt=0, le=1_440)
     max_per_day: int = Field(ge=1, le=10)
     min_notice_minutes: int = Field(ge=120, le=2_880)
+    # The expert's device zone (IANA, e.g. "America/New_York"): the hours above are in it. An invalid or missing
+    # one falls back to the expert's saved zone, then their market's (D40).
+    timezone: str | None = Field(default=None, max_length=64)
 
 
 class AvailabilityOut(BaseModel):
@@ -71,6 +74,8 @@ class ConsultationOut(BaseModel):
     price_minor: int
     currency: str
     simulated: bool
+    # Google Meet link of the event in the expert's Google Calendar (D37); null without Google.
+    meet_url: str | None = None
     status: ConsultationStatus
     stage: ConsultationStage
     seen_by_expert_at: datetime | None

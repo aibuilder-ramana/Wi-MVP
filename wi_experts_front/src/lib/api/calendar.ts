@@ -53,6 +53,10 @@ export async function cancelConsultation(id: string): Promise<Consultation> {
   return apiFetch<Consultation>(`/api/me/consultations/${encodeURIComponent(id)}/cancel`, { method: "POST" });
 }
 
+export async function disconnectGoogleCalendar(): Promise<void> {
+  return apiFetch<void>("/api/me/calendar/google/disconnect", { method: "POST" });
+}
+
 export async function getToTeach(): Promise<ToTeachResponse> {
   return apiFetch<ToTeachResponse>("/api/me/expert/twin/to-teach");
 }

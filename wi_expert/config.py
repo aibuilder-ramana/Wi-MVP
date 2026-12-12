@@ -88,6 +88,12 @@ class AppConfig(BaseSettings):
     # the front's four-tab bar. Off by default: the app is the one of today,
     # and the calendar routes answer 404. Requires EXPERT_CHATS_ENABLED.
     expert_calendar_enabled: bool = Field(default=False, alias="EXPERT_CALENDAR_ENABLED")
+    # Google Calendar in the expert's Calendar (G01, D37): connect one account,
+    # skip its busy times, and add each consultation to it with a Google Meet
+    # link. Off by default (D37: only local for now, with a Google OAuth client
+    # that has /auth/expert-calendar/callback registered). Also needs
+    # EXPERT_CALENDAR_ENABLED and FEATURE_GOOGLE_CONNECTORS_ENABLED.
+    expert_google_calendar_enabled: bool = Field(default=False, alias="EXPERT_GOOGLE_CALENDAR_ENABLED")
     # The handoff (D35): the twin reads the user's conversation with Wi
     # (wi-super-root) before its first reply in a chat. Off by default: the
     # twin and its prompt are exactly the ones of before.

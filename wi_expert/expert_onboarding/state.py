@@ -247,7 +247,8 @@ def to_out(b: ExpertBundle) -> ExpertOut:
             twin_training=get_settings().app.expert_twin_training_enabled,
             calendar=get_settings().app.expert_calendar_enabled,
             sources=get_settings().app.expert_twin_sources_enabled,
-            google_calendar=get_data_access_settings().feature_flags.google_connectors_enabled,
+            google_calendar=(get_settings().app.expert_google_calendar_enabled
+                             and get_data_access_settings().feature_flags.google_connectors_enabled),
         ),
         identity=IdentityOut(first_name=e.first_name, last_name=e.last_name, email=e.email, avatar_url=e.avatar_url)
         if e.first_name and e.email else None,

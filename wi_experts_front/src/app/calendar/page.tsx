@@ -3,19 +3,22 @@
 // Four states: day 1, no availability with consultations, availability
 // without consultations, and consultations (next, week, agenda).
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AppShell } from "@/components/app/AppShell";
 import {
   AgendaRow,
+  AlertTriangleIcon,
   Button,
   CalendarIcon,
   Callout,
+  CheckIcon,
   ClockIcon,
   NextConsultationCard,
   ScreenTitle,
   Spinner,
   WeekStrip,
 } from "@/components/ui";
+import { appPath } from "@/lib/api/client";
 import type { MenuItem } from "@/components/ui";
 import { useExpertAreaGuard } from "@/lib/expert/use-guard";
 import { formatDuration } from "@/lib/onboarding/pricing";
@@ -34,13 +37,27 @@ export default function Calendar() {
   const router = useRouter();
   const expert = useExpertAreaGuard();
   const enabled = expert.expert?.features.calendar ?? false;
+  const googleEnabled = expert.expert?.features.google_calendar ?? false;
   const state = useCalendar();
   const calendar = state.calendar;
   const [selected, setSelected] = useState<string | null>(null);
+  const [googleNotice, setGoogleNotice] = useState<"connected" | "error" | "cancelled" | null>(null);
+  const handledQuery = useRef(false);
 
   useEffect(() => {
     if (enabled) void loadCalendar();
   }, [enabled]);
+
+  useEffect(() => {
+    if (handledQuery.current) return;
+    handledQuery.current = true;
+    const result = new URLSearchParams(window.location.search).get("google");
+    if (result !== "connected" && result !== "error" && result !== "cancelled") return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- reading the OAuth result from the URL once, on mount
+    setGoogleNotice(result);
+    if (result === "connected") void loadCalendar();
+    window.history.replaceState(null, "", appPath("/calendar"));
+  }, []);
 
   const activeDate = selected ?? (calendar ? todayKey(calendar.timezone) : null);
   const weekStart = activeDate ? weekOf(activeDate)[0].date : undefined;
@@ -57,6 +74,9 @@ export default function Calendar() {
 
   const menuItems: MenuItem[] = enabled
     ? [
+        ...(googleEnabled
+          ? [{ id: "google", label: "Google Calendar", icon: <CalendarIcon />, onSelect: () => router.push("/calendar/google") }]
+          : []),
         { id: "availability", label: "Availability", icon: <ClockIcon />, onSelect: () => router.push("/calendar/availability") },
         { id: "consultations", label: "Your consultations", icon: <CalendarIcon />, onSelect: () => router.push("/onboarding/consultations") },
         { id: "past", label: "Past consultations", icon: <CalendarIcon />, onSelect: () => router.push("/calendar/past") },
@@ -81,26 +101,64 @@ export default function Calendar() {
           <Button variant="secondary" onClick={() => void loadCalendar(weekStart)}>Try again</Button>
         </div>
       ) : calendar ? (
-        <CalendarBody
-          calendar={calendar}
-          selected={activeDate ?? todayKey(calendar.timezone)}
-          onSelect={(date) => {
-            setSelected(date);
-            document.getElementById(`agenda-${date}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
-          }}
-          onPrev={() => {
-            const start = addDays(weekStart ?? todayKey(calendar.timezone), -7);
-            setSelected(start);
-            void loadCalendar(start);
-          }}
-          onNext={() => {
-            const start = addDays(weekStart ?? todayKey(calendar.timezone), 7);
-            setSelected(start);
-            void loadCalendar(start);
-          }}
-          onOpen={open}
-          onAvailability={() => router.push("/calendar/availability")}
-        />
+        <>
+          {googleNotice === "connected" && (
+            <p className="caption m-0 flex items-center gap-1.5 font-semibold text-success-ink">
+              <CheckIcon size={16} /> Google Calendar connected.
+            </p>
+          )}
+          {googleNotice === "cancelled" && (
+            <p className="caption m-0 text-text-muted">Google Calendar wasn&apos;t connected.</p>
+          )}
+          {googleNotice === "error" && (
+            <p className="caption m-0 text-danger-text">
+              Google Calendar didn&apos;t connect. Please try again.
+            </p>
+          )}
+          {calendar.google.error && (
+            <div
+              role="alert"
+              className="callout-text flex items-start gap-2.5 rounded-lg bg-warning-tint p-3.5 text-warning-ink"
+            >
+              <AlertTriangleIcon size={18} className="mt-px shrink-0" />
+              <div>
+                We couldn&apos;t check your Google Calendar.{" "}
+                <button
+                  type="button"
+                  onClick={() => router.push("/calendar/google")}
+                  className="font-semibold underline underline-offset-2"
+                >
+                  Reconnect
+                </button>
+              </div>
+            </div>
+          )}
+          <CalendarBody
+            calendar={calendar}
+            googleEnabled={googleEnabled}
+            // A backend page, not a Next route: a full navigation is the point.
+            // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+            onConnectGoogle={() => window.location.assign("/experts/calendar/google/connect")}
+            onManageGoogle={() => router.push("/calendar/google")}
+            selected={activeDate ?? todayKey(calendar.timezone)}
+            onSelect={(date) => {
+              setSelected(date);
+              document.getElementById(`agenda-${date}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+            }}
+            onPrev={() => {
+              const start = addDays(weekStart ?? todayKey(calendar.timezone), -7);
+              setSelected(start);
+              void loadCalendar(start);
+            }}
+            onNext={() => {
+              const start = addDays(weekStart ?? todayKey(calendar.timezone), 7);
+              setSelected(start);
+              void loadCalendar(start);
+            }}
+            onOpen={open}
+            onAvailability={() => router.push("/calendar/availability")}
+          />
+        </>
       ) : null}
     </AppShell>
   );
@@ -108,6 +166,9 @@ export default function Calendar() {
 
 function CalendarBody({
   calendar,
+  googleEnabled,
+  onConnectGoogle,
+  onManageGoogle,
   selected,
   onSelect,
   onPrev,
@@ -116,6 +177,9 @@ function CalendarBody({
   onAvailability,
 }: {
   calendar: NonNullable<ReturnType<typeof useCalendar>["calendar"]>;
+  googleEnabled: boolean;
+  onConnectGoogle: () => void;
+  onManageGoogle: () => void;
   selected: string;
   onSelect: (date: string) => void;
   onPrev: () => void;
@@ -140,14 +204,29 @@ function CalendarBody({
           intro="Set when you take consultations, and Wi will only offer those times."
         />
         <Button onClick={onAvailability}>Set your availability</Button>
-        <div className="flex flex-col gap-2">
-          <Button variant="secondary" icon={<CalendarIcon />} disabled>
-            Connect Google Calendar
-          </Button>
-          <p className="caption m-0 text-text-secondary">
-            Wi skips the times you&apos;re busy and adds each consultation to your calendar.
-          </p>
-        </div>
+        {googleEnabled && (
+          <div className="flex flex-col gap-2">
+            {calendar.google.connected ? (
+              <button
+                type="button"
+                onClick={onManageGoogle}
+                className="caption m-0 flex items-center gap-1.5 text-left font-semibold text-success-ink"
+              >
+                <CheckIcon size={16} /> Google Calendar connected
+                {calendar.google.email ? ` · ${calendar.google.email}` : ""}
+              </button>
+            ) : (
+              <>
+                <Button variant="secondary" icon={<CalendarIcon />} onClick={onConnectGoogle}>
+                  Connect Google Calendar
+                </Button>
+                <p className="caption m-0 text-text-secondary">
+                  Wi skips the times you&apos;re busy and adds each consultation to your calendar.
+                </p>
+              </>
+            )}
+          </div>
+        )}
       </>
     );
   }

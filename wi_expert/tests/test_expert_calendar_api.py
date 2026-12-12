@@ -115,6 +115,22 @@ def test_availability_is_saved_with_the_users_zone(live_db, client, chats_on, ca
 
 
 @requires_db
+def test_availability_takes_the_devices_zone_then_the_market(live_db, client, chats_on, calendar_on):  # noqa: F811
+    # D40: an expert with no zone saved must not get UTC hours (their 9:00 UTC is 4:00 AM in New York).
+    world = _world(live_db, client, chats_on)
+    live_db.sql("UPDATE users SET timezone = NULL WHERE id = :id", id=world.expert_user.id)
+    live_db.sql("UPDATE experts SET market = 'US' WHERE id = :id", id=world.expert.id)
+    signed = _as(client, world.expert_user)
+    assert signed.get("/api/me/availability").json()["timezone"] == "America/New_York"
+    body = {"weekdays": 31, "start_minute": 540, "end_minute": 1080, "max_per_day": 5, "min_notice_minutes": 720}
+    assert signed.put("/api/me/availability", json=body).json()["timezone"] == "America/New_York"
+    device = signed.put("/api/me/availability", json=body | {"timezone": "America/Los_Angeles"})
+    assert device.json()["timezone"] == "America/Los_Angeles"
+    bad = signed.put("/api/me/availability", json=body | {"timezone": "Not/AZone"})
+    assert bad.json()["timezone"] == "America/New_York"
+
+
+@requires_db
 @pytest.mark.parametrize("field,value", [
     ("start_minute", 545), ("end_minute", 1085), ("start_minute", 1080), ("min_notice_minutes", 60),
 ])

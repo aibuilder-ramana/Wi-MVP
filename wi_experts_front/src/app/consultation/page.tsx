@@ -101,6 +101,16 @@ function ConsultationRoute() {
   const firstName = consultation.client_name.split(" ")[0];
   const chatHref = consultation.chat_id ? `/chat?c=${encodeURIComponent(consultation.chat_id)}` : undefined;
 
+  // Before or during the call: join the Meet when Google made one (D37), else open the chat.
+  const upcoming = consultation.stage !== "after" && consultation.status !== "canceled";
+  const footer = !upcoming
+    ? undefined
+    : consultation.meet_url
+      ? <Button href={consultation.meet_url} external>Join Google Meet</Button>
+      : chatHref
+        ? <Button href={chatHref}>Open chat</Button>
+        : undefined;
+
   async function confirmCancel() {
     const updated = await cancelConsultation(consultation!.id);
     if (updated) setCancelOpen(false);
@@ -117,9 +127,7 @@ function ConsultationRoute() {
           menuLabel="Consultation options"
         />
       }
-      footer={consultation.stage !== "after" && consultation.status !== "canceled" && chatHref
-        ? <Button href={chatHref}>Open chat</Button>
-        : undefined}
+      footer={footer}
     >
       <div className="flex items-center gap-3">
         <Avatar name={consultation.client_name} src={consultation.client_avatar.url ?? undefined} size="list" />

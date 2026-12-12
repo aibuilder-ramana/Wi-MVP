@@ -199,7 +199,7 @@ class FeaturesOut(BaseModel):
     twin_training: bool
     calendar: bool          # EXPERT_CALENDAR_ENABLED: the four-tab bar and Calendar (D29/D30)
     sources: bool           # EXPERT_TWIN_SOURCES_ENABLED: "Add a source" in the Twin menu
-    google_calendar: bool   # FEATURE_GOOGLE_CONNECTORS_ENABLED: offer connecting Google Calendar
+    google_calendar: bool   # EXPERT_GOOGLE_CALENDAR_ENABLED and FEATURE_GOOGLE_CONNECTORS_ENABLED: offer Google Calendar
 
 
 class ExpertOut(BaseModel):

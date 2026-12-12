@@ -15,6 +15,7 @@ Screens use only these. To add one, pick it on lucide.dev, add it here and to `s
 | `ShieldIcon` | `shield` | Privacy callouts |
 | `ShieldCheckIcon` | `shield-check` | TrustNote |
 | `TrashIcon` | `trash-2` | Discard (voice recording, offerings) |
+| `AlertTriangleIcon` | `triangle-alert` | A warning line that needs the expert's attention (Google Calendar couldn't be read) |
 | `PauseIcon` | `pause` (filled) | Pause a recording — filled like a media control |
 | `PencilIcon` | `pencil` | Editable value (prices) |
 | `StarIcon` | `star` | Rating an answer the expert approved (1–5) |

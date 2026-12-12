@@ -24,9 +24,6 @@ A test (wi_common/tests/test_expert_gate.py) compares this table with the
 routes wi-expert serves: a new expert route that is not added here fails CI.
 Not in the table, on purpose: GET /c/{token} (the gate's own session issuing,
 links.py here), the /experts front and the demo of wi_web_service.expert.
-#318's Calendar routes (/experts/calendar/google/connect,
-/auth/expert-calendar/callback, /api/me/calendar/google/disconnect) go in the
-day that PR merges.
 """
 from dataclasses import dataclass
 from enum import StrEnum
@@ -65,6 +62,9 @@ _ROWS: tuple[tuple[str, str, str, Auth, tuple[Mark, ...]], ...] = (
     ("GET", "/api/me/availability", "expert_calendar", Auth.USER, ()),
     ("PUT", "/api/me/availability", "expert_calendar", Auth.USER, ()),
     ("GET", "/api/me/calendar", "expert_calendar", Auth.USER, ()),
+    ("POST", "/api/me/calendar/google/disconnect", "expert_calendar", Auth.USER, ()),
+    ("GET", "/api/me/expert/calendar/google/connect", "expert_calendar", Auth.USER, (COOKIES, REDIRECT)),
+    ("GET", "/auth/expert-calendar/callback", "expert_calendar", Auth.OPTIONAL_USER, (COOKIES, REDIRECT)),
     ("GET", "/api/me/consultations", "expert_calendar", Auth.USER, ()),
     ("GET", "/api/me/consultations/{consultation_id}", "expert_calendar", Auth.USER, ()),
     ("POST", "/api/me/consultations/{consultation_id}/cancel", "expert_calendar", Auth.USER, ()),

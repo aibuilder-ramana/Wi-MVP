@@ -151,6 +151,13 @@ class Expert(Base, UUIDMixin, TimestampMixin):
     silver_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     gold_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
+    # The Google account the expert connected for Calendar (block C): the only
+    # one used to read busy times and write consultation events. NULL = no
+    # Google. Other connections of the same user (the Wi agent's) are ignored.
+    calendar_google_connection_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("google_connections.id", ondelete="SET NULL"), nullable=True,
+    )
+
     __table_args__ = (
         CheckConstraint(_one_of("market", MARKETS), name="ck_experts_market"),
         CheckConstraint(_one_of("lifecycle", EXPERT_LIFECYCLES), name="ck_experts_lifecycle"),
