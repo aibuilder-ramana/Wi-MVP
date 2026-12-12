@@ -1,25 +1,31 @@
-"""The website's chat with Wi (/experts/wi): the same conversation as
-WhatsApp, run by wi-super-root.
+"""The website's chat with Wi (the site root, wi_front/): the same
+conversation as WhatsApp, run by wi-super-root.
 
+    GET  /api/chat/me         who is chatting: member, guest or visitor, and free messages left
     POST /api/chat/messages   a typed message or a tapped button's id - waits for Wi's answer
     GET  /api/chat/messages   the conversation's latest messages
     GET  /api/chat/waiting    what Wi is waiting on the user for ("Waiting on you")
 
-Each call is passed to wi-super-root's /internal/web/* as the signed-in
-user, with the service token. Nothing here reads or keeps message text.
+A signed-in member chats as before. A visitor (no session) may chat too: the
+first message starts a guest account (auth/guest.py) with
+GUEST_FREE_MESSAGES free messages, after which the answer is 403
+sign_in_required - the page then offers Continue with Google.
+
+Each call is passed to wi-super-root's /internal/web/* with the service
+token. Nothing here reads or keeps message text.
 """
 import logging
 from typing import Any
 
 import httpx
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
 from wi_common.db.models import User
 from wi_common.security.service_auth import service_headers
 
-from ..auth import rate_limit
-from ..auth.session import CurrentUser
+from ..auth import guest, rate_limit
+from ..auth.session import get_signed_in_user_or_none
 from ..config import get_settings
 
 router = APIRouter(prefix="/api/chat", tags=["chat"])
@@ -46,9 +52,6 @@ async def _call(method: str, path: str, timeout: float, payload: dict[str, Any] 
     except httpx.HTTPError as error:
         logger.warning("chat call failed", extra={"path": path.split("/")[0]}, exc_info=True)
         raise HTTPException(status_code=503, detail=UNAVAILABLE) from error
-    if response.status_code == 409:
-        # The account has no WhatsApp number: the conversation is keyed by it.
-        raise HTTPException(status_code=409, detail={"code": "no_whatsapp"})
     if response.status_code >= 400:
         logger.warning("chat call refused", extra={"path": path.split("/")[0], "status": response.status_code})
         raise HTTPException(status_code=503, detail=UNAVAILABLE)
@@ -56,18 +59,74 @@ async def _call(method: str, path: str, timeout: float, payload: dict[str, Any] 
     return data
 
 
+SIGN_IN_REQUIRED = {"code": "sign_in_required",
+                    "message": "Sign in with Google to keep chatting with Wi - it's free."}
+
+
+def _client_ip(request: Request) -> str:
+    forwarded = request.headers.get("x-forwarded-for", "")
+    return forwarded.split(",")[0].strip() or (request.client.host if request.client else "unknown")
+
+
+async def _chatter(request: Request) -> tuple[User | None, bool]:
+    """(the account chatting, whether it is a guest); (None, False) for a visitor."""
+    member = await get_signed_in_user_or_none(request)
+    if member is not None:
+        return member, False
+    visitor_guest = await guest.guest_or_none(request)
+    return (visitor_guest, True) if visitor_guest is not None else (None, False)
+
+
+@router.get("/me", response_model=dict)
+async def who(request: Request) -> dict[str, Any]:
+    user, is_guest = await _chatter(request)
+    if user is None:
+        if not guest.guests_on():
+            raise HTTPException(status_code=401, detail="Not signed in")
+        return {"kind": "visitor", "name": None, "free_left": get_settings().app.guest_free_messages,
+                "has_whatsapp": False}
+    return {"kind": "guest" if is_guest else "member", "name": None if is_guest else user.name,
+            "free_left": guest.free_left(user) if is_guest else None,
+            "has_whatsapp": bool(user.phone_number)}
+
+
 @router.post("/messages", response_model=dict)
-async def send_message(body: SendRequest, user: User = CurrentUser) -> dict[str, Any]:
+async def send_message(body: SendRequest, request: Request, response: Response) -> dict[str, Any]:
+    user, is_guest = await _chatter(request)
+    if user is None:
+        if not guest.guests_on():
+            raise HTTPException(status_code=401, detail="Not signed in")
+        try:
+            user = await guest.start_guest(_client_ip(request))
+        except guest.GuestsFull as error:
+            raise HTTPException(status_code=403, detail=SIGN_IN_REQUIRED) from error
+        guest.issue_guest_cookie(response, user.id)
+        is_guest = True
     if not await rate_limit.check_and_increment(f"chat:{user.id}", MESSAGES_PER_MINUTE, 60):
         raise HTTPException(status_code=429, detail="Too many messages. Please wait a minute.")
-    return await _call("POST", "messages", SEND_TIMEOUT_SECONDS, {"user_id": str(user.id), "text": body.text})
+    if is_guest and not await guest.count_message(user):
+        raise HTTPException(status_code=403, detail=SIGN_IN_REQUIRED)
+    reply = await _call("POST", "messages", SEND_TIMEOUT_SECONDS, {"user_id": str(user.id), "text": body.text})
+    if is_guest:
+        reply["free_left"] = max(guest.free_left(user) - 1, 0)   # `user` was read before this message counted
+    return reply
 
 
 @router.get("/messages", response_model=dict)
-async def get_messages(user: User = CurrentUser) -> dict[str, Any]:
+async def get_messages(request: Request) -> dict[str, Any]:
+    user, _ = await _chatter(request)
+    if user is None:
+        if not guest.guests_on():
+            raise HTTPException(status_code=401, detail="Not signed in")
+        return {"messages": []}
     return await _call("GET", f"messages/{user.id}", READ_TIMEOUT_SECONDS)
 
 
 @router.get("/waiting", response_model=dict)
-async def get_waiting(user: User = CurrentUser) -> dict[str, Any]:
+async def get_waiting(request: Request) -> dict[str, Any]:
+    user, _ = await _chatter(request)
+    if user is None:
+        if not guest.guests_on():
+            raise HTTPException(status_code=401, detail="Not signed in")
+        return {"items": []}
     return await _call("GET", f"waiting/{user.id}", READ_TIMEOUT_SECONDS)

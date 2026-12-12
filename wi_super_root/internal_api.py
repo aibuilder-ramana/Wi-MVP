@@ -16,6 +16,7 @@ Meta webhook, so private networking alone is not the boundary.
                                                answered in the same conversation, returned
     GET    /internal/web/messages/{user_id}    the conversation's latest messages, for the website
     GET    /internal/web/waiting/{user_id}     what Wi is waiting on the user for (open items)
+    POST   /internal/accounts/merge            wi-web-service: fold one account into another (accounts.py)
     DELETE /internal/users/{user_id}           wi-web-service: delete the account everywhere
     DELETE /internal/users/by-phone/{phone}    wi-web-service ops: the same, by phone number
 
@@ -266,10 +267,7 @@ async def _web_user(user_id: uuid.UUID) -> User:
         user = await session.get(User, user_id)
     if user is None:
         raise HTTPException(status_code=404, detail="no such user")
-    if not user.phone_number:
-        # The conversation, its lock and the feature flags are all keyed by the number.
-        raise HTTPException(status_code=409, detail="no_whatsapp")
-    return user
+    return user   # with or without a WhatsApp number: the conversation is keyed by the account
 
 
 def _web_messages(reply: AgentReply) -> list[dict[str, object]]:
@@ -351,6 +349,24 @@ async def delete_account_everywhere(user: User | None, phone_number: str | None)
         await session.commit()
     logger.info("account deleted everywhere user_id=%s", user.id)
     return {"status": "ok", "had_account": True}
+
+
+class MergeRequest(BaseModel):
+    from_user_id: uuid.UUID
+    into_user_id: uuid.UUID
+
+
+@router.post("/accounts/merge", response_model=dict)
+async def merge_accounts(body: MergeRequest) -> dict[str, object]:
+    """wi-web-service: two accounts turned out to be one person (a guest
+    signing in with Google, or a Google account registering a WhatsApp
+    number that already has an account) - fold `from` into `into`."""
+    from wi_super_root import accounts  # noqa: PLC0415 - accounts imports this module
+
+    try:
+        return await accounts.merge(body.from_user_id, body.into_user_id)
+    except accounts.MergeRefused as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
 
 
 @router.delete("/users/{user_id}", response_model=dict)

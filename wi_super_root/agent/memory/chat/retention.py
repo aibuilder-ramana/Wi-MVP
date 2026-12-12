@@ -220,6 +220,16 @@ async def _sweep_tables(now: datetime) -> tuple[int, int, int, int]:
     return drafts, previews, memories, contexts
 
 
+async def _sweep_guests(now: datetime) -> int:
+    from wi_super_root import accounts  # noqa: PLC0415 - accounts imports the agent graph
+
+    try:
+        return await accounts.sweep_guests(now)
+    except Exception:
+        logger.warning("guest sweep failed", exc_info=True)
+        return 0
+
+
 async def sweep(now: datetime | None = None) -> dict[str, int] | None:
     """One pass. None if another replica holds the lock."""
     now = now or datetime.now(UTC)
@@ -230,6 +240,7 @@ async def sweep(now: datetime | None = None) -> dict[str, int] | None:
             result = await _sweep_threads(now)
             (result["drafts_deleted"], result["previews_cleared"], result["memories_expired"],
              result["expert_contexts_cleared"]) = await _sweep_tables(now)
+            result["guests_deleted"] = await _sweep_guests(now)
         finally:
             await lock_session.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": _LOCK_KEY})
     logger.info("chat retention sweep done", extra=result)

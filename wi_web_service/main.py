@@ -34,8 +34,9 @@ from .api.ops import router as ops_router
 from .api.settings import router as settings_router
 from .api.usage import router as usage_router
 from .api.waitlist import router as waitlist_router
+from .api.whatsapp_number import router as whatsapp_number_router
 from .api.workspace import router as workspace_router
-from .auth import google_signin, invites, oauth, otp, rate_limit, store, swiggy_oauth
+from .auth import google_signin, guest, invites, oauth, otp, rate_limit, store, swiggy_oauth
 from .auth.google_signin import router as google_signin_router
 from .auth.oauth import AVAILABLE_SOURCES
 from .auth.session import (
@@ -146,6 +147,7 @@ app.include_router(circle_router)
 app.include_router(invite_router)
 app.include_router(usage_router)
 app.include_router(chat_router)
+app.include_router(whatsapp_number_router)
 app.include_router(waitlist_router)
 app.include_router(google_signin_router)
 app.include_router(ops_router)
@@ -186,10 +188,14 @@ async def health_check() -> dict[str, str]:
 @app.get("/", response_model=None)
 async def landing_page(request: Request) -> Response:
     """Signed in: the chat with Wi (user_front.py; the old workspace without
-    that build). Otherwise the welcome page - pick ChatGPT or WhatsApp; no
+    that build). A visitor gets the chat too while guests are on (Google
+    sign-in on, auth/guest.py): a few free messages, then Continue with
+    Google. Otherwise the welcome page - pick ChatGPT or WhatsApp; no
     sign-up form (app_ui.render_welcome_page)."""
     if await get_signed_in_user_or_none(request) is not None:
         return await user_front.page(request, "") or RedirectResponse("/workspace")
+    if guest.guests_on() and (chat := user_front.home_for_visitor()) is not None:
+        return chat
     settings = get_settings()
     return HTMLResponse(app_ui.render_welcome_page(
         settings.meta_whatsapp.display_number, settings.app.chatgpt_app_url,

@@ -4,11 +4,12 @@
 // button opens the same menu over the page.
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useState, useSyncExternalStore, type ReactNode } from "react";
 import {
   CloseIcon,
   HamburgerIcon,
   Logo,
+  LogInIcon,
   LogOutIcon,
   MessageCircleIcon,
   PanelLeftCloseIcon,
@@ -19,7 +20,8 @@ import {
   UsersIcon,
   cn,
 } from "@/components/ui";
-import { getMe, signOut, type WiMe } from "@/lib/api/wi";
+import { GOOGLE_SIGN_IN, signOut, type ChatMe } from "@/lib/api/wi";
+import { ChatterProvider, isMember, useChatter } from "./ChatterContext";
 import { useWaiting, WaitingProvider } from "./WaitingContext";
 
 const NAV = [
@@ -82,13 +84,16 @@ function Menu({
   collapsed = false,
   onToggle,
 }: {
-  me: WiMe | null;
+  me: ChatMe | null;
   onNavigate?: () => void;
   collapsed?: boolean;
   onToggle?: () => void;
 }) {
   const pathname = usePathname();
   const { items } = useWaiting();
+  const member = isMember(me);
+  // Before signing in only the chat is there; the other pages need an account.
+  const nav = member ? NAV : NAV.filter((item) => item.href === "/");
   return (
     <nav aria-label="Main" className={cn("flex h-full flex-col gap-5 py-5", collapsed ? "items-center px-2" : "px-4")}>
       {collapsed ? (
@@ -107,7 +112,7 @@ function Menu({
         </div>
       )}
       <ul className={cn("flex flex-col gap-0.5", collapsed && "items-center")}>
-        {NAV.map(({ href, label, Icon }) => {
+        {nav.map(({ href, label, Icon }) => {
           const active = isActive(pathname, href);
           return (
             <li key={href}>
@@ -145,41 +150,64 @@ function Menu({
         })}
       </ul>
       <div className="flex-1" />
-      <div className={cn("flex items-center gap-2.5 rounded-md", collapsed ? "flex-col" : "border border-border-subtle p-2.5")}>
-        <span
-          title={collapsed ? me?.name || "You" : undefined}
-          className="flex size-9 items-center justify-center rounded-pill bg-tint-blue text-sm font-bold text-text-chip"
-        >
-          {initialsOf(me?.name)}
-        </span>
-        {!collapsed && <span className="min-w-0 flex-1 truncate text-sm font-semibold text-ink">{me?.name || "You"}</span>}
-        <button
-          type="button"
-          aria-label="Sign out"
-          title="Sign out"
-          onClick={async () => {
-            await signOut();
-            // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- a wi_web_service page, not part of this app
-            window.location.href = "/login"; // the main site's login, outside this app
-          }}
-          className="flex size-9 items-center justify-center rounded-md text-text-secondary hover:bg-surface-page hover:text-ink"
-        >
-          <LogOutIcon size={18} />
-        </button>
-      </div>
+      {me && !member ? (
+        <SignInBox collapsed={collapsed} freeLeft={me.free_left} />
+      ) : (
+        <div className={cn("flex items-center gap-2.5 rounded-md", collapsed ? "flex-col" : "border border-border-subtle p-2.5")}>
+          <span
+            title={collapsed ? me?.name || "You" : undefined}
+            className="flex size-9 items-center justify-center rounded-pill bg-tint-blue text-sm font-bold text-text-chip"
+          >
+            {initialsOf(me?.name)}
+          </span>
+          {!collapsed && <span className="min-w-0 flex-1 truncate text-sm font-semibold text-ink">{me?.name || "You"}</span>}
+          <button
+            type="button"
+            aria-label="Sign out"
+            title="Sign out"
+            onClick={async () => {
+              await signOut();
+              // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- a wi_web_service page, not part of this app
+              window.location.href = "/login"; // the main site's login, outside this app
+            }}
+            className="flex size-9 items-center justify-center rounded-md text-text-secondary hover:bg-surface-page hover:text-ink"
+          >
+            <LogOutIcon size={18} />
+          </button>
+        </div>
+      )}
     </nav>
   );
 }
 
+function SignInBox({ collapsed, freeLeft }: { collapsed: boolean; freeLeft: number | null }) {
+  if (collapsed) {
+    return (
+      <a href={GOOGLE_SIGN_IN} aria-label="Sign in with Google" title="Sign in with Google"
+         className="flex size-11 items-center justify-center rounded-md bg-brand-blue text-white no-underline">
+        <LogInIcon size={18} />
+      </a>
+    );
+  }
+  return (
+    <div className="flex flex-col gap-2.5 rounded-md border border-border-subtle p-3">
+      <p className="caption m-0 text-text-secondary">
+        {freeLeft ? `${freeLeft} free ${freeLeft === 1 ? "message" : "messages"} to try Wi. ` : ""}
+        Sign in to keep your chat, connect Gmail and Calendar, and get reminders.
+      </p>
+      <a href={GOOGLE_SIGN_IN}
+         className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-brand-blue px-4 text-sm font-semibold text-white no-underline hover:text-white">
+        <LogInIcon size={16} /> Sign in with Google
+      </a>
+    </div>
+  );
+}
+
 function Frame({ children }: { children: ReactNode }) {
-  const [me, setMe] = useState<WiMe | null>(null);
+  const { me } = useChatter();
   const [open, setOpen] = useState(false);
   // The static page is built expanded (server snapshot); the browser's choice applies on hydration.
   const collapsed = useSyncExternalStore(subscribeCollapsed, collapsedSnapshot, () => false);
-
-  useEffect(() => {
-    getMe().then(setMe, () => {});   // a 401 sends the browser to /login (lib/api/client.ts)
-  }, []);
 
   const toggle = () => setCollapsedEverywhere(!collapsed);
 
@@ -232,8 +260,10 @@ function Frame({ children }: { children: ReactNode }) {
 
 export function WiShell({ children }: { children: ReactNode }) {
   return (
-    <WaitingProvider>
-      <Frame>{children}</Frame>
-    </WaitingProvider>
+    <ChatterProvider>
+      <WaitingProvider>
+        <Frame>{children}</Frame>
+      </WaitingProvider>
+    </ChatterProvider>
   );
 }

@@ -17,7 +17,7 @@ export class ApiError extends Error {
 }
 
 function messageForCode(code: string | undefined, status: number): string {
-  if (code === "no_whatsapp") return "Send Wi a message on WhatsApp first - this chat is the same conversation.";
+  if (code === "sign_in_required") return "Sign in with Google to keep chatting with Wi - it's free.";
   return status === 429 ? "Too many requests. Please wait a moment." : "Something went wrong. Please try again.";
 }
 

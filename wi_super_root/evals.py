@@ -64,6 +64,9 @@ class Turn:
     asking_tools: list[str] = field(default_factory=list)
     # Words the reply must contain (checked case-insensitively).
     expect_in_answer: str = ""
+    # The account's WhatsApp number for this turn; "" = a website account
+    # without one (signed in with Google, or a guest).
+    from_number: str = FROM_NUMBER
 
 
 @dataclass
@@ -182,6 +185,12 @@ CASES: list[EvalCase] = [
     # --- Nudges (reminders) vs the calendar / upcoming-events tools. The
     # manage_reminders tool answers "temporarily unavailable" when the number
     # isn't allowlisted, which still counts as the model choosing it.
+    # A website account with no WhatsApp number: the reminder tool still
+    # runs and its answer asks for the number (reminders arrive on WhatsApp).
+    EvalCase("no_number_reminder_asks_for_whatsapp", [
+        Turn("Remind me tomorrow at 9am to pay rent", expect_any_of=["manage_reminders"],
+             forbid=["get_answer", "confirm_pending"], expect_in_answer="WhatsApp", from_number=""),
+    ]),
     EvalCase("nudge_remind_me_is_a_reminder_not_a_calendar_event", [
         Turn("Remind me to call mom tomorrow at 3pm",
              expect_any_of=["manage_reminders"],
@@ -223,6 +232,7 @@ CASES: list[EvalCase] = [
 
 async def _run_turn(turn: Turn) -> dict[str, Any]:
     graph = get_agent_graph(include_reminders=True)   # the nudge_* cases need the reminder tool
+    from_number = turn.from_number
     # A fresh thread_id per turn - the graph now requires one (checkpointer
     # is always attached, see graph.py), and this suite's own design
     # intent is isolated single-message turns, not threaded conversation
@@ -238,9 +248,9 @@ async def _run_turn(turn: Turn) -> dict[str, Any]:
         # Calendar or their phone's country - user/timezone.py): without one
         # the agent asks "which city are you in?" before any calendar or
         # reminder tool, which is not what these cases test.
-        {"messages": [("user", message)], "user_id": USER_ID, "from_number": FROM_NUMBER,
+        {"messages": [("user", message)], "user_id": USER_ID, "from_number": from_number,
          "timezone": "Asia/Kolkata"},
-        config={"configurable": {"user_id": USER_ID, "from_number": FROM_NUMBER, "thread_id": str(uuid.uuid4())}},
+        config={"configurable": {"user_id": USER_ID, "from_number": from_number, "thread_id": str(uuid.uuid4())}},
     )
     tools_called = [
         tc["name"]

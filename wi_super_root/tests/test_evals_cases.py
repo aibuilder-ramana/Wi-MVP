@@ -249,3 +249,13 @@ async def test_clarify_run_uses_the_real_check_with_the_model_stubbed(monkeypatc
     assert [c.ask[0].key for _, c in results] == ["who_for", "who_for"]
     assert cl.print_report(results) == 1                       # "who" is about the medicine case, not the shares one
     assert "1/2 clarify second-reading cases passed; 2 asked question(s) came from it" in capsys.readouterr().out
+
+
+# --- a website account without a WhatsApp number ---------------------------------------------
+
+def test_the_no_number_reminder_case_runs_as_a_number_less_account():
+    from wi_super_root import evals
+
+    case = next(c for c in evals.CASES if c.name == "no_number_reminder_asks_for_whatsapp")
+    assert [t.from_number for t in case.turns] == [""]
+    assert all(t.from_number == evals.FROM_NUMBER for c in evals.CASES if c is not case for t in c.turns)

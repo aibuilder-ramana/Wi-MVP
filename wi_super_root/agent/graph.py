@@ -83,6 +83,16 @@ AgentGraph = CompiledStateGraph[Any, None, Any, Any]
 _graphs: dict[bool, AgentGraph] = {}
 
 
+def reminders_on_for(from_number: str) -> bool:
+    """Whether the agent gets the reminders tool. A website account with no
+    WhatsApp number gets it too while reminders are on at all: the tool then
+    tells them to add their number (reminders arrive on WhatsApp)."""
+    flags = get_data_access_settings().feature_flags
+    if not from_number:
+        return bool(flags.nudges_plumbing_enabled and flags.nudges_enabled)
+    return flags.nudges_enabled_for(from_number)
+
+
 def _prompt_with_date(include_reminders: bool) -> Callable[[AgentState], list[AnyMessage]]:
     base = build_system_prompt(include_reminders)
 
@@ -282,7 +292,7 @@ async def ainvoke_agent(  # noqa: PLR0913 - the message and what came with it
     # Only an allowlisted number gets the reminder tool and prompt; everyone
     # else is served by the unchanged agent (see FeatureFlags in
     # wi_common.config).
-    include_reminders = get_data_access_settings().feature_flags.nudges_enabled_for(from_number)
+    include_reminders = reminders_on_for(from_number)
     graph = get_agent_graph(include_reminders)
     # A run the last process didn't finish (a restart mid-tool) left a tool
     # call without a result; the model would refuse the whole thread.
@@ -499,7 +509,7 @@ async def resume_interrupted_run(user_id: uuid.UUID, from_number: str, inbound_m
     Pending tools run again from the saved state - reads, drafts and
     manage_reminders (which keys its writes off inbound_message_id) are
     safe to repeat - except _NOT_REPEATED_ON_RESUME."""
-    include_reminders = get_data_access_settings().feature_flags.nudges_enabled_for(from_number)
+    include_reminders = reminders_on_for(from_number)
     graph = get_agent_graph(include_reminders)
     config = _run_config(user_id, from_number, inbound_message_id)
     snapshot = await graph.aget_state(config)
@@ -518,6 +528,14 @@ async def resume_interrupted_run(user_id: uuid.UUID, from_number: str, inbound_m
 _HISTORY_WRITE_TIMEOUT_SECONDS = 5.0
 
 
+async def append_to_thread(user_id: uuid.UUID, from_number: str, messages: list[BaseMessage]) -> None:
+    """Adds messages to the end of the account's thread (accounts.merge: the
+    words of an account folded into this one). Raises on failure."""
+    graph = get_agent_graph(reminders_on_for(from_number))
+    await _repair(graph, user_id)
+    await graph.aupdate_state({"configurable": {"thread_id": str(user_id)}}, {"messages": messages})
+
+
 async def record_assistant_message(user_id: uuid.UUID, from_number: str, text: str) -> None:
     """Adds a message the agent did not write - the reply to a button tap,
     which is handled outside the graph - to the account's thread.
@@ -529,7 +547,7 @@ async def record_assistant_message(user_id: uuid.UUID, from_number: str, text: s
     outcome removes the stale question (0 of 48 misrouted).
 
     Best effort: a failure here must never affect the tap that was handled."""
-    include_reminders = get_data_access_settings().feature_flags.nudges_enabled_for(from_number)
+    include_reminders = reminders_on_for(from_number)
     try:
         graph = get_agent_graph(include_reminders)
         await _repair(graph, user_id)

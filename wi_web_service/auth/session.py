@@ -96,6 +96,12 @@ async def revoke_sessions(request: Request) -> None:
             user.sessions_revoked_at = datetime.now(UTC)
 
 
+def _is_guest(user: User) -> bool:
+    """A guest account (auth/guest.py) never has a session: it signs in with
+    Google first. Checked here too, so no session can ever stand for one."""
+    return bool((getattr(user, "preferences", None) or {}).get("guest"))
+
+
 async def get_signed_in_user_or_none(request: Request) -> User | None:
     """Same lookup as get_current_user, but returns None instead of raising
     on any failure (missing cookie, bad signature, expired, deleted user) -
@@ -113,7 +119,7 @@ async def get_signed_in_user_or_none(request: Request) -> User | None:
     async with db_manager.session() as session:
         result = await session.execute(select(User).where(User.id == user_id))
         user: User | None = result.scalar_one_or_none()
-    if user is None or _revoked(user, issued_at):
+    if user is None or _revoked(user, issued_at) or _is_guest(user):
         return None
     return user
 
@@ -137,6 +143,8 @@ async def get_current_user(request: Request) -> User:
         raise HTTPException(status_code=401, detail="Session refers to a deleted account")
     if _revoked(user, issued_at):
         raise HTTPException(status_code=401, detail="Signed out")
+    if _is_guest(user):
+        raise HTTPException(status_code=401, detail="Not signed in")
     return user
 
 
