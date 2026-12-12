@@ -26,6 +26,7 @@ import {
   DayChips,
   GroundingNote,
   InfoCard,
+  JoinCard,
   LearnedItem,
   PromptChips,
   ProposedRule,
@@ -324,9 +325,19 @@ function CalendarPiecesDemo() {
   const [hours, setHours] = useState({ start: 9 * 60, end: 18 * 60 });
   return (
     <>
-      <Frame title="NextConsultationCard" note="The next consultation; STARTING SOON within 10 minutes. Texts arrive formatted.">
-        <div className="px-5">
+      <Frame title="NextConsultationCard" note="The next consultation; STARTING SOON within 10 minutes. While the Meet room is open, the footer action is the link. Texts arrive formatted.">
+        <div className="flex flex-col gap-3 px-5">
           <NextConsultationCard when="NEXT · TODAY 4:00 PM" name="Kevin Patel" topic="Hiring your first engineers" duration="30 min" price="$90" onOpen={noop} />
+          <NextConsultationCard when="STARTING SOON" name="Kevin Patel" topic="Hiring your first engineers" duration="30 min" price="$90" onOpen={noop} join={{ state: "open", meetUrl: "https://meet.google.com/abc-defg-hij" }} />
+        </div>
+      </Frame>
+
+      <Frame title="JoinCard" note="The Meet room, decided by the server: disabled before it opens, the link while open, then ended or canceled.">
+        <div className="flex flex-col gap-3 px-5">
+          <JoinCard state="not_yet" opensAt="2026-12-10T15:10:00Z" meetUrl={null} />
+          <JoinCard state="open" opensAt="2026-12-10T15:10:00Z" meetUrl="https://meet.google.com/abc-defg-hij" />
+          <JoinCard state="closed" opensAt="2026-12-10T15:10:00Z" meetUrl={null} />
+          <JoinCard state="canceled" opensAt="2026-12-10T15:10:00Z" meetUrl={null} />
         </div>
       </Frame>
 

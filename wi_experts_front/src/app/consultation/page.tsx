@@ -5,11 +5,13 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { useRequireSession } from "@/components/app/AppShell";
+import { useChatEvents } from "@/lib/chats/use-events";
 import {
   Avatar,
   Badge,
   Button,
   Callout,
+  JoinCard,
   Screen,
   ScreenHeader,
   Sheet,
@@ -23,6 +25,7 @@ import { useExpertAreaGuard } from "@/lib/expert/use-guard";
 import { formatDuration } from "@/lib/onboarding/pricing";
 import { cancelWhen, consultationWhen } from "@/lib/calendar/format";
 import { cancelConsultation, loadConsultation, useCalendar } from "@/lib/calendar/store";
+import { useJoin } from "@/lib/calendar/use-join";
 
 export default function ConsultationPage() {
   return (
@@ -45,11 +48,13 @@ function LoadingScreen() {
 function ConsultationRoute() {
   const router = useRouter();
   const session = useRequireSession();
+  useChatEvents(session.status === "ready");
   const expert = useExpertAreaGuard();
   const id = useSearchParams().get("id") ?? "";
   const enabled = expert.expert?.features.calendar ?? false;
   const state = useCalendar();
   const consultation = state.consultation?.id === id ? state.consultation : null;
+  const join = useJoin(consultation?.chat_id ?? null, consultation?.id ?? null, consultation?.join ?? null);
   const [cancelOpen, setCancelOpen] = useState(false);
 
   useEffect(() => {
@@ -101,15 +106,15 @@ function ConsultationRoute() {
   const firstName = consultation.client_name.split(" ")[0];
   const chatHref = consultation.chat_id ? `/chat?c=${encodeURIComponent(consultation.chat_id)}` : undefined;
 
-  // Before or during the call: join the Meet when Google made one (D37), else open the chat.
+  // The Meet room when there is one (D41); otherwise the chat, as before.
   const upcoming = consultation.stage !== "after" && consultation.status !== "canceled";
-  const footer = !upcoming
-    ? undefined
-    : consultation.meet_url
-      ? <Button href={consultation.meet_url} external>Join Google Meet</Button>
-      : chatHref
-        ? <Button href={chatHref}>Open chat</Button>
-        : undefined;
+  const footer = join ? (
+    <JoinCard state={join.state} opensAt={join.opens_at} meetUrl={join.meet_url} />
+  ) : !upcoming ? (
+    undefined
+  ) : chatHref ? (
+    <Button href={chatHref}>Open chat</Button>
+  ) : undefined;
 
   async function confirmCancel() {
     const updated = await cancelConsultation(consultation!.id);

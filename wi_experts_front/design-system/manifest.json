@@ -39,6 +39,7 @@
     "components/NavRow/README.md",
     "components/NewMessagesButton/README.md",
     "components/NextConsultationCard/README.md",
+    "components/JoinCard/README.md",
     "components/NudgeCard/README.md",
     "components/OtpInput/README.md",
     "components/PhoneField/README.md",
@@ -249,7 +250,12 @@
     {
       "name": "NextConsultationCard",
       "group": "Containers",
-      "summary": "The expert's next consultation: blue border, when, who and topic, duration · price, Open."
+      "summary": "The expert's next consultation: blue border, when, who and topic, duration · price, and Open or Join while the room is open."
+    },
+    {
+      "name": "JoinCard",
+      "group": "Status",
+      "summary": "The Meet room of a consultation, decided by the server: disabled before it opens, the link while open, then ended or canceled."
     },
     {
       "name": "NudgeCard",
