@@ -113,3 +113,21 @@ def test_a_full_wi_says_so_and_creates_nothing(live_db, client, mock_mode, monke
 def test_google_saying_no_goes_back_to_sign_in(live_db, client, mock_mode):  # noqa: F811
     url = _start(client, "asha@example.com")
     assert _error(client.get(url + "&error=access_denied", follow_redirects=False)) == "failed"
+
+
+@requires_db
+def test_sign_in_can_share_connect_googles_callback_address(live_db, client, mock_mode, monkeypatch):  # noqa: F811
+    # Only Connect Google's /auth/callback is registered in the Google client: sign-in comes back there too.
+    monkeypatch.setattr(mock_mode, "google_signin_redirect_uri", "https://beta.getwi.app/auth/callback")
+    start = client.get("/auth/google", params={"mock_email": "shared@example.com"}, follow_redirects=False)
+    location = start.headers["location"]
+    assert location.startswith("/auth/callback?")
+    response = client.get(location, follow_redirects=False)
+    assert response.status_code == 303 and response.headers["location"] == "/"
+    assert client.get("/api/chat/me").json()["kind"] == "member"
+
+
+def test_only_sign_ins_signed_state_is_taken_for_a_sign_in():
+    assert not google_signin.is_signin_state(None)
+    assert not google_signin.is_signin_state("random-connect-google-state")
+    assert google_signin.is_signin_state(google_signin._issue_state("n", None))

@@ -6,6 +6,8 @@ those is still /connect/google.
 
     GET /auth/google            -> 307 to Google (mock mode: straight to the callback)
     GET /auth/google/callback   -> the session cookie and 303 to / (the chat),
+                                   (or /auth/callback, Connect Google's address, when
+                                   GOOGLE_SIGNIN_REDIRECT_URI is that one: main.py hands it here)
                                    or 303 to /login?error=failed|full
 
 Which account: the Wi user that already has this Google account connected
@@ -87,6 +89,13 @@ def _issue_state(nonce: str, mock_email: str | None) -> str:
     if mock_email:
         claims["mock_email"] = mock_email
     return jwt.encode(claims, get_settings().session.secret_key, algorithm="HS256")
+
+
+def is_signin_state(state: str | None) -> bool:
+    """Whether a Google callback belongs to sign-in: Connect Google's
+    /auth/callback may be the sign-in's return address as well, and only
+    sign-in's state is this signed token."""
+    return _read_state(state) is not None
 
 
 def _read_state(state: str | None) -> dict[str, Any] | None:

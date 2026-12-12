@@ -324,9 +324,13 @@ async def google_callback(
     request: Request,
     background_tasks: BackgroundTasks,
     code: str | None = Query(None, max_length=2048),
-    state: str | None = Query(None, max_length=256),
+    state: str | None = Query(None, max_length=512),
     error: str | None = Query(None, max_length=200),
 ) -> HTMLResponse | RedirectResponse:
+    # Continue with Google comes back here too (GOOGLE_SIGNIN_REDIRECT_URI may
+    # be this same registered address): its state is google_signin's signed token.
+    if google_signin.is_signin_state(state):
+        return await google_signin.callback(request, state=state, code=code, error=error)
     if error:
         return HTMLResponse(ui.render_error_page(f"Google returned an error: {error}"), status_code=400)
     if not code or not state:
