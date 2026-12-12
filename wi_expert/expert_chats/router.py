@@ -15,6 +15,8 @@ Behind EXPERT_CHATS_ENABLED: off, every route is a 404.
     POST /api/chats/{id}/typing                 "is typing" to the other side
     POST /api/chats/{id}/arrive                 the user's first arrival: the twin's first reply
     GET  /api/chats/{id}/expert                 the expert's public profile and consultations
+    GET  /api/chats/{id}/consultations/{consultation_id}/join
+                                                the Meet room state, for the user or the expert
     POST /api/chats/{id}/consultation           start the simulated consultation
     POST /api/chats/{id}/slots/{message_id}     pick one of the three times
 
@@ -26,15 +28,18 @@ a failure to publish never fails the request. Never log message text.
 """
 import logging
 import uuid
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from wi_common.db.models import User
+from wi_common.db.models import ExpertConsultation, User
 from wi_common.db.session import db_manager
 from wi_expert.config import get_settings
 from wi_expert.expert_calendar import google as google_calendar
 from wi_expert.expert_calendar import to_teach as to_teach_view
+from wi_expert.expert_calendar.join import join_state
+from wi_expert.expert_calendar.schemas import JoinOut
 from wi_expert.expert_onboarding.router import fail
 
 from ..auth import CurrentUser
@@ -268,6 +273,27 @@ async def expert(chat_id: str, user: User = CurrentUser) -> ExpertProfileOut:
         return await expert_profile.load_expert_profile(session, access.chat)
 
 
+@router.get("/{chat_id}/consultations/{consultation_id}/join", response_model=JoinOut)
+async def consultation_join(chat_id: str, consultation_id: str, user: User = CurrentUser) -> JoinOut:
+    """The Meet room state of one consultation, for either side of the chat.
+    The link travels only while the room is open; a consultation without Meet
+    has nothing to join (404)."""
+    chat_uuid = parse_chat_id(chat_id)
+    try:
+        consultation_uuid = uuid.UUID(consultation_id)
+    except ValueError:
+        fail(404, "consultation_not_found")
+    async with db_manager.session() as session:
+        await load_chat_for(session, user, chat_uuid)
+        consultation = await session.get(ExpertConsultation, consultation_uuid)
+        if consultation is None or consultation.chat_id != chat_uuid:
+            fail(404, "consultation_not_found")
+        out = join_state(consultation, datetime.now(UTC))
+    if out is None:
+        fail(404, "join_unavailable")
+    return out
+
+
 @router.post("/{chat_id}/consultation", response_model=ConsultationOut)
 async def start_consultation(chat_id: str, body: ConsultationIn, user: User = CurrentUser) -> ConsultationOut:
     """Simulated: the twin's pending bubble now; about a second later its fixed text and
@@ -310,5 +336,6 @@ async def pick_slot(chat_id: str, message_id: str, body: PickIn, user: User = Cu
         await events.safely("consultation_changed", events.consultation_changed(
             access.expert_user_id, str(outcome.consultation.id),
             str(outcome.consultation.chat_id) if outcome.consultation.chat_id else None, "booked",
+            also_user_id=outcome.consultation.user_id,
         ))
     return out

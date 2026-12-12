@@ -83,6 +83,7 @@ _ROWS: tuple[tuple[str, str, str, Auth, tuple[Mark, ...]], ...] = (
     ("GET", "/api/chats/{chat_id}", "expert_chats", Auth.USER, ()),
     ("POST", "/api/chats/{chat_id}/arrive", "expert_chats", Auth.USER, ()),
     ("POST", "/api/chats/{chat_id}/consultation", "expert_chats", Auth.USER, ()),
+    ("GET", "/api/chats/{chat_id}/consultations/{consultation_id}/join", "expert_chats", Auth.USER, ()),
     ("GET", "/api/chats/{chat_id}/expert", "expert_chats", Auth.USER, ()),
     ("GET", "/api/chats/{chat_id}/messages", "expert_chats", Auth.USER, ()),
     ("POST", "/api/chats/{chat_id}/messages", "expert_chats", Auth.USER, ()),

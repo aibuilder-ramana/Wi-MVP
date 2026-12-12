@@ -578,12 +578,22 @@ def test_a_booking_gets_the_meet_link_saved_and_sent_in_the_chat(live_db, client
         select(ExpertChatMessage).where(ExpertChatMessage.chat_id == row.chat_id).order_by(ExpertChatMessage.seq.desc())
     )[0]
     assert (message.sender, message.kind) == ("system", "text")
-    assert message.body == google.meet_link_text(MEET)
-    assert message.meta == {"consultation_id": str(consultation_id)}
+    assert message.body == google.MEET_MESSAGE
+    assert message.meta == {"consultation_id": str(consultation_id), "event": "meet"}
     notified.assert_awaited_once()
-    # The expert's consultation screen gets it too.
+    # The link is handed out only inside the window (D41): move the consultation into it.
+    now = datetime.now(UTC)
+    live_db.sql("UPDATE expert_consultations SET starts_at = :s, ends_at = :e WHERE id = :id",
+                s=now - timedelta(minutes=5), e=now + timedelta(minutes=25), id=consultation_id)
     detail = _as(client, world.expert_user).get(f"/api/me/consultations/{consultation_id}")
-    assert detail.json()["meet_url"] == MEET
+    body = detail.json()
+    assert "meet_url" not in body
+    assert body["join"]["state"] == "open" and body["join"]["meet_url"] == MEET
+    # The user gets it from the endpoint, for the two sides of the chat.
+    joined = _as(client, world.consumer).get(
+        f"/api/chats/{world.chat}/consultations/{consultation_id}/join")
+    assert joined.status_code == 200
+    assert joined.json()["state"] == "open" and joined.json()["meet_url"] == MEET
 
     # A second run (a retry) never sends the link twice.
     run(_create_event(consultation_id))

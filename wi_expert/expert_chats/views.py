@@ -6,7 +6,7 @@ phone number or message text beyond what the response carries."""
 import re
 import uuid
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import and_, func, or_, select
@@ -25,6 +25,7 @@ from wi_common.db.models import (
 )
 from wi_common.utils.timezones import valid_timezone
 from wi_expert.config import get_settings
+from wi_expert.expert_calendar.join import JOIN_OPENS_BEFORE
 from wi_expert.expert_chats import rules
 
 from .access import Viewer, first_name_of
@@ -213,7 +214,7 @@ async def _consultation_needs(
     for consultation in rows:
         if consultation.chat_id is None:
             continue
-        if consultation.starts_at - timedelta(minutes=10) <= now < consultation.ends_at:
+        if consultation.starts_at - JOIN_OPENS_BEFORE <= now < consultation.ends_at:
             starting.setdefault(consultation.chat_id, consultation)
         if consultation.seen_by_expert_at is None and consultation.starts_at > now:
             unseen.setdefault(consultation.chat_id, consultation)

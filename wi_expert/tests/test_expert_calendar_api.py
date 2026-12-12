@@ -224,6 +224,9 @@ def test_the_consultation_page_seen_and_permissions(live_db, client, chats_on, c
     assert live_db.get(ExpertConsultation, consultation.id).seen_by_expert_at is not None
     assert any(channel == events.channel(world.expert_user.id) and data.startswith("event: consultation_changed")
                for channel, data in fake_redis.published)
+    # "Seen" stays the expert's business: the user does not get the event.
+    assert not any(channel == events.channel(world.consumer.id) and data.startswith("event: consultation_changed")
+                   for channel, data in fake_redis.published)
     # Another expert and a stranger do not see it.
     other_user, _ = _extra_expert(live_db, 8)
     assert _as(client, other_user).get(f"/api/me/consultations/{consultation.id}").status_code == 404
@@ -245,8 +248,9 @@ def test_canceling_writes_the_line_and_is_idempotent(live_db, client, chats_on, 
         ExpertChatMessage.chat_id == world.chat_id, ExpertChatMessage.kind == "system",
         ExpertChatMessage.meta["event"].astext == "consultation_canceled"))[0]
     assert line.body.startswith("The consultation on ") and line.body.endswith(" was canceled.")
-    assert any(channel == events.channel(world.expert_user.id) and data.startswith("event: consultation_changed")
-               for channel, data in fake_redis.published)
+    for recipient in (world.expert_user, world.consumer):
+        assert any(channel == events.channel(recipient.id) and data.startswith("event: consultation_changed")
+                   for channel, data in fake_redis.published)
     # A past consultation cannot be canceled.
     past = _consultation(live_db, world, datetime.now(UTC) - timedelta(days=1))
     assert signed.post(f"/api/me/consultations/{past.id}/cancel").status_code == 409
@@ -257,11 +261,12 @@ def test_booking_publishes_consultation_changed(live_db, client, chats_on, twin_
     world, slots = _booked_chat(live_db, client, chats_on, twin_jobs)
     fake_redis.published.clear()
     assert _booked(client, world, slots, "slot-1").status_code == 200
-    frames = [data for channel, data in fake_redis.published
-              if channel == events.channel(world.expert_user.id) and data.startswith("event: consultation_changed")]
-    assert len(frames) == 1
-    payload = json.loads(frames[0].split("\n")[1][len("data: "):])
-    assert payload["status"] == "booked" and payload["chat_id"] == world.chat
+    for recipient in (world.expert_user, world.consumer):
+        frames = [data for channel, data in fake_redis.published
+                  if channel == events.channel(recipient.id) and data.startswith("event: consultation_changed")]
+        assert len(frames) == 1
+        payload = json.loads(frames[0].split("\n")[1][len("data: "):])
+        assert payload["status"] == "booked" and payload["chat_id"] == world.chat
 
 
 @requires_db
