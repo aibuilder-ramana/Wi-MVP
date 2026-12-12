@@ -25,9 +25,13 @@ def test_login_page_loads(http):
     assert response.status_code == 200 and "text/html" in response.headers["content-type"]
 
 
-def test_a_visitor_gets_the_welcome_page(http):
+def test_a_visitor_gets_the_chat_or_the_welcome_page(http):
+    # With Google sign-in on, a visitor chats at / (free guest messages, #336);
+    # without it, the welcome page.
     response = http.get(f"{URLS['web']}/")
-    assert response.status_code == 200 and "Welcome to Wi" in response.text
+    assert response.status_code == 200 and ("Message Wi" in response.text or "Welcome to Wi" in response.text)
+    me = http.get(f"{URLS['web']}/api/chat/me")
+    assert me.status_code == 401 or me.json()["kind"] == "visitor"
 
 
 @pytest.mark.parametrize("path", ["/settings", "/workspace"])
