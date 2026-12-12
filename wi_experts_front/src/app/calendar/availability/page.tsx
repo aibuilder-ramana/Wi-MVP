@@ -113,7 +113,10 @@ function AvailabilityForm({ initial, onBack }: { initial: AvailabilityResponse; 
   const [addError, setAddError] = useState("");
 
   const timeOff = state.availability?.time_off ?? initial.time_off;
-  const timezone = state.availability?.availability?.timezone ?? state.availability?.timezone ?? initial.timezone;
+  // The hours are in this device's zone (D40): saving sends it, and it is the one shown until something is saved.
+  const deviceZone = Intl.DateTimeFormat().resolvedOptions().timeZone || undefined;
+  const timezone =
+    state.availability?.availability?.timezone ?? initial.availability?.timezone ?? deviceZone ?? initial.timezone;
 
   async function save() {
     await saveAvailability({
@@ -122,6 +125,7 @@ function AvailabilityForm({ initial, onBack }: { initial: AvailabilityResponse; 
       end_minute: endMinute,
       max_per_day: maxPerDay,
       min_notice_minutes: Number(notice),
+      timezone: deviceZone,
     });
   }
 

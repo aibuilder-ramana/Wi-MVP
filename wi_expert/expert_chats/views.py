@@ -75,6 +75,9 @@ def first_word(name: str | None) -> str | None:
     return words[0] if words else None
 
 
+EXPERT_BOOKED_PREVIEW = "Consultation booked"
+
+
 def preview_of(body: str) -> str:
     """One line of a message: the markup of the twin's Markdown dropped,
     whitespace collapsed, cut with an ellipsis."""
@@ -310,8 +313,12 @@ def _summary(row: _Row, last: ExpertChatMessage | None, unread: int, *, you_aske
     last_out = None
     if last is not None:
         mine = _is_mine(row.role, last.sender)
+        preview = preview_of(last.body)
+        if not as_user and last.kind == "system" and (last.meta or {}).get("event") == "booked":
+            # Its time is written in the user's zone (D40): the expert's list doesn't repeat it.
+            preview = EXPERT_BOOKED_PREVIEW
         last_out = LastMessage(
-            preview=preview_of(last.body), sender=last.sender,  # type: ignore[arg-type]
+            preview=preview, sender=last.sender,  # type: ignore[arg-type]
             at=last.created_at, ticks=rules.ticks_for(chat, last) if mine else None,
         )
     return ChatSummary(

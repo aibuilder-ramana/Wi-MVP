@@ -39,10 +39,11 @@ from wi_common.utils.timezones import valid_timezone
 from wi_expert.auth import CurrentUser
 from wi_expert.config import get_settings
 from wi_expert.expert_chats import actions, events, hooks, views
+from wi_expert.expert_chats.consultation import MARKET_ZONES
 from wi_expert.expert_chats.expert_profile import format_price
 from wi_expert.expert_onboarding.router import fail
 
-from . import to_teach
+from . import google, to_teach
 from .schemas import (
     AvailabilityIn,
     AvailabilityOut,
@@ -52,7 +53,6 @@ from .schemas import (
     ClientAvatar,
     ConsultationOut,
     ConsultationsPageOut,
-    GoogleCalendarOut,
     TimeOffIn,
     TimeOffOut,
     ToTeachItemOut,
@@ -82,16 +82,22 @@ async def _expert(session: AsyncSession, user: User) -> Expert:
 
 
 async def _zone(session: AsyncSession, expert: Expert) -> str:
-    """The saved availability's zone; otherwise the expert user's; otherwise UTC."""
+    """The saved availability's zone; otherwise the expert's own (see _expert_zone)."""
     availability = await session.get(ExpertAvailability, expert.id)
     if availability is not None and valid_timezone(availability.timezone):
         return availability.timezone
+    return await _expert_zone(session, expert)
+
+
+async def _expert_zone(session: AsyncSession, expert: Expert, device_zone: str | None = None) -> str:
+    """The expert's zone: their device's (sent with the availability), else their
+    user's, else their market's (D40), else UTC. Never UTC by default for a real
+    expert: their 9:00 in UTC is 4:00 AM in New York."""
     timezone = (await session.execute(select(User.timezone).where(User.id == expert.user_id))).scalar_one_or_none()
-    return timezone if timezone and valid_timezone(timezone) else "UTC"
-
-
-def _user_zone(session_zone: str | None) -> str:
-    return session_zone if session_zone and valid_timezone(session_zone) else "UTC"
+    for candidate in (device_zone, timezone, MARKET_ZONES.get(expert.market or "")):
+        if candidate and valid_timezone(candidate):
+            return candidate
+    return "UTC"
 
 
 def _availability_out(row: ExpertAvailability) -> AvailabilityOut:
@@ -139,7 +145,7 @@ def _out(row: Any, zone: str, now: datetime) -> ConsultationOut:
         duration_minutes=consultation.duration_minutes,
         price=format_price(consultation.price_minor, consultation.currency),
         price_minor=consultation.price_minor, currency=consultation.currency,
-        simulated=consultation.simulated, status=consultation.status, stage=_stage(consultation, now),
+        simulated=consultation.simulated, meet_url=consultation.meet_url, status=consultation.status, stage=_stage(consultation, now),
         seen_by_expert_at=consultation.seen_by_expert_at, canceled_at=consultation.canceled_at,
         canceled_by=consultation.canceled_by, timezone=zone,
     )
@@ -177,8 +183,7 @@ async def put_availability(body: AvailabilityIn, user: User = CurrentUser) -> Av
         fail(422, "validation", field="min_notice_minutes")
     async with db_manager.session() as session:
         expert = await _expert(session, user)
-        timezone = (await session.execute(select(User.timezone).where(User.id == expert.user_id))).scalar_one_or_none()
-        zone = _user_zone(timezone)
+        zone = await _expert_zone(session, expert, body.timezone)
         availability = await session.get(ExpertAvailability, expert.id)
         if availability is None:
             availability = ExpertAvailability(expert_id=expert.id)
@@ -254,11 +259,25 @@ async def calendar(
         return CalendarOut(
             timezone=zone,
             availability=_availability_out(availability) if availability else None,
-            google=GoogleCalendarOut(),
+            google=await google.status(session, expert),
             next=_out(next_row, zone, now) if next_row else None,
             days=[CalendarDayOut(date=day, consultations=by_day[day]) for day in sorted(by_day)],
             month=None,
         )
+
+
+@router.post("/calendar/google/disconnect", status_code=204)
+async def disconnect_google_calendar(user: User = CurrentUser) -> Response:
+    """Calendar stops using Google: the connection itself is kept (the Wi
+    agent may use it) and events already created stay in the calendar."""
+    async with db_manager.session() as session:
+        expert = await _expert(session, user)
+        expert.calendar_google_connection_id = None
+        expert_id = expert.id
+        await session.flush()
+    await google.invalidate(expert_id)
+    await google.forget_error(expert_id)
+    return Response(status_code=204)
 
 
 @router.get("/consultations", response_model=ConsultationsPageOut)
@@ -374,7 +393,10 @@ async def cancel_consultation(consultation_id: str, user: User = CurrentUser) ->
         row = await _one_row(session, expert.id, row_id)
         out = _out(row, zone, now)
         expert_user_id = expert.user_id
+        expert_id = expert.id
         chat_id = consultation.chat_id
+    await google.invalidate(expert_id)
+    google.schedule_delete(row_id)
     if line is not None and chat is not None:
         await hooks.notify_saved(chat, [line])
     await events.safely("consultation_changed", events.consultation_changed(

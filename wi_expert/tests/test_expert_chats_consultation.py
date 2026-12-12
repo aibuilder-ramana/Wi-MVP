@@ -9,6 +9,7 @@ background jobs; `_run_jobs` runs them.
 import json
 import uuid
 from datetime import UTC, datetime
+from zoneinfo import ZoneInfo
 
 import pytest
 from sqlalchemy import select
@@ -76,6 +77,21 @@ def test_today_in_the_users_zone_decides_the_first_day():
     assert options[0]["starts_at"] == "2026-12-14T10:00:00+05:30"
     assert consultation.next_slots(datetime(2026, 12, 11, 22, 0, tzinfo=UTC), "UTC")[0]["starts_at"].startswith("2026-12-14")
     assert consultation.next_slots(datetime(2026, 12, 9, 22, 0, tzinfo=UTC), "Asia/Kolkata")[0]["starts_at"].startswith("2026-12-11")
+
+
+def test_fixed_hours_are_the_experts_then_their_markets_then_the_users():
+    assert consultation.hours_zone("America/Chicago", "US", "Asia/Kolkata") == "America/Chicago"
+    assert consultation.hours_zone(None, "US", "Asia/Kolkata") == "America/New_York"
+    assert consultation.hours_zone("Not/AZone", "IN", "America/New_York") == "Asia/Kolkata"
+    assert consultation.hours_zone(None, "XX", "Asia/Kolkata") == "Asia/Kolkata"
+    assert consultation.hours_zone(None, None, None) == "UTC"
+
+
+def test_fixed_slots_can_be_labelled_in_another_zone():
+    # Wednesday 2026-12-09 12:00 UTC; the expert's 10:00 in New York is 8:30 PM in Kolkata.
+    options = consultation.next_slots(datetime(2026, 12, 9, 12, 0, tzinfo=UTC), "America/New_York", "Asia/Kolkata")
+    assert options[0]["starts_at"] == "2026-12-10T10:00:00-05:00"
+    assert options[0]["label"] == "Thu 10 Dec, 8:30 PM"
 
 
 def test_the_zone_is_the_users_then_the_experts_then_utc():
@@ -278,7 +294,27 @@ def test_the_zone_comes_from_the_user_then_the_expert(live_db, client, chats_on,
     assert _consult(client, world).status_code == 200
     _run_jobs(twin_jobs)
     slots = _slots(live_db, world.chat_id)
-    assert slots.meta["timezone"] == "Asia/Kolkata" and slots.meta["options"][0]["starts_at"].endswith("+05:30")
+    assert slots.meta["timezone"] == "Asia/Kolkata"
+    # The times are the expert's (10:00, 15:00, 17:00 in New York), labelled in the user's zone (Kolkata).
+    for option, hour in zip(slots.meta["options"], (10, 15, 17), strict=True):
+        start = datetime.fromisoformat(option["starts_at"]).astimezone(ZoneInfo("America/New_York"))
+        assert (start.hour, start.minute) == (hour, 0)
+        assert option["label"] == consultation.slot_label(start.astimezone(ZoneInfo("Asia/Kolkata")))
+
+
+@requires_db
+def test_an_expert_without_a_zone_gets_their_markets_hours(live_db, client, chats_on, twin_jobs):  # noqa: F811
+    # D7: a user in India and an expert in the US with no zone saved. The fixed times are 10:00/15:00/17:00
+    # in the US (Eastern), never the user's 10:00 (the expert's middle of the night).
+    world = _world(live_db, client, chats_on)
+    live_db.sql("UPDATE users SET timezone = NULL WHERE id = :id", id=world.expert_user.id)
+    live_db.sql("UPDATE experts SET market = 'US' WHERE id = :id", id=world.expert.id)
+    live_db.sql("UPDATE users SET timezone = 'Asia/Kolkata' WHERE id = :id", id=world.consumer.id)
+    assert _consult(client, world).status_code == 200
+    _run_jobs(twin_jobs)
+    starts = [datetime.fromisoformat(o["starts_at"]).astimezone(ZoneInfo("America/New_York"))
+              for o in _slots(live_db, world.chat_id).meta["options"]]
+    assert [(s.hour, s.minute) for s in starts] == [(10, 0), (15, 0), (17, 0)]
 
 
 @requires_db
@@ -311,10 +347,14 @@ def test_picking_a_slot_books_the_simulated_consultation(live_db, client, chats_
     assert chat.booked_simulated_at is not None
     assert chat.last_message_at == _messages(live_db, world.chat_id)[-1].created_at > last_before   # booking is news
     assert _slots(live_db, world.chat_id).meta["picked"] == "slot-2"
-    # The list shows the booking as the chat's last message, on both sides.
+    # The list shows the booking as the chat's last message, on both sides; the expert's without the
+    # user's local time (D40: they may live in another zone).
+    previews = {}
     for who in (world.consumer, world.expert_user):
         rows = [r for r in _as(client, who).get("/api/chats").json()["chats"] if r["id"] == world.chat]
-        assert rows[0]["last_message"]["preview"].startswith("Consultation booked:")
+        previews[who.id] = rows[0]["last_message"]["preview"]
+    assert previews[world.consumer.id].startswith("Consultation booked:")
+    assert previews[world.expert_user.id] == "Consultation booked"
     # Both sides are told: the slots message (now picked) and the line.
     for who in (world.consumer, world.expert_user):
         got = [json.loads(d.split("\n")[1][len("data: "):])["message"] for c, d in fake_redis.published

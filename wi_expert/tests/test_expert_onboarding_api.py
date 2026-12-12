@@ -188,18 +188,21 @@ def test_the_expert_out_carries_the_front_features(live_db, client, enabled, mon
         "twin_training": False,
         "calendar": False,
         "sources": False,
-        "google_calendar": True,    # FEATURE_GOOGLE_CONNECTORS_ENABLED is on by default
+        "google_calendar": False,   # EXPERT_GOOGLE_CALENDAR_ENABLED is off by default
     }
     monkeypatch.setattr(enabled, "expert_twin_training_enabled", True)
     monkeypatch.setattr(enabled, "expert_calendar_enabled", True)
     monkeypatch.setattr(enabled, "expert_twin_sources_enabled", True)
-    monkeypatch.setattr(get_data_access_settings().feature_flags, "google_connectors_enabled", False)
+    monkeypatch.setattr(enabled, "expert_google_calendar_enabled", True)
     assert signed.get("/api/me/expert").json()["features"] == {
         "twin_training": True,
         "calendar": True,
         "sources": True,
-        "google_calendar": False,
+        "google_calendar": True,
     }
+    # It also needs the Google connectors (on by default).
+    monkeypatch.setattr(get_data_access_settings().feature_flags, "google_connectors_enabled", False)
+    assert signed.get("/api/me/expert").json()["features"]["google_calendar"] is False
 
 
 @requires_db

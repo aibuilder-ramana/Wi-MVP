@@ -133,6 +133,8 @@ class ExpertConsultation(Base, UUIDMixin, TimestampMixin):
     # The event in the expert's Google Calendar (block C); created here so the
     # table is not migrated twice.
     google_event_id: Mapped[str | None] = mapped_column(String(1024), nullable=True)
+    # Its Google Meet link (D37), from the same event; NULL without Google.
+    meet_url: Mapped[str | None] = mapped_column(String(300), nullable=True)
 
     __table_args__ = (
         CheckConstraint(_one_of("status", CONSULTATION_STATUSES), name="ck_expert_consultations_status"),
