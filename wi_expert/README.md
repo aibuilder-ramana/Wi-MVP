@@ -23,6 +23,9 @@ browser --> wi-web-service (sessions, CSRF, screens) --gate--> wi-expert --> Pos
 - **Who the user is.** wi-expert authenticates no browser. For a signed-in route the gate sends the user
   it resolved from the session in `X-Wi-User-Id`; `auth.py` trusts it only with a valid token and reads
   the `User` row. Use `CurrentUser` (required) or `get_signed_in_user_or_none` (Google's return trip).
+- **What it calls.** wi-super-root's `GET /internal/web/messages/{user_id}` (service token,
+  `ADMIN_SUPER_ROOT_URL`), to read the user's conversation with Wi before the twin's first reply
+  (`expert_chats/wi_history.py`, D35; off unless `EXPERT_HANDOFF_HISTORY_ENABLED`).
 - **Request id.** The gate's `X-Request-Id` is on every log line of that request (`request_id.py`) and the
   OpenTelemetry trace propagates, so one id finds the request in both services.
 

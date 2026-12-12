@@ -20,6 +20,8 @@ type ButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "children"> & {
   hint?: string;
   /** Renders a link styled as this button. */
   href?: string;
+  /** `href` is a page of the site outside this app (e.g. the Wi app at "/"): a plain <a>, no base path. */
+  external?: boolean;
 };
 
 const base =
@@ -57,6 +59,7 @@ export function Button({
   busy = false,
   hint,
   href,
+  external = false,
   disabled,
   className,
   type = "button",
@@ -80,9 +83,15 @@ export function Button({
   );
 
   const control = href ? (
-    <Link href={href} className={classes}>
-      {content}
-    </Link>
+    external ? (
+      <a href={href} className={classes}>
+        {content}
+      </a>
+    ) : (
+      <Link href={href} className={classes}>
+        {content}
+      </Link>
+    )
   ) : (
     <button type={type} disabled={isDisabled} aria-busy={busy || undefined} className={classes} {...rest}>
       {content}

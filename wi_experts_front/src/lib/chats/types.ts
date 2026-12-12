@@ -11,7 +11,7 @@ export interface Avatar {
 
 export interface LastMessage {
   preview: string;
-  /** "wi" and a null `at` only on the fixed preview of the Wi agent row. */
+  /** "wi" only in the Wi agent row (the server's fixed preview has a null `at`). */
   sender: "user" | "twin" | "expert" | "system" | "wi";
   at: string | null;
   /** Only on my own messages. */
