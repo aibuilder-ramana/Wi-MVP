@@ -5,6 +5,7 @@
 // WhatsApp show up here too (read again every POLL_MS while the tab is open).
 import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { ArrowUpIcon, ChatMarkdown, ClockIcon, Logo, Spinner, cn } from "@/components/ui";
+import { buttonSecondary } from "@/components/wi/parts";
 import { useWaiting } from "@/components/wi/WaitingContext";
 import { ApiError } from "@/lib/api/client";
 import { getMe, getWiHistory, sendToWi, type WiButton, type WiWaitingItem } from "@/lib/api/wi";
@@ -44,6 +45,7 @@ export default function WiChat() {
   const [draft, setDraft] = useState("");
   const [name, setName] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);   // the earlier messages couldn't be read
   const endRef = useRef<HTMLDivElement>(null);
   const sendingRef = useRef(false);
 
@@ -52,9 +54,12 @@ export default function WiChat() {
     try {
       const server = await getWiHistory();
       if (!sendingRef.current) setMessages((local) => mergeHistory(server, local));
+      setFailed(false);
     } catch (error) {
       if (error instanceof ApiError && error.code === "no_whatsapp") {
         setNotice("Link your WhatsApp number to chat with Wi here: send Wi a message on WhatsApp first.");
+      } else {
+        setFailed(true);
       }
     } finally {
       setLoaded(true);
@@ -133,31 +138,42 @@ export default function WiChat() {
             )}
 
             {empty && (
-              <div className="flex flex-col items-center gap-3 pt-[12vh] text-center">
-                <Logo size={56} alt="" />
-                <h1 className="m-0 font-display text-[32px] font-bold leading-tight">
-                  {greeting()}
-                  {name ? `, ${name.split(" ")[0]}` : ""}
-                </h1>
-                <p className="body-lg m-0 text-text-secondary">Ask anything, or hand Wi something to take care of.</p>
-                <div className="flex flex-wrap justify-center gap-2 pt-4">
-                  {SUGGESTIONS.map((s) => (
-                    <button
-                      key={s}
-                      type="button"
-                      onClick={() => void send(s)}
-                      className="min-h-touch rounded-pill border border-border-control bg-surface-card px-4 text-sm text-ink hover:border-brand-blue"
-                    >
-                      {s}
-                    </button>
-                  ))}
+              <div className="flex items-start gap-3">
+                <Logo size={28} alt="Wi" className="mt-0.5 shrink-0" />
+                <div className="flex min-w-0 flex-1 flex-col gap-3">
+                  <p className="body m-0 text-ink">
+                    {greeting()}
+                    {name ? `, ${name.split(" ")[0]}` : ""}! Ask me anything, or hand me something to take care of. This is
+                    the same chat as your WhatsApp.
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    {SUGGESTIONS.map((s) => (
+                      <button
+                        key={s}
+                        type="button"
+                        onClick={() => void send(s)}
+                        className="min-h-touch rounded-pill border border-border-control bg-surface-card px-4 text-sm text-ink hover:border-brand-blue"
+                      >
+                        {s}
+                      </button>
+                    ))}
+                  </div>
                 </div>
+              </div>
+            )}
+
+            {failed && (
+              <div className="caption flex items-center gap-3 rounded-md bg-warning-tint px-4 py-2 text-warning-ink" role="status">
+                <span className="flex-1">Your earlier messages didn&apos;t load.</span>
+                <button type="button" onClick={() => void load()} className={buttonSecondary}>
+                  Try again
+                </button>
               </div>
             )}
 
             {notice && <p className="caption rounded-md bg-warning-tint px-4 py-3 text-warning-ink">{notice}</p>}
 
-            {!empty && items.length > 0 && <WaitingStrip items={items} onTap={(b) => void send(b.id, b.title)} disabled={sending} />}
+            {items.length > 0 && <WaitingStrip items={items} onTap={(b) => void send(b.id, b.title)} disabled={sending} />}
 
             {messages.map((m) =>
               m.role === "user" ? (
