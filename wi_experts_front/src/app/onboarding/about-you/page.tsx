@@ -97,9 +97,11 @@ export default function AboutYou() {
         </>
       }
     >
-      <div className="-mb-3">
-        <Badge variant="optional">Optional</Badge>
-      </div>
+      {!expert.features?.onboarding_v2 && (
+        <div className="-mb-3">
+          <Badge variant="optional">Optional</Badge>
+        </div>
+      )}
       <ScreenTitle
         title={firstName ? `Tell us about you, ${firstName}` : "Tell us about you"}
         intro={

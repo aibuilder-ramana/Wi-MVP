@@ -115,15 +115,19 @@ export default function LinkedInOrResume() {
         header={<ScreenHeader label="Join Wi as an expert" progress={progress} />}
         footer={
           resumeMode ? (
-            <Button variant="link" onClick={() => setResumeMode(false)}>
-              Back to LinkedIn
-            </Button>
+            <>
+              <Button disabled={busy !== null} busy={busy === "resume"} onClick={() => inputRef.current?.click()}>
+                Upload your résumé
+              </Button>
+              <Button variant="link" disabled={busy !== null} onClick={() => setResumeMode(false)}>
+                Back to LinkedIn
+              </Button>
+            </>
           ) : (
             <>
               <Button
                 disabled={!validUrl || busy !== null}
                 busy={busy === "pasted"}
-                hint={url.trim() === "" ? "Paste your LinkedIn profile or upload your résumé" : undefined}
                 onClick={() => void saveUrl(validUrl, true)}
               >
                 Continue with LinkedIn
@@ -167,7 +171,7 @@ export default function LinkedInOrResume() {
               <SelectableCard
                 key={guess}
                 title={shortLinkedinUrl(guess)}
-                detail={busy === guess ? "Reading your profile…" : "Tap to use this profile"}
+                detail={busy === guess ? "Reading your profile…" : undefined}
                 state={busy === guess ? "selected" : "default"}
                 onClick={() => busy === null && void saveUrl(guess)}
               />

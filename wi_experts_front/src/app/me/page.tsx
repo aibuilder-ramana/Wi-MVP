@@ -5,7 +5,7 @@
 // never sent to the onboarding from here. With chats off (404) this is the expert area as
 // it was before chats: no footer and its own onboarding guard.
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { AppShell } from "@/components/app/AppShell";
 import { AppTabBar } from "@/components/app/AppTabBar";
 import {
@@ -97,7 +97,7 @@ function ExpertArea({ chats }: { chats: boolean }) {
     <Screen
       header={<ScreenHeader label={label} logo={!chats} menuItems={menuItems} />}
       nav={nav}
-      footer={<Footer expert={expert} verified={verified} todo={todo.length > 0} v2={v2} />}
+      footer={footerFor(expert, verified, todo.length > 0, v2)}
     >
       <div className="flex flex-col items-start gap-2">
         <h1 className="h1 m-0 text-ink">{name}</h1>
@@ -233,7 +233,9 @@ function ladder(expert: ExpertOut, verified: boolean, pending: boolean): SetupSt
   ];
 }
 
-function Footer({ expert, verified, todo, v2 }: { expert: ExpertOut; verified: boolean; todo: boolean; v2: boolean }) {
+/** The sticky footer, or undefined when there is nothing to ask for (a bare
+ * <Footer/> element would still render the empty bar around nothing). */
+function footerFor(expert: ExpertOut, verified: boolean, todo: boolean, v2: boolean): ReactNode {
   if (expert.blocked || v2) return undefined;
   if (!verified) {
     return <Button href="/me/verify">Get verified</Button>;
