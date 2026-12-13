@@ -31,6 +31,14 @@ class User(Base, UUIDMixin, TimestampMixin):
     phone_number: Mapped[str | None] = mapped_column(
         String(20), unique=True, nullable=True, index=True
     )
+    # The primary Google account: Google's permanent id ("sub") of the
+    # Google account this user signs in with (wi_web_service
+    # auth/google_signin.py), primary for this one account only. `email` is
+    # that account's address. The other Google accounts are the
+    # GoogleConnection rows (Gmail and Calendar access); one of them can be
+    # made primary from Connectors. NULL until Google is signed in with or
+    # connected (wi_common.google.accounts.claim_primary).
+    google_sub: Mapped[str | None] = mapped_column(String(255), unique=True, nullable=True, index=True)
     name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     # From Google's OIDC profile claim (see GoogleOAuthManager.IDENTITY_SCOPES)
     # - refreshed on every Google connect/reconnect, since there's no

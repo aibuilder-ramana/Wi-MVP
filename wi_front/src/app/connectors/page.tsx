@@ -4,7 +4,15 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { CalendarIcon, LinkIcon, MailIcon, MessageCircleIcon, LockIcon, Spinner } from "@/components/ui";
 import { ApiError, apiJson } from "@/lib/api/client";
-import { disconnectGoogle, disconnectLinkedin, getWorkspace, type WiWorkspace } from "@/lib/api/wi";
+import {
+  disconnectGoogleAccount,
+  disconnectLinkedin,
+  getGoogleAccounts,
+  getWorkspace,
+  makeGooglePrimary,
+  type WiGoogleAccount,
+  type WiWorkspace,
+} from "@/lib/api/wi";
 import {
   Card,
   IconBox,
@@ -21,15 +29,71 @@ const SOON = [
   { name: "Slack", what: "Work messages", Icon: MessageCircleIcon },
 ];
 
+function GoogleAccountRow({ account, busy, onPrimary, onDisconnect }: {
+  account: WiGoogleAccount;
+  busy: boolean;
+  onPrimary: () => void;
+  onDisconnect: () => void;
+}) {
+  const what =
+    account.status === "sign_in_only"
+      ? "Your sign-in. Connect it to let Wi read its Gmail and Calendar."
+      : account.status === "reconnect"
+        ? "Google asks you to connect it again."
+        : account.access.length
+          ? account.access.join(" and ")
+          : "Connected";
+  return (
+    <div className="flex flex-wrap items-center gap-3 border-t border-border-subtle pt-3 first:border-t-0 first:pt-0">
+      <div className="flex min-w-[200px] flex-1 flex-col gap-0.5">
+        <span className="flex flex-wrap items-center gap-2 text-[15px] font-semibold">
+          {account.email}
+          {account.primary && <span className="tag rounded-pill bg-tint-blue px-2 py-0.5 text-text-chip">Primary</span>}
+        </span>
+        <span className="caption text-text-secondary">{what}</span>
+      </div>
+      {account.status === "sign_in_only" || account.status === "reconnect" ? (
+        <a className={buttonPrimary} href="/connect/google">
+          Connect
+        </a>
+      ) : null}
+      {account.id && !account.primary && account.status === "connected" && (
+        <button type="button" className={buttonSecondary} disabled={busy} onClick={onPrimary}>
+          Make primary
+        </button>
+      )}
+      {account.id && account.status !== "sign_in_only" && (
+        <button type="button" className={buttonSecondary} disabled={busy} onClick={onDisconnect}>
+          Disconnect
+        </button>
+      )}
+    </div>
+  );
+}
+
 export default function Connectors() {
   const [workspace, setWorkspace] = useState<WiWorkspace | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [linkedinUrl, setLinkedinUrl] = useState("");
+  const [googleAccounts, setGoogleAccounts] = useState<WiGoogleAccount[]>([]);
 
   useEffect(() => {
     getWorkspace().then(setWorkspace, (e) => setError(e instanceof ApiError ? e.message : "Couldn't load your connectors."));
+    getGoogleAccounts().then(setGoogleAccounts, () => {});
   }, []);
+
+  const runGoogle = async (key: string, action: () => Promise<WiGoogleAccount[]>) => {
+    setBusy(key);
+    setError(null);
+    try {
+      setGoogleAccounts(await action());
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "That didn't work. Please try again.");
+    } finally {
+      setBusy(null);
+    }
+  };
 
   const run = async (key: string, action: () => Promise<WiWorkspace>) => {
     setBusy(key);
@@ -43,7 +107,7 @@ export default function Connectors() {
     }
   };
 
-  const google = workspace?.connectors.find((c) => c.key === "google");
+  const googleOn = googleAccounts.some((a) => a.status === "connected");
   const linkedin = workspace?.connectors.find((c) => c.key === "linkedin");
 
   const connectLinkedin = (event: FormEvent) => {
@@ -61,33 +125,37 @@ export default function Connectors() {
         <>
           <section className="flex flex-col gap-3">
             <SectionLabel>GOOGLE</SectionLabel>
-            <Card highlight={google?.connected}>
+            <Card highlight={googleOn}>
               <div className="flex flex-wrap items-center gap-4">
                 <IconBox>
                   <CalendarIcon size={22} />
                 </IconBox>
                 <div className="flex min-w-[200px] flex-1 flex-col gap-1">
-                  <span className="text-base font-semibold">{google?.connected ? google.google_email : "Gmail and Calendar"}</span>
+                  <span className="text-base font-semibold">Google accounts</span>
                   <span className="caption text-text-secondary">
-                    {google?.connected ? "Gmail and Calendar" : "Let Wi read your email and manage your calendar."}
+                    Your primary account is the one you sign in with. Wi reads the Gmail and Calendar of the accounts connected here.
                   </span>
                 </div>
-                <StatusPill status={google?.connected ? "connected" : "off"} />
-                {google?.connected ? (
-                  <button
-                    type="button"
-                    className={buttonSecondary}
-                    disabled={busy === "google"}
-                    onClick={() => void run("google", disconnectGoogle)}
-                  >
-                    {busy === "google" ? "Disconnecting…" : "Disconnect"}
-                  </button>
-                ) : (
-                  <a className={buttonPrimary} href="/connect/google">
-                    Connect Google
-                  </a>
-                )}
+                <StatusPill status={googleOn ? "connected" : "off"} />
               </div>
+              {googleAccounts.length > 0 && (
+                <div className="flex flex-col gap-3 rounded-md border border-border-subtle p-3">
+                  {googleAccounts.map((account) => (
+                    <GoogleAccountRow
+                      key={account.id ?? "primary"}
+                      account={account}
+                      busy={busy !== null}
+                      onPrimary={() => account.id && void runGoogle(`primary:${account.id}`, () => makeGooglePrimary(account.id!))}
+                      onDisconnect={() => account.id && void runGoogle(`off:${account.id}`, () => disconnectGoogleAccount(account.id!))}
+                    />
+                  ))}
+                </div>
+              )}
+              {googleAccounts.length === 0 && (
+                <a className={`${buttonPrimary} self-start`} href="/connect/google">
+                  Connect Google
+                </a>
+              )}
             </Card>
           </section>
 

@@ -86,7 +86,8 @@ def test_google_attaches_to_the_onboarding_user(live_db, google_says):  # noqa: 
     _code, _redirect, scopes, verifier = google_says.exchange.await_args.args
     assert GMAIL_SCOPE in scopes and verifier == "verifier"
     user = live_db.get(User, asha.id)
-    assert (user.email, user.name, user.avatar_url) == ("Asha@Example.com", "Asha R", "https://img.test/a.png")
+    assert (user.email, user.name, user.avatar_url) == ("asha@example.com", "Asha R", "https://img.test/a.png")
+    assert user.google_sub == "google-sub-1"            # the first Google account connected is the primary one
     (stored,) = _connections(live_db, asha.id)
     assert stored.google_email == "asha@example.com"   # one canonical form for Pub/Sub lookups
     assert stored.status == GoogleConnectionStatus.ACTIVE and stored.google_subject_id == "google-sub-1"
@@ -108,7 +109,7 @@ def test_reconnecting_updates_the_same_connection_and_replaces_the_scopes(live_d
     (stored,) = _connections(live_db, asha.id)
     assert stored.granted_scopes == sorted({GMAIL_SCOPE, "openid"}) and stored.status == GoogleConnectionStatus.ACTIVE
     user = live_db.get(User, asha.id)
-    assert user.name == "Asha" and user.avatar_url == "https://img.test/a.png"   # name from the email, picture kept
+    assert user.name == "Asha R" and user.avatar_url == "https://img.test/a.png"   # name and picture kept
 
 
 @requires_db
