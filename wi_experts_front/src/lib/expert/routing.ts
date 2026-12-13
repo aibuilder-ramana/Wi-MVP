@@ -12,14 +12,16 @@ export function actionTarget(action: NextAction, expert: ExpertOut | null): Step
       return "linkedin";
     case "about_you":
       return expert?.about_you?.ideas?.length ? "about-you" : "reading";
+    case "main_expertise":
+      return "expertise";
     case "review_profile":
       return "profile";
     case "set_offerings":
       return "consultations";
     case "complete":
-      // The twin round is optional: with the flag on it goes before "ready",
-      // and "Later" still reaches ready (the end is always allowed).
-      return expert?.features?.twin_training ? "twin" : "ready";
+      // D42 has no twin round: v2 goes straight to ready. In the old flow it
+      // is optional and "Later" still reaches ready (the end is always allowed).
+      return expert?.features?.onboarding_v2 ? "ready" : expert?.features?.twin_training ? "twin" : "ready";
     default:
       // verify_identity / wait_identity / add_payout / wait_payout / none:
       // the onboarding is done; the expert area handles it.
@@ -38,6 +40,10 @@ export function canVisit(slug: StepSlug, expert: ExpertOut): boolean {
   if (expert.lifecycle !== "onboarding") return true;
   const target = actionTarget(expert.next_action, expert);
   if (!target) return true;
+  // V2 never shows the twin, phone, OTP or the old Google step, whatever the flags say.
+  if (expert.features?.onboarding_v2 && (slug === "twin" || slug === "phone" || slug === "otp" || slug === "google")) {
+    return false;
+  }
   if (slug === "twin" && !expert.features?.twin_training) return false;
   // "Later" on the optional twin round goes straight to the end.
   if (slug === "ready" && target === "twin") return true;

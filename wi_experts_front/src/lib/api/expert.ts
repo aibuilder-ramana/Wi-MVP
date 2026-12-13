@@ -83,6 +83,10 @@ export async function setAboutYou(body: AboutYouIn): Promise<ExpertOut> {
   return apiJson<ExpertOut>("/api/me/expert/about-you", "PUT", body);
 }
 
+export async function setMainExpertise(items: string[]): Promise<ExpertOut> {
+  return apiJson<ExpertOut>("/api/me/expert/main-expertise", "PUT", { items });
+}
+
 export async function generateProfile(): Promise<ExpertOut> {
   return apiJson<ExpertOut>("/api/me/expert/ai/profile", "POST");
 }

@@ -21,6 +21,8 @@
     "components/ChatMarkdown/README.md",
     "components/ChatScreen/README.md",
     "components/Chip/README.md",
+    "components/ChipField/README.md",
+    "components/ConsentCheck/README.md",
     "components/Composer/README.md",
     "components/ConnectionBanner/README.md",
     "components/ConsultationRow/README.md",
@@ -163,6 +165,11 @@
       "summary": "Chips pick from a short set or show removable values."
     },
     {
+      "name": "ChipField",
+      "group": "Inputs",
+      "summary": "A labelled list of one to five short values: removable chips with the AddField input under them."
+    },
+    {
       "name": "Composer",
       "group": "Inputs",
       "summary": "The message box at the bottom of a chat: a growing text field, a send button and an optional status strip."
@@ -171,6 +178,11 @@
       "name": "ConnectionBanner",
       "group": "Status",
       "summary": "The Connecting… strip under the header when the live connection is down."
+    },
+    {
+      "name": "ConsentCheck",
+      "group": "Inputs",
+      "summary": "One whole-row checkbox for the terms and the privacy notice; the main button waits for it."
     },
     {
       "name": "ConsultationRow",

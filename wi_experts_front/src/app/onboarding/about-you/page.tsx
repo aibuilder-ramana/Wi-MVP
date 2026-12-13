@@ -102,7 +102,11 @@ export default function AboutYou() {
       </div>
       <ScreenTitle
         title={firstName ? `Tell us about you, ${firstName}` : "Tell us about you"}
-        intro="What do people come to you for? Talk like you would to a friend."
+        intro={
+          expert.features?.onboarding_v2
+            ? "Tell us about you, and above all: what's your main expertise?"
+            : "What do people come to you for? Talk like you would to a friend."
+        }
       />
 
       <div className="flex flex-col gap-3.5 rounded-xl border border-border-info bg-tint-blue-soft p-4">

@@ -19,7 +19,24 @@ const baseSteps = [
 
 const twinStep = { slug: "twin", title: "Meet your twin" } as const;
 
-export type StepSlug = (typeof baseSteps)[number]["slug"] | typeof twinStep.slug;
+// D42: the short, Google-only flow. No phone, OTP, Google connect, twin or
+// identity screens; "expertise" exists only when About you was skipped, but
+// it stays in the order so it can be visited to edit.
+const v2Steps = [
+  { slug: "start", title: "Join Wi as an expert" },
+  { slug: "linkedin", title: "Your LinkedIn or résumé" },
+  { slug: "reading", title: "Reading your profile" },
+  { slug: "about-you", title: "Tell us about you" },
+  { slug: "expertise", title: "Your main expertise" },
+  { slug: "profile", title: "Your profile" },
+  { slug: "consultations", title: "Your consultation fee" },
+  { slug: "ready", title: "Your profile is ready" },
+] as const;
+
+export type StepSlug =
+  | (typeof baseSteps)[number]["slug"]
+  | typeof twinStep.slug
+  | (typeof v2Steps)[number]["slug"];
 
 export interface OnboardingStep {
   slug: StepSlug;
@@ -33,8 +50,9 @@ export interface StepInfo extends OnboardingStep {
   nextPath: string;
 }
 
-/** The steps in order, with the optional twin round before "ready". */
+/** The steps in order: the v2 short flow, or the old one with the optional twin round. */
 export function stepsFor(features?: FeaturesOut | null): OnboardingStep[] {
+  if (features?.onboarding_v2) return v2Steps.map((step) => ({ ...step }));
   const steps: OnboardingStep[] = baseSteps.map((step) => ({ ...step }));
   if (features?.twin_training) {
     const ready = steps.findIndex((step) => step.slug === "ready");

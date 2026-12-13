@@ -3,7 +3,7 @@
 // onboarding -> registered; "missing" comes back with the exact steps.
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AwardIcon,
   Button,
@@ -38,6 +38,36 @@ export default function Ready() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [missing, setMissing] = useState<string[]>([]);
+  const finishing = useRef(false);
+
+  const finish = useCallback(async (goToArea = true) => {
+    setBusy(true);
+    setError("");
+    setMissing([]);
+    try {
+      const updated = await completeOnboarding();
+      setExpert(updated);
+      if (goToArea) router.replace(updated.lifecycle === "onboarding" ? "/onboarding/ready" : "/me");
+    } catch (err) {
+      if (err instanceof ApiError && err.code === "incomplete") {
+        const list = Array.isArray(err.extra.missing) ? (err.extra.missing as string[]) : [];
+        setMissing(list);
+        setError("Some steps are still missing.");
+      } else {
+        setError(messageOf(err));
+      }
+    } finally {
+      setBusy(false);
+    }
+  }, [router]);
+
+  // V2 finishes by itself: the screen only shows the result and the way out.
+  useEffect(() => {
+    const expert = state.expert;
+    if (!expert?.features?.onboarding_v2 || expert.lifecycle !== "onboarding" || finishing.current) return;
+    finishing.current = true;
+    void finish(false);
+  }, [state.expert, finish]);
 
   if (state.status === "loading" || !state.expert) {
     return (
@@ -53,26 +83,33 @@ export default function Ready() {
   const name = expert.identity ? [expert.identity.first_name, expert.identity.last_name].filter(Boolean).join(" ") : "Your profile";
   const verified = expert.identity_check.status === "verified";
   const done = expert.lifecycle !== "onboarding";
+  const v2 = Boolean(expert.features?.onboarding_v2);
 
-  async function finish() {
-    setBusy(true);
-    setError("");
-    setMissing([]);
-    try {
-      const updated = await completeOnboarding();
-      setExpert(updated);
-      router.replace(updated.lifecycle === "onboarding" ? "/onboarding/ready" : "/me");
-    } catch (err) {
-      if (err instanceof ApiError && err.code === "incomplete") {
-        const list = Array.isArray(err.extra.missing) ? (err.extra.missing as string[]) : [];
-        setMissing(list);
-        setError("Some steps are still missing.");
-      } else {
-        setError(messageOf(err));
-      }
-    } finally {
-      setBusy(false);
-    }
+  if (v2) {
+    return (
+      <Screen
+        header={<ScreenHeader label="Your profile is ready" progress={1} />}
+        footer={
+          done ? (
+            <Button href="/me">Go to my Expert area</Button>
+          ) : error ? (
+            <Button onClick={() => void finish(false)}>Try again</Button>
+          ) : (
+            <Button busy={busy}>Finishing…</Button>
+          )
+        }
+      >
+        <div className="mt-4 flex flex-col items-start gap-4">
+          <span className="inline-flex size-14 items-center justify-center rounded-full bg-success text-white animate-[wiShow_0.45s_ease-out]">
+            <CheckIcon size={30} strokeWidth={2.5} />
+          </span>
+          <h1 className="display m-0 text-ink animate-[wiPop_0.45s_ease-out]">
+            Your profile is ready{expert.identity ? `, ${expert.identity.first_name}` : ""}!
+          </h1>
+        </div>
+        {error && <Callout variant="consent">{error}</Callout>}
+      </Screen>
+    );
   }
 
   return (

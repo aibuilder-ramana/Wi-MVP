@@ -17,6 +17,8 @@ export { ChatHeader, ChatHeaderSkeleton } from "./ChatHeader";
 export { ChatListHeader } from "./ChatListHeader";
 export { ChatListItem } from "./ChatListItem";
 export { ChatListSkeleton } from "./ChatListSkeleton";
+export { ChipField } from "./ChipField";
+export { ConsentCheck } from "./ConsentCheck";
 export { DayChips, type Weekday } from "./DayChips";
 export { ExpandableText } from "./ExpandableText";
 export { GroundingNote, type Grounding } from "./GroundingNote";

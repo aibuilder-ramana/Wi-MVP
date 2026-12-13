@@ -21,6 +21,7 @@ import { requestOtp, verifyOtp } from "@/lib/api/expert";
 import { safeNext } from "@/lib/chats/next";
 import { refreshSession } from "@/lib/chats/session";
 import { refresh as refreshExpert } from "@/lib/expert/store";
+import { useSigninConfig } from "@/lib/expert/use-signin-config";
 import { countryById, PHONE_DIGITS, prettyPhone, type CountryId } from "@/lib/onboarding/phone";
 
 const RESEND_SECONDS = 30;
@@ -43,6 +44,7 @@ export default function Login() {
 
 function LoginSteps() {
   const router = useRouter();
+  const config = useSigninConfig();
   const next = safeNext(useSearchParams().get("next"));
   const [countryId, setCountryId] = useState<CountryId>("in");
   const [digits, setDigits] = useState("");
@@ -51,6 +53,10 @@ function LoginSteps() {
   const [left, setLeft] = useState(RESEND_SECONDS);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (config?.onboarding_v2) router.replace("/onboarding/start");
+  }, [config, router]);
 
   const country = countryById(countryId);
   const numberOk = country.valid(digits);
@@ -62,6 +68,16 @@ function LoginSteps() {
     const timer = setTimeout(() => setLeft((n) => n - 1), 1000);
     return () => clearTimeout(timer);
   }, [phone, left]);
+
+  if (config === null || config.onboarding_v2) {
+    return (
+      <Screen header={<ScreenHeader label="Join Wi as an expert" />}>
+        <div className="flex flex-1 items-center justify-center">
+          <Spinner size={24} className="text-brand-blue" />
+        </div>
+      </Screen>
+    );
+  }
 
   async function sendCode() {
     const number = `${country.dial}${digits}`;

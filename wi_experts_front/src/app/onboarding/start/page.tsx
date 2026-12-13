@@ -1,18 +1,118 @@
 "use client";
-// First screen after the number: accept the terms and privacy notice, which
-// creates the expert side of the account on the server.
+// First screen. Old flow: accept the terms and create the expert side with the
+// phone number collected before. V2 (D42): accept the terms and continue with
+// Google; there is no phone or OTP anywhere in v2.
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useState } from "react";
-import { Button, Callout, Screen, ScreenHeader, ScreenTitle } from "@/components/ui";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useState } from "react";
+import {
+  Button,
+  Callout,
+  ConsentCheck,
+  Screen,
+  ScreenHeader,
+  ScreenTitle,
+  Spinner,
+} from "@/components/ui";
 import { ApiError } from "@/lib/api/client";
+import type { ExpertSigninConfig } from "@/lib/api/expert-signin";
 import { createExpert } from "@/lib/api/expert";
 import { pathFor } from "@/lib/expert/routing";
 import { getExpertState, refresh, setExpert } from "@/lib/expert/store";
 import { useStepGuard } from "@/lib/expert/use-guard";
+import { useSigninConfig } from "@/lib/expert/use-signin-config";
 import { CONSENT_VERSIONS } from "@/lib/legal/versions";
 
+const NOTICE: Record<string, string> = {
+  failed: "We couldn't sign you in with Google. Please try again.",
+  full: "Wi has reached its limit of new accounts. Please try again later.",
+  terms: "Something changed on our side. Please try again later.",
+};
+
 export default function StartExpert() {
+  return (
+    <Suspense fallback={<StartLoading />}>
+      <StartGate />
+    </Suspense>
+  );
+}
+
+function StartLoading() {
+  return (
+    <Screen header={<ScreenHeader label="Join Wi as an expert" />}>
+      <div className="flex flex-1 items-center justify-center">
+        <Spinner size={24} className="text-brand-blue" />
+      </div>
+    </Screen>
+  );
+}
+
+function StartGate() {
+  const config = useSigninConfig();
+  if (!config) return <StartLoading />;
+  return config.onboarding_v2 ? <GoogleStart config={config} /> : <OldStart />;
+}
+
+function GoogleStart({ config }: { config: ExpertSigninConfig }) {
+  useStepGuard("start");
+  const google = useSearchParams().get("google");
+  const notice = google ? NOTICE[google] ?? "" : "";
+  const [accepted, setAccepted] = useState(false);
+  const [tz, setTz] = useState("");
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the browser's time zone only exists after mount
+    setTz(Intl.DateTimeFormat().resolvedOptions().timeZone);
+  }, []);
+
+  const { signin_available } = config;
+  const params = new URLSearchParams();
+  if (tz) params.set("tz", tz);
+  params.set("terms", CONSENT_VERSIONS.terms);
+  const href = `/auth/expert-google?${params.toString()}`;
+  const ready = accepted && signin_available;
+
+  return (
+    <Screen
+      header={<ScreenHeader label="Join Wi as an expert" />}
+      footer={
+        <Button
+          href={ready ? href : undefined}
+          external
+          disabled={!ready}
+          hint={
+            signin_available
+              ? accepted
+                ? undefined
+                : "Accept the terms to continue"
+              : "Sign-in with Google isn't available right now."
+          }
+        >
+          Continue with Google
+        </Button>
+      }
+    >
+      <ScreenTitle
+        title="Join Wi as an expert"
+        intro="Share what you know, set your own price, and help people one conversation at a time."
+      />
+      <ConsentCheck checked={accepted} onChange={setAccepted}>
+        I agree to the{" "}
+        <Link href="/legal/terms" className="text-brand-blue underline">
+          Terms
+        </Link>{" "}
+        and the{" "}
+        <Link href="/legal/privacy" className="text-brand-blue underline">
+          Privacy Notice
+        </Link>
+        .
+      </ConsentCheck>
+      {notice && <Callout variant="consent">{notice}</Callout>}
+    </Screen>
+  );
+}
+
+function OldStart() {
   useStepGuard("start");
   const router = useRouter();
   const [accepted, setAccepted] = useState(false);

@@ -7,15 +7,19 @@ import { useEffect } from "react";
 import { Screen, Spinner } from "@/components/ui";
 import { getChats } from "@/lib/api/chats";
 import { useSession } from "@/lib/chats/session";
+import { useSigninConfig } from "@/lib/expert/use-signin-config";
 
 export default function Home() {
   const router = useRouter();
   const session = useSession();
+  const config = useSigninConfig();
 
   useEffect(() => {
-    if (session.status === "loading") return;
+    if (!config || session.status === "loading") return;
     if (session.status !== "ready") {
-      router.replace("/onboarding");
+      // V2: no session goes straight to the Google start; the old flow keeps
+      // its onboarding entry (phone etc.). The rest of / is V04's.
+      router.replace(config.onboarding_v2 ? "/onboarding/start" : "/onboarding");
       return;
     }
     if (session.isExpert) {
@@ -35,7 +39,7 @@ export default function Home() {
     return () => {
       cancelled = true;
     };
-  }, [session, router]);
+  }, [config, session, router]);
 
   return (
     <Screen>

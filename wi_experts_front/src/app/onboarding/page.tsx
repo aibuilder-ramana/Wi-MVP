@@ -1,21 +1,26 @@
 "use client";
 // Entry point: with a session, send the expert to the step the server says;
-// without one, to the phone. No personas, no localStorage.
+// without one, to the v2 start (Google) or the old phone screen.
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 import { Button, Callout, Screen, ScreenHeader, Spinner } from "@/components/ui";
 import { pathFor } from "@/lib/expert/routing";
 import { refresh, useExpert } from "@/lib/expert/store";
+import { useSigninConfig } from "@/lib/expert/use-signin-config";
 
 export default function OnboardingEntry() {
   const router = useRouter();
   const state = useExpert();
+  const config = useSigninConfig();
 
   useEffect(() => {
-    if (state.status === "signed_out") router.replace("/onboarding/phone");
+    if (!config) return;
+    if (state.status === "signed_out") {
+      router.replace(config.onboarding_v2 ? "/onboarding/start" : "/onboarding/phone");
+    }
     if (state.status === "no_expert") router.replace("/onboarding/start");
     if (state.status === "ready" && state.expert) router.replace(pathFor(state.expert));
-  }, [state.status, state.expert, router]);
+  }, [config, state.status, state.expert, router]);
 
   return (
     <Screen header={<ScreenHeader label="Join Wi as an expert" />}>
