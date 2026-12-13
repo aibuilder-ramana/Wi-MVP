@@ -26,7 +26,6 @@ import {
   type MenuItem,
 } from "@/components/ui";
 import { AppShell } from "@/components/app/AppShell";
-import { ComingSoonTab } from "@/components/app/ComingSoonTab";
 import { AddSourceSheet } from "@/components/app/twin/AddSourceSheet";
 import { ChallengeSheet } from "@/components/app/twin/ChallengeSheet";
 import { ChangedAnswerSheet } from "@/components/app/twin/ChangedAnswerSheet";
@@ -41,15 +40,6 @@ import { useTwinTraining } from "@/lib/twin/store";
 import type { ToTeachResponse } from "@/lib/calendar/types";
 
 export default function Twin() {
-  const session = useSession();
-  const features = useExpert().expert?.features;
-  if (session.status === "ready" && session.isExpert && features?.onboarding_v2) {
-    return <ComingSoonTab title="Twin" active="twin" icon={<BotIcon />} />;
-  }
-  return <TwinScreen />;
-}
-
-function TwinScreen() {
   const router = useRouter();
   const session = useSession();
   const training = useTwinTraining(session.status === "ready" && session.isExpert);

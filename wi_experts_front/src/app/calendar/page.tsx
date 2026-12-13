@@ -5,7 +5,6 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { AppShell } from "@/components/app/AppShell";
-import { ComingSoonTab } from "@/components/app/ComingSoonTab";
 import {
   AgendaRow,
   AlertTriangleIcon,
@@ -21,8 +20,6 @@ import {
 } from "@/components/ui";
 import { appPath } from "@/lib/api/client";
 import type { MenuItem } from "@/components/ui";
-import { useSession } from "@/lib/chats/session";
-import { useExpert } from "@/lib/expert/store";
 import { useExpertAreaGuard } from "@/lib/expert/use-guard";
 import { formatDuration } from "@/lib/onboarding/pricing";
 import { loadCalendar, useCalendar } from "@/lib/calendar/store";
@@ -38,15 +35,6 @@ import {
 } from "@/lib/calendar/format";
 
 export default function Calendar() {
-  const session = useSession();
-  const features = useExpert().expert?.features;
-  if (session.status === "ready" && session.isExpert && features?.onboarding_v2) {
-    return <ComingSoonTab title="Calendar" active="calendar" icon={<CalendarIcon />} />;
-  }
-  return <CalendarScreen />;
-}
-
-function CalendarScreen() {
   const router = useRouter();
   const expert = useExpertAreaGuard();
   const enabled = expert.expert?.features.calendar ?? false;

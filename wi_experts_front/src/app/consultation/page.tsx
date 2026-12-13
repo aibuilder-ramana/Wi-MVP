@@ -5,14 +5,12 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { useRequireSession } from "@/components/app/AppShell";
-import { ComingSoonTab } from "@/components/app/ComingSoonTab";
 import { useChatEvents } from "@/lib/chats/use-events";
 import {
   Avatar,
   Badge,
   Button,
   Callout,
-  CalendarIcon,
   JoinCard,
   Screen,
   ScreenHeader,
@@ -48,15 +46,6 @@ function LoadingScreen() {
 }
 
 function ConsultationRoute() {
-  const session = useRequireSession();
-  const expert = useExpertAreaGuard();
-  if (session.status === "ready" && session.isExpert && expert.expert?.features.onboarding_v2) {
-    return <ComingSoonTab title="Calendar" active="calendar" icon={<CalendarIcon />} />;
-  }
-  return <ConsultationBody />;
-}
-
-function ConsultationBody() {
   const router = useRouter();
   const session = useRequireSession();
   useChatEvents(session.status === "ready");

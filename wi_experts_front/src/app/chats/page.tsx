@@ -5,7 +5,6 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { AppShell } from "@/components/app/AppShell";
-import { ComingSoonTab } from "@/components/app/ComingSoonTab";
 import {
   Button,
   Callout,
@@ -13,7 +12,6 @@ import {
   ChatListItem,
   ChatListSkeleton,
   CheckIcon,
-  MessageCircleIcon,
   PinIcon,
   PinOffIcon,
   SelectionBar,
@@ -40,15 +38,6 @@ import { previewOf, useWiHistory, type WiHistory } from "@/lib/chats/wi-history"
 const isMyExpertChat = (row: ChatSummary) => row.kind === "expert" && row.role === "expert" && row.twin !== null;
 
 export default function Chats() {
-  const session = useSession();
-  const features = useExpert().expert?.features;
-  if (session.status === "ready" && session.isExpert && features?.onboarding_v2) {
-    return <ComingSoonTab title="Chats" active="chats" icon={<MessageCircleIcon />} />;
-  }
-  return <ChatsList />;
-}
-
-function ChatsList() {
   const router = useRouter();
   const session = useSession();
   const isExpert = session.status === "ready" && session.isExpert;
