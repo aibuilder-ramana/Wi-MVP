@@ -1,6 +1,6 @@
-"""Serve the Wi web app for users (wi_front/, a static export) at the site root.
+"""Serve the Wi web app for users (wi_web_service/user_front/, a static export) at the site root.
 
-The Docker build copies wi_front's out/ to USER_FRONT_DIR (/srv/user_front).
+The Docker build copies wi_web_service/user_front's out/ to USER_FRONT_DIR (/srv/user_front).
 When that build is there, a signed-in user gets the new app at /, /circle,
 /connectors, /channels and /settings (main.py asks page() for each); a visitor
 who isn't signed in still gets the welcome page at / and /login elsewhere.

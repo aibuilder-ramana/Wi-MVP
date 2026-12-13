@@ -114,7 +114,7 @@ jobs:
   front:
     strategy:
       matrix:
-        app: [wi_experts_front, wi_front]
+        app: [wi_web_service/experts_front, wi_web_service/user_front]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

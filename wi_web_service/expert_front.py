@@ -1,6 +1,6 @@
 """Serve the Wi Experts static export under /experts (flag EXPERT_FRONT_ENABLED).
 
-The export is built by the Dockerfile from wi_experts_front/ and copied to
+The export is built by the Dockerfile from wi_web_service/experts_front/ and copied to
 /srv/experts_front (outside /app: the local compose volume shadows /app).
 This module only reads files from EXPERT_FRONT_DIR; it never lists a
 directory and refuses paths that resolve outside it.

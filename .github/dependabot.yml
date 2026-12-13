@@ -19,7 +19,7 @@ updates:
   # The Wi Experts static front (Next.js). Its package-lock.json is what the
   # front job and the production Docker build install.
   - package-ecosystem: npm
-    directory: /wi_experts_front
+    directory: /wi_web_service/experts_front
     schedule:
       interval: monthly
     open-pull-requests-limit: 3

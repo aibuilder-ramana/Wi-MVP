@@ -7,11 +7,11 @@
 **/.pytest_cache/
 **/.ruff_cache/
 **/node_modules/
-wi_experts_front/.next/
-wi_experts_front/out/
+wi_web_service/experts_front/.next/
+wi_web_service/experts_front/out/
 .env
 .env.*
 !.env.example
-wi_front/node_modules/
-wi_front/.next/
-wi_front/out/
+wi_web_service/user_front/node_modules/
+wi_web_service/user_front/.next/
+wi_web_service/user_front/out/

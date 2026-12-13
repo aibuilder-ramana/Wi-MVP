@@ -12,7 +12,7 @@ const backendUrl = process.env.WI_BACKEND_URL ?? "http://127.0.0.1:8003";
 const nextConfig: NextConfig = {
   output: isDev ? undefined : "export",
   images: { unoptimized: true },
-  // The design tokens live in ../wi_experts_front/design-system (one copy for both fronts).
+  // The design tokens live in ../experts_front/design-system (one copy for both fronts).
   turbopack: {
     root: path.join(__dirname, ".."),
     rules: {
