@@ -5,7 +5,8 @@
 //   2. credentials: the register + number for each expertise that needs one.
 // Nothing here is stored in the browser.
 import Link from "next/link";
-import { useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import {
   AwardIcon,
   Button,
@@ -45,7 +46,13 @@ const ID_DOCUMENTS: Record<"IN" | "US", { value: string; label: string }[]> = {
 
 export default function Verify() {
   const state = useExpertAreaGuard();
+  const router = useRouter();
   const expert = state.expert;
+  const v2 = Boolean(expert?.features.onboarding_v2);
+
+  useEffect(() => {
+    if (v2) router.replace("/me");
+  }, [v2, router]);
 
   if (state.status === "loading" || !expert) {
     return (
@@ -59,6 +66,16 @@ export default function Verify() {
           ) : (
             <Spinner size={24} className="text-brand-blue" />
           )}
+        </div>
+      </Screen>
+    );
+  }
+
+  if (v2) {
+    return (
+      <Screen header={<ScreenHeader label="Profile" />}>
+        <div className="flex flex-1 items-center justify-center">
+          <Spinner size={24} className="text-brand-blue" />
         </div>
       </Screen>
     );

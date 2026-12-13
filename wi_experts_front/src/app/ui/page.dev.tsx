@@ -21,6 +21,7 @@ import {
   ChangeNotice,
   ChatListSkeleton,
   ChipField,
+  ComingSoon,
   Composer,
   ConnectionBanner,
   ConsentCheck,
@@ -848,6 +849,12 @@ export default function UiShowcase() {
 
       <Frame title="ConsentCheck · ChipField" note="The v2 onboarding's terms row and the main expertise field.">
         <OnboardingFieldsDemo />
+      </Frame>
+
+      <Frame title="ComingSoon" note="A tab the expert cannot use yet (D42): no calls behind it, the tab bar stays.">
+        <div className="flex flex-col gap-3 px-5">
+          <ComingSoon icon={<BotIcon size={26} />} title="Twin" />
+        </div>
       </Frame>
     </div>
   );

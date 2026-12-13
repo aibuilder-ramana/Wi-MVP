@@ -24,6 +24,7 @@
     "components/ChipField/README.md",
     "components/ConsentCheck/README.md",
     "components/Composer/README.md",
+    "components/ComingSoon/README.md",
     "components/ConnectionBanner/README.md",
     "components/ConsultationRow/README.md",
     "components/Cover/README.md",
@@ -168,6 +169,11 @@
       "name": "ChipField",
       "group": "Inputs",
       "summary": "A labelled list of one to five short values: removable chips with the AddField input under them."
+    },
+    {
+      "name": "ComingSoon",
+      "group": "Layout",
+      "summary": "One expert-area tab that is not open yet: its icon, its title and one calm line; no calls behind it."
     },
     {
       "name": "Composer",

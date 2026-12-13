@@ -8,6 +8,7 @@ export { Button } from "./Button";
 export { Callout } from "./Callout";
 export { ChangeNotice } from "./ChangeNotice";
 export { Composer } from "./Composer";
+export { ComingSoon } from "./ComingSoon";
 export { ConsultationRow } from "./ConsultationRow";
 export { ConnectionBanner } from "./ConnectionBanner";
 export { ChatBubble } from "./ChatBubble";
