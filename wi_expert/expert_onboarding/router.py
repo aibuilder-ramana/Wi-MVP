@@ -117,6 +117,9 @@ def _check_consent_version(market: str, kind: str, version: str) -> None:
 
 @router.post("", response_model=ExpertOut, status_code=201)
 async def create_expert(body: CreateExpertIn, user: User = CurrentUser) -> ExpertOut:
+    if get_settings().app.expert_onboarding_v2_enabled:
+        # V2 creates the expert from the Google callback: the phone flow is off.
+        raise HTTPException(status_code=404, detail="Not Found")
     market = rules.market_of_phone(user.phone_number)
     if market is None or market not in get_settings().app.expert_markets_open():
         fail(422, "market_not_open")

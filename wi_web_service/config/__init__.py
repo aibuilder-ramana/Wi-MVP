@@ -65,6 +65,14 @@ class AppConfig(BaseSettings):
     # The short, Google-only expert onboarding (D42): the public config and
     # the Google sign-in routes. Off by default; with it off, nothing changes.
     expert_onboarding_v2_enabled: bool = Field(default=False, alias="EXPERT_ONBOARDING_V2_ENABLED")
+    # The expert's Google sign-in (D42): off / live / mock. mock is refused in
+    # production (like expert_google()); live without GOOGLE_CLIENT_ID is off
+    # too. EXPERT_SIGNIN_REDIRECT_URI is registered in the Google OAuth client.
+    expert_signin_mode: str = Field(default="off", alias="EXPERT_SIGNIN_MODE")
+    expert_signin_redirect_uri: str = Field(
+        default="http://localhost:8013/auth/expert-google/signin-callback",
+        alias="EXPERT_SIGNIN_REDIRECT_URI",
+    )
 
     # The Wi Experts front (static export) served under /experts. Off by
     # default; when off, those paths are a plain 404. EXPERT_FRONT_DIR is

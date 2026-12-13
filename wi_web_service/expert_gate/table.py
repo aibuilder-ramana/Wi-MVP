@@ -93,6 +93,7 @@ _ROWS: tuple[tuple[str, str, str, Auth, tuple[Mark, ...]], ...] = (
     ("POST", "/api/chats/{chat_id}/typing", "expert_chats", Auth.USER, ()),
     ("GET", "/api/me/expert/google/connect", "expert_onboarding", Auth.USER, (COOKIES,)),
     ("GET", "/auth/expert-google/callback", "expert_onboarding", Auth.OPTIONAL_USER, (COOKIES, REDIRECT)),
+    ("POST", "/internal/experts/signin", "expert_onboarding", Auth.SERVICE, ()),
     ("GET", "/internal/experts/credentials/pending", "expert_onboarding", Auth.SERVICE, ()),
     ("POST", "/internal/experts/{expert_id}/expertises/{expertise}/credential", "expert_onboarding", Auth.SERVICE, ()),
     ("GET", "/internal/experts/{expert_id}/expertises/{expertise}/credential/file", "expert_onboarding", Auth.SERVICE, ()),

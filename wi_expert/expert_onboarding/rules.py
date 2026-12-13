@@ -38,6 +38,15 @@ def market_of_phone(phone_number: str | None) -> str | None:
     return None
 
 
+# The browser's time zone decides the v2 market silently (D42): India's
+# zones are India; any other one is US. Never None, never asked.
+INDIA_TIMEZONES = frozenset({"Asia/Kolkata", "Asia/Calcutta"})
+
+
+def market_of_timezone(tz: str | None) -> str:
+    return "IN" if (tz or "").strip() in INDIA_TIMEZONES else "US"
+
+
 # --- Prices (minor units: paise, cents) -------------------------------------
 # A fixed, orientative curve, not AI and not market data: the hourly rate Wi
 # suggests, and shorter calls cost more per minute (30 min = 60% of the hour).

@@ -232,6 +232,22 @@ class CreateExpertIn(BaseModel):
     consents: list[ConsentIn]
 
 
+class ExpertSigninIn(BaseModel):
+    """POST /internal/experts/signin: the Google callback in wi-web-service
+    creates the expert side (D42). The caller is authenticated with the
+    service token; `user_id` is the account it resolved."""
+    model_config = ConfigDict(extra="forbid")
+    user_id: uuid.UUID
+    google_connection_id: uuid.UUID
+    tz: str | None = Field(default=None, max_length=64)
+    terms_version: str = Field(max_length=32)
+    first_name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
+    last_name: Annotated[str, StringConstraints(strip_whitespace=True, max_length=60)] | None = None
+    email: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=320)]
+    avatar_url: Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)] | None = None
+    google_sub: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)]
+
+
 class UpdateExpertIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     identity: IdentityIn | None = None
