@@ -11,6 +11,7 @@ export type NextAction =
   | "connect_google"
   | "add_source"
   | "about_you"
+  | "main_expertise"
   | "review_profile"
   | "set_offerings"
   | "complete"
@@ -52,6 +53,8 @@ export interface AboutYouOut {
   answer: string;
   input_mode: "voice" | "text" | null;
   skipped: boolean;
+  /** v2: named after skipping About you. */
+  main_expertise: string[];
 }
 
 export interface ProfileOut {
@@ -161,6 +164,8 @@ export interface ExpertOut {
   gold_at: string | null;
   consents: ConsentOut[];
   expertises: ExpertiseOut[];
+  /** v2: the LinkedIn URLs guessed from the Google name, only while add_source. */
+  linkedin_guesses: string[];
 }
 
 export interface ExpertSummaryOut {

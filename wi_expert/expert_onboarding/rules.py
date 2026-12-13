@@ -4,6 +4,7 @@ I/O, so they're cheap to test and the same everywhere they're used.
 """
 import math
 import re
+import unicodedata
 
 MARKETS = ("IN", "US")
 CURRENCY = {"IN": "INR", "US": "USD"}
@@ -45,6 +46,33 @@ INDIA_TIMEZONES = frozenset({"Asia/Kolkata", "Asia/Calcutta"})
 
 def market_of_timezone(tz: str | None) -> str:
     return "IN" if (tz or "").strip() in INDIA_TIMEZONES else "US"
+
+
+def _ascii_words(*parts: str | None) -> list[str]:
+    raw = " ".join(part for part in parts if part)
+    ascii_text = unicodedata.normalize("NFKD", raw).encode("ascii", "ignore").decode("ascii")
+    return [re.sub(r"[^a-z0-9]", "", word.lower()) for word in ascii_text.split()]
+
+
+def linkedin_guesses(first_name: str | None, last_name: str | None) -> list[str]:
+    """The LinkedIn profile URLs guessed from the Google name (D42): at most
+    three, never verified until the expert picks one. Lowercase, accents
+    dropped, only letters and numbers."""
+    words = [word for word in _ascii_words(first_name, last_name) if word]
+    if not words:
+        return []
+    if len(words) == 1:
+        slugs = [words[0]]
+    elif len(words) == 2:
+        slugs = [f"{words[0]}-{words[1]}", "".join(words), f"{words[1]}-{words[0]}"]
+    else:
+        slugs = ["-".join(words), f"{words[0]}-{words[-1]}", f"{words[0]}{words[-1]}"]
+    urls: list[str] = []
+    for slug in slugs:
+        url = f"https://www.linkedin.com/in/{slug}"
+        if url not in urls:
+            urls.append(url)
+    return urls[:3]
 
 
 # --- Prices (minor units: paise, cents) -------------------------------------

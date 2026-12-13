@@ -105,6 +105,7 @@ _ROWS: tuple[tuple[str, str, str, Auth, tuple[Mark, ...]], ...] = (
     ("PATCH", "/api/me/expert", "expert_onboarding", Auth.USER, ()),
     ("POST", "/api/me/expert", "expert_onboarding", Auth.USER, ()),
     ("PUT", "/api/me/expert/about-you", "expert_onboarding", Auth.USER, ()),
+    ("PUT", "/api/me/expert/main-expertise", "expert_onboarding", Auth.USER, ()),
     ("POST", "/api/me/expert/ai/expertises", "expert_onboarding", Auth.USER, ()),
     ("POST", "/api/me/expert/ai/ideas", "expert_onboarding", Auth.USER, ()),
     ("POST", "/api/me/expert/ai/profile", "expert_onboarding", Auth.USER, ()),

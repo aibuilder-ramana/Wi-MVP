@@ -2,6 +2,7 @@
 `complete` still needs, which ID documents each market takes, file types
 detected from the bytes, and the local mock of the real-person check. No I/O.
 """
+from ..config import get_settings
 from . import rules
 from .state import ExpertBundle, active_consents, profile_complete
 
@@ -16,10 +17,34 @@ RECHECK_AFTER_DAYS = 365                       # contract §6.10: yearly, or on 
 _HEIC_BRANDS = (b"heic", b"heix", b"heim", b"heis", b"mif1", b"msf1", b"hevc")
 
 
+def _missing_v2(b: ExpertBundle) -> list[str]:
+    """D42: consents, source, an answer or the main expertise, profile and
+    offerings. Never identity or credentials (finishing verifies them)."""
+    e = b.expert
+    missing = []
+    consents = active_consents(b)
+    for kind in rules.REQUIRED_TO_START:
+        accepted = consents.get(kind)
+        if accepted is None or accepted.version != rules.CURRENT_CONSENTS[e.market][kind]:
+            missing.append(kind)
+    if b.source is None:
+        missing.append("source")
+    about = e.about_you or {}
+    if not (about.get("answer") or (about.get("skipped") and about.get("main_expertise"))):
+        missing.append("about_you")
+    if not profile_complete(e.profile):
+        missing.append("profile")
+    if not b.offerings:
+        missing.append("offerings")
+    return missing
+
+
 def missing_to_complete(b: ExpertBundle) -> list[str]:
     """What POST /complete still needs (contract §6.6), in onboarding order.
     `about_you` may be skipped, so it's never listed."""
     e = b.expert
+    if get_settings().app.expert_onboarding_v2_enabled:
+        return _missing_v2(b)
     missing = []
     if not (e.first_name and e.email):
         missing.append("identity")

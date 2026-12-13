@@ -14,7 +14,7 @@ import logging
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, Form, UploadFile
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from wi_common.db.models import (
@@ -51,6 +51,17 @@ async def complete_onboarding(user: User = CurrentUser) -> ExpertOut:
         if missing:
             fail(422, "incomplete", missing=missing)
         now = datetime.now(UTC)
+        if get_settings().app.expert_onboarding_v2_enabled:
+            # D42: finishing the short onboarding verifies the expert and
+            # confirms every proposed expertise, so it is bookable and
+            # recommendable for all of them. Rejected ones stay rejected.
+            await session.execute(update(ExpertExpertise).where(
+                ExpertExpertise.expert_id == expert.id, ExpertExpertise.status == "proposed",
+            ).values(status="confirmed", updated_at=now))
+            expert.lifecycle, expert.registered_at, expert.silver_at, expert.updated_at = "silver", now, now, now
+            logger.info("expert registered and verified (v2)",
+                        extra={"expert_id": str(expert.id), "market": expert.market})
+            return await _out(session, expert)
         expert.lifecycle, expert.registered_at, expert.updated_at = "registered", now, now
         logger.info("expert registered", extra={"expert_id": str(expert.id), "market": expert.market})
         return await _out(session, expert)

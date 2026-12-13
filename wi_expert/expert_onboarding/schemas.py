@@ -7,11 +7,11 @@ import uuid
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
 Lifecycle = Literal["onboarding", "registered", "silver", "gold"]
 NextAction = Literal[
-    "connect_google", "add_source", "about_you", "review_profile", "set_offerings",
+    "connect_google", "add_source", "about_you", "main_expertise", "review_profile", "set_offerings",
     "complete", "verify_identity", "wait_identity", "add_payout", "wait_payout", "none",
 ]
 Market = Literal["IN", "US"]
@@ -61,6 +61,7 @@ class AboutYouOut(BaseModel):
     answer: str
     input_mode: Literal["voice", "text"] | None
     skipped: bool
+    main_expertise: list[str] = Field(default_factory=list)   # v2: named after skipping About you
 
 
 class AboutYouIn(BaseModel):
@@ -68,6 +69,24 @@ class AboutYouIn(BaseModel):
     answer: str = Field(max_length=6000)
     input_mode: Literal["voice", "text"] | None = None
     skipped: bool = False
+
+
+MainExpertiseItem = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
+
+
+class MainExpertiseIn(BaseModel):
+    """PUT /api/me/expert/main-expertise (D42): one to five short items, no
+    blanks and no repeats (case-insensitive)."""
+    model_config = ConfigDict(extra="forbid")
+    items: Annotated[list[MainExpertiseItem], Field(min_length=1, max_length=5)]
+
+    @field_validator("items")
+    @classmethod
+    def _no_repeats(cls, items: list[str]) -> list[str]:
+        folded = [item.casefold() for item in items]
+        if len(folded) != len(set(folded)):
+            raise ValueError("main expertise items must be unique")
+        return items
 
 
 class ExpertiseStatusIn(BaseModel):
@@ -225,6 +244,7 @@ class ExpertOut(BaseModel):
     gold_at: datetime | None
     consents: list[ConsentOut]
     expertises: list[ExpertiseOut]
+    linkedin_guesses: list[str] = Field(default_factory=list)   # v2, only while add_source
 
 
 class CreateExpertIn(BaseModel):

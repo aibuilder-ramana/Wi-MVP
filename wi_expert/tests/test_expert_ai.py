@@ -252,3 +252,25 @@ def test_the_onboarding_model(monkeypatch, provider, model, effort):
     assert built._model == model
     if provider == "openai":
         assert isinstance(built, llm_client.OpenAIChatLLMClient) and built._limits(10)["reasoning_effort"] == effort
+
+
+@requires_db
+def test_the_v2_headline_comes_from_the_main_expertise(live_db, client, model, monkeypatch):
+    from wi_common.db.models import Expert, ExpertSource
+
+    app = get_settings().app
+    monkeypatch.setattr(app, "expert_onboarding_enabled", True)
+    monkeypatch.setattr(app, "expert_onboarding_v2_enabled", True)
+    user = live_db.user()
+    expert = live_db.add(Expert(user_id=user.id, market="IN", lifecycle="onboarding",
+                                first_name="Rohan", last_name="Desai", email="r@example.com"))
+    live_db.add(ExpertSource(expert_id=expert.id, kind="resume", text=SOURCE, extracted_at=datetime.now(UTC)))
+    signed = sign_in(client, user.id)
+    signed.put("/api/me/expert/about-you", json={"answer": "", "skipped": True})
+    signed.put("/api/me/expert/main-expertise", json={"items": ["small-animal vet", "pet nutrition"]})
+    body = signed.post("/api/me/expert/ai/profile").json()
+    assert body["profile"]["headline"] == PROFILE["headline"]
+    call = model.calls[-1]
+    assert "small-animal vet, pet nutrition" in call["system"]
+    assert "headline MUST be built from that main expertise" in call["system"]
+    assert "Main expertise: small-animal vet, pet nutrition" in call["prompt"]
