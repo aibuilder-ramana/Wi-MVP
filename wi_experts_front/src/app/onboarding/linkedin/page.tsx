@@ -34,6 +34,8 @@ export default function LinkedInOrResume() {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [resumeMode, setResumeMode] = useState(false);
+  // V2: tapping the card only picks the file; the button sends it.
+  const [picked, setPicked] = useState<File | null>(null);
 
   if (state.status === "loading" || !state.expert) {
     return (
@@ -52,10 +54,19 @@ export default function LinkedInOrResume() {
   const validUrl = linkedinProfileUrl(url);
   const urlError = touched && url.trim() !== "" && !validUrl ? "Use your profile link: linkedin.com/in/your-name" : undefined;
 
-  async function onFile(e: ChangeEvent<HTMLInputElement>) {
+  function onFile(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
+    if (v2) {
+      setPicked(file);
+      setError("");
+      return;
+    }
+    void sendResume(file);
+  }
+
+  async function sendResume(file: File) {
     setBusy("resume");
     setError("");
     try {
@@ -98,6 +109,12 @@ export default function LinkedInOrResume() {
             <Spinner size={18} className="text-brand-blue" />
             <span className="label">Reading your résumé…</span>
           </span>
+        ) : picked ? (
+          <>
+            <UploadIcon size={26} className="text-brand-blue" />
+            <span className="label break-all text-ink">{picked.name}</span>
+            <span className="caption m-0 text-text-muted">Tap to choose a different file</span>
+          </>
         ) : (
           <>
             <UploadIcon size={26} className="text-brand-blue" />
@@ -116,10 +133,17 @@ export default function LinkedInOrResume() {
         footer={
           resumeMode ? (
             <>
-              <Button disabled={busy !== null} busy={busy === "resume"} onClick={() => inputRef.current?.click()}>
-                Upload your résumé
+              <Button disabled={!picked || busy !== null} busy={busy === "resume"} onClick={() => picked && void sendResume(picked)}>
+                Continue with résumé
               </Button>
-              <Button variant="link" disabled={busy !== null} onClick={() => setResumeMode(false)}>
+              <Button
+                variant="link"
+                disabled={busy !== null}
+                onClick={() => {
+                  setResumeMode(false);
+                  setPicked(null);
+                }}
+              >
                 Back to LinkedIn
               </Button>
             </>
