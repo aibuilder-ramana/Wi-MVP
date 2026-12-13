@@ -5,25 +5,25 @@ WORKDIR /front
 
 # Install dependencies from the lockfile first, so a source-only change
 # doesn't reinstall node_modules.
-COPY wi_experts_front/package.json wi_experts_front/package-lock.json ./
+COPY wi_web_service/experts_front/package.json wi_web_service/experts_front/package-lock.json ./
 RUN npm ci
 
-COPY wi_experts_front/ ./
+COPY wi_web_service/experts_front/ ./
 RUN npm run build
 
 
-# The Wi web app for users (wi_front/), served at the site root. Its styles
-# read the design tokens from wi_experts_front/design-system, so both folders
-# keep their places under /build.
+# The Wi web app for users (wi_web_service/user_front/), served at the site
+# root. Its styles read the design tokens from ../experts_front/design-system,
+# so both folders keep their sibling places under /build.
 FROM node:22-slim AS user-front-build
 
-WORKDIR /build/wi_front
+WORKDIR /build/user_front
 
-COPY wi_front/package.json wi_front/package-lock.json ./
+COPY wi_web_service/user_front/package.json wi_web_service/user_front/package-lock.json ./
 RUN npm ci
 
-COPY wi_experts_front/design-system /build/wi_experts_front/design-system
-COPY wi_front/ ./
+COPY wi_web_service/experts_front/design-system /build/experts_front/design-system
+COPY wi_web_service/user_front/ ./
 RUN npm run build
 
 
@@ -64,7 +64,7 @@ RUN pip install --no-cache-dir --no-deps -e .
 # /app and would hide the export. EXPERT_FRONT_DIR defaults to this path.
 COPY --from=expert-front-build /front/out /srv/experts_front
 # USER_FRONT_DIR defaults to this path; with it there, / is the user app (user_front.py).
-COPY --from=user-front-build /build/wi_front/out /srv/user_front
+COPY --from=user-front-build /build/user_front/out /srv/user_front
 
 EXPOSE 8000
 

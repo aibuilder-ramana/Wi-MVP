@@ -1,5 +1,5 @@
 import Image from "next/image";
-// A copy of wi_experts_front/design-system/assets/Logos/wi-logo.png (the source of the mark).
+// A copy of wi_web_service/experts_front/design-system/assets/Logos/wi-logo.png (the source of the mark).
 import logo from "@/assets/wi-logo.png";
 
 /**

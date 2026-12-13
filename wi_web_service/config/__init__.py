@@ -81,7 +81,7 @@ class AppConfig(BaseSettings):
     expert_front_enabled: bool = Field(default=False, alias="EXPERT_FRONT_ENABLED")
     expert_front_dir: str = Field(default="/srv/experts_front", alias="EXPERT_FRONT_DIR")
 
-    # The Wi web app for users (wi_front/, static export) served at the site
+    # The Wi web app for users (wi_web_service/user_front/, static export) served at the site
     # root (user_front.py). On wherever the build is there (the Docker image);
     # without it - local runs, tests - the old app pages are served instead.
     user_front_dir: str = Field(default="/srv/user_front", alias="USER_FRONT_DIR")

@@ -2,11 +2,11 @@
 
 /*
  * Wi design tokens - the single source of truth is
- * wi_experts_front/design-system/tokens.css (the Wi Design System), shared by
+ * wi_web_service/experts_front/design-system/tokens.css (the Wi Design System), shared by
  * both fronts. This file only maps those variables to Tailwind, exactly as
- * wi_experts_front/src/app/globals.css does.
+ * wi_web_service/experts_front/src/app/globals.css does.
  */
-@import "../../../wi_experts_front/design-system/tokens.css" layer(base);
+@import "../../../experts_front/design-system/tokens.css" layer(base);
 
 @theme inline {
   --color-*: initial;

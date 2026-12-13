@@ -1,4 +1,4 @@
-"""The website's chat with Wi (the site root, wi_front/): the same
+"""The website's chat with Wi (the site root, wi_web_service/user_front/): the same
 conversation as WhatsApp, run by wi-super-root.
 
     GET  /api/chat/me         who is chatting: member, guest or visitor, and free messages left

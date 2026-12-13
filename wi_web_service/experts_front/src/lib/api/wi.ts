@@ -1,5 +1,5 @@
 // The user's conversation with Wi (D35, D39): the same conversation as WhatsApp and the user app at the
-// site root (wi_front), run by wi-super-root. Both calls are wi_web_service/api/chat.py:
+// site root (wi_web_service/user_front), run by wi-super-root. Both calls are wi_web_service/api/chat.py:
 //   GET  /api/chat/messages  the latest messages, oldest first, words only
 //   POST /api/chat/messages  a typed message, or a tapped button's id; waits for Wi's answer (up to ~3.5 min).
 //        429: too many messages; 503: Wi couldn't answer (the detail is the text to show).
