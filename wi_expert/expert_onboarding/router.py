@@ -59,6 +59,7 @@ from .schemas import (
     ExpertOut,
     ExpertSummaryOut,
     IdentityIn,
+    MainExpertiseIn,
     OfferingIn,
     ProfileIn,
     SourceIn,
@@ -117,6 +118,9 @@ def _check_consent_version(market: str, kind: str, version: str) -> None:
 
 @router.post("", response_model=ExpertOut, status_code=201)
 async def create_expert(body: CreateExpertIn, user: User = CurrentUser) -> ExpertOut:
+    if get_settings().app.expert_onboarding_v2_enabled:
+        # V2 creates the expert from the Google callback: the phone flow is off.
+        raise HTTPException(status_code=404, detail="Not Found")
     market = rules.market_of_phone(user.phone_number)
     if market is None or market not in get_settings().app.expert_markets_open():
         fail(422, "market_not_open")
@@ -383,7 +387,8 @@ async def _source_of(session: AsyncSession, expert: Expert) -> ExpertSource:
 def _inputs_hash(source_text: str, about_you: dict[str, Any] | None) -> str:
     answer = (about_you or {}).get("answer", "")
     skipped = (about_you or {}).get("skipped", False)
-    return hashlib.sha256(f"{source_text}\0{answer}\0{skipped}".encode()).hexdigest()
+    main = (about_you or {}).get("main_expertise") or []
+    return hashlib.sha256(f"{source_text}\0{answer}\0{skipped}\0{'|'.join(main)}".encode()).hexdigest()
 
 
 @router.post("/ai/ideas", response_model=ExpertOut)
@@ -413,9 +418,22 @@ async def set_about_you(body: AboutYouIn, user: User = CurrentUser) -> ExpertOut
     async with db_manager.session() as session:
         expert = await _expert_of(session, user, lock=True)
         await _source_of(session, expert)
-        ideas = (expert.about_you or {}).get("ideas", [])
-        expert.about_you = {"ideas": ideas, "answer": body.answer.strip(),
+        current = expert.about_you or {}
+        expert.about_you = {**current, "ideas": current.get("ideas", []), "answer": body.answer.strip(),
                             "input_mode": None if body.skipped else body.input_mode, "skipped": body.skipped}
+        expert.updated_at = datetime.now(UTC)
+        return await _out(session, expert)
+
+
+@router.put("/main-expertise", response_model=ExpertOut)
+async def set_main_expertise(body: MainExpertiseIn, user: User = CurrentUser) -> ExpertOut:
+    """The main expertise the expert named after skipping About you (D42 v2).
+    Lives in about_you, so no migration; a new source still resets it."""
+    if not get_settings().app.expert_onboarding_v2_enabled:
+        raise HTTPException(status_code=404, detail="Not Found")
+    async with db_manager.session() as session:
+        expert = await _expert_of(session, user, lock=True)
+        expert.about_you = {**(expert.about_you or {}), "main_expertise": body.items}
         expert.updated_at = datetime.now(UTC)
         return await _out(session, expert)
 
@@ -434,8 +452,10 @@ async def generate_profile(user: User = CurrentUser) -> ExpertOut:
         market, text = expert.market, source.text
         name = " ".join(p for p in (expert.first_name, expert.last_name) if p)
         answer = None if (expert.about_you or {}).get("skipped") else (expert.about_you or {}).get("answer")
+        main = ((expert.about_you or {}).get("main_expertise") or []
+                if get_settings().app.expert_onboarding_v2_enabled else None)
     try:
-        generated = await ai.profile(user.id, market, name, text, answer)
+        generated = await ai.profile(user.id, market, name, text, answer, main)
     except ai.AiFailed:
         fail(502, "ai_failed")
     async with db_manager.session() as session:

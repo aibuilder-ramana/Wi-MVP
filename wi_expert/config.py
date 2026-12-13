@@ -33,6 +33,9 @@ class AppConfig(BaseSettings):
     # Wi Experts onboarding (/api/me/expert, expert_onboarding/). Off by
     # default: every route answers 404 and /api/me carries no expert.
     expert_onboarding_enabled: bool = Field(default=False, alias="EXPERT_ONBOARDING_ENABLED")
+    # The short, Google-only expert onboarding (D42). Off by default: the
+    # steps, the area and the public config behave exactly as before.
+    expert_onboarding_v2_enabled: bool = Field(default=False, alias="EXPERT_ONBOARDING_V2_ENABLED")
     # Markets an expert can sign up from, comma-separated: "IN,US". Closed
     # by default (empty = nobody), like every new allowlist.
     expert_markets: str = Field(default="", alias="EXPERT_MARKETS")

@@ -20,8 +20,11 @@ import {
   ChatListItem,
   ChangeNotice,
   ChatListSkeleton,
+  ChipField,
+  ComingSoon,
   Composer,
   ConnectionBanner,
+  ConsentCheck,
   ConsultationRow,
   DayChips,
   GroundingNote,
@@ -226,6 +229,26 @@ function SwitchDemo() {
       <Switch label="Off by default" checked={b} onChange={setB} />
       <Switch label="Disabled, on" checked disabled onChange={noop} />
       <Switch label="Disabled, off" checked={false} disabled onChange={noop} />
+    </div>
+  );
+}
+
+function OnboardingFieldsDemo() {
+  const [accepted, setAccepted] = useState(false);
+  const [items, setItems] = useState<string[]>(["Veterinary medicine"]);
+  return (
+    <div className="flex flex-col gap-3 px-5">
+      <ConsentCheck checked={accepted} onChange={setAccepted}>
+        I agree to the <span className="text-brand-blue underline">Terms</span> and the{" "}
+        <span className="text-brand-blue underline">Privacy Notice</span>.
+      </ConsentCheck>
+      <ChipField
+        label="Your main expertise"
+        values={items}
+        onChange={setItems}
+        placeholder="Add your main expertise"
+        helper="One word is enough. You can add two, three or more."
+      />
     </div>
   );
 }
@@ -823,6 +846,16 @@ export default function UiShowcase() {
       </Frame>
 
       <CalendarPiecesDemo />
+
+      <Frame title="ConsentCheck · ChipField" note="The v2 onboarding's terms row and the main expertise field.">
+        <OnboardingFieldsDemo />
+      </Frame>
+
+      <Frame title="ComingSoon" note="A tab the expert cannot use yet (D42): no calls behind it, the tab bar stays.">
+        <div className="flex flex-col gap-3 px-5">
+          <ComingSoon icon={<BotIcon size={26} />} title="Twin" />
+        </div>
+      </Frame>
     </div>
   );
 }

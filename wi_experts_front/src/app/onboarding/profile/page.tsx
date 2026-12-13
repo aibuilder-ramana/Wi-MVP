@@ -275,11 +275,13 @@ function Expertises({ expert, error, onRetry }: { expert: ExpertOut; error: stri
     );
   }
 
+  const v2 = Boolean(expert.features?.onboarding_v2);
+
   return (
     <section className="flex flex-col gap-3">
       <h2 className="h3 m-0 text-ink">Your work</h2>
       <p className="caption m-0 text-text-secondary">
-        How Wi describes what you do. Some kinds of work need a registration Wi checks later.
+        {v2 ? "How Wi describes what you do." : "How Wi describes what you do. Some kinds of work need a registration Wi checks later."}
       </p>
       {expert.expertises.map((item) => (
         <div key={item.expertise} className="flex flex-col gap-2 rounded-xl border border-border-subtle bg-surface-card p-3.5">
@@ -287,7 +289,7 @@ function Expertises({ expert, error, onRetry }: { expert: ExpertOut; error: stri
             <div className="flex min-w-0 flex-col gap-0.5">
               <span className="label text-ink">{item.title}</span>
               {item.covers.length > 0 && <span className="caption text-text-secondary">{item.covers.join(" · ")}</span>}
-              {item.credential_rule && (
+              {item.credential_rule && !v2 && (
                 <span className="caption text-text-muted">
                   Verification will ask for your {item.credential_rule.number_label.toLowerCase()}.
                 </span>

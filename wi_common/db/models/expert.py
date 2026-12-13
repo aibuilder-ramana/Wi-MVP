@@ -134,7 +134,8 @@ class Expert(Base, UUIDMixin, TimestampMixin):
     # The name the identity check matched. Set = the name is locked.
     verified_name: Mapped[str | None] = mapped_column(String(160), nullable=True)
 
-    # "Tell us about you": {ideas: [...], answer, input_mode, skipped}.
+    # "Tell us about you": {ideas: [...], answer, input_mode, skipped}; the
+    # short v2 onboarding also keeps {main_expertise: [1-5 short texts]}.
     about_you: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
     # {headline, about, city, years_experience, expertise: [...], extras: [...]}.
     # Read and written whole by one screen; fields become columns only if

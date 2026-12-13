@@ -1,0 +1,234 @@
+"""The expert's Google sign-in (wi_web_service/auth/expert_signin.py, D42/V01)
+against a disposable Postgres. Google and wi-expert are faked: what is tested
+is the state, the user and connection rows, the notice on each failure and the
+session being issued only after wi-expert accepted the sign-in."""
+import json
+from urllib.parse import parse_qs, urlparse
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+
+from wi_common.config import get_settings as common_settings
+from wi_common.db.models import GoogleConnection, GoogleConnectionStatus, User
+from wi_common.tests.test_web_live_db import client, live_db, requires_db  # noqa: F401 - fixtures
+from wi_web_service import main
+from wi_web_service.auth import session
+from wi_web_service.config import AppConfig, get_settings
+from wi_web_service.expert_gate import use_client
+
+TOKEN = "expert-signin-test-token"  # noqa: S105 - a test value
+V = "2026-12-01"
+CALENDAR = "https://www.googleapis.com/auth/calendar.events"
+GMAIL = "https://www.googleapis.com/auth/gmail.readonly"
+
+
+class FakeExpert:
+    """wi-expert as the callback sees it: records the body, answers `status`."""
+
+    def __init__(self) -> None:
+        self.status = 200
+        self.calls: list[httpx.Request] = []
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        self.calls.append(request)
+        return httpx.Response(self.status, json={"ok": self.status == 200})
+
+
+@pytest.fixture
+def expert(monkeypatch):
+    fake = FakeExpert()
+    connection = httpx.AsyncClient(transport=httpx.MockTransport(fake), base_url="http://wi-expert")
+    previous = use_client(connection)
+    monkeypatch.setattr(common_settings().security, "internal_service_token", TOKEN)
+    yield fake
+    use_client(previous)
+
+
+@pytest.fixture
+def v2(monkeypatch):
+    app = get_settings().app
+    monkeypatch.setattr(app, "expert_onboarding_v2_enabled", True)
+    monkeypatch.setattr(app, "expert_signin_mode", "mock")
+    monkeypatch.setattr(app, "expert_signin_redirect_uri",
+                        "https://testserver/auth/expert-google/signin-callback")
+    return app
+
+
+def _flow(client, *, tz="Asia/Kolkata", terms=V, mock_email="asha@example.com"):
+    params = {"tz": tz, "terms": terms}
+    if mock_email is not None:
+        params["mock_email"] = mock_email
+    start = client.get("/auth/expert-google", params=params, follow_redirects=False)
+    assert start.status_code == 307
+    return client.get(start.headers["location"], follow_redirects=False)
+
+
+def _user(live_db, **fields):  # noqa: F811
+    return live_db.user(**fields)
+
+
+def _connection(live_db, user, *, subject, scopes=None):  # noqa: F811
+    return live_db.add(GoogleConnection(
+        user_id=user.id, google_subject_id=subject, google_email="asha@example.com",
+        encrypted_refresh_token="stored", granted_scopes=scopes or [],
+        status=GoogleConnectionStatus.ACTIVE,
+    ))
+
+
+def _signin_body(fake: FakeExpert) -> dict:
+    return json.loads(fake.calls[-1].content)
+
+
+# --- the flag and the public config -------------------------------------------------
+
+def test_the_flag_is_off_by_default_and_read_from_its_variable(monkeypatch):
+    monkeypatch.delenv("EXPERT_ONBOARDING_V2_ENABLED", raising=False)
+    assert AppConfig(_env_file=None).expert_onboarding_v2_enabled is False
+    monkeypatch.setenv("EXPERT_ONBOARDING_V2_ENABLED", "true")
+    assert AppConfig(_env_file=None).expert_onboarding_v2_enabled is True
+
+
+def test_the_public_config_is_public_and_never_cached(monkeypatch):
+    monkeypatch.setattr(get_settings().app, "expert_onboarding_v2_enabled", True)
+    monkeypatch.setattr(get_settings().app, "expert_signin_mode", "off")
+    client_ = TestClient(main.app)
+    response = client_.get("/auth/expert-google/config")
+    assert response.status_code == 200
+    assert response.json() == {"onboarding_v2": True, "signin_available": False}
+    assert response.headers["cache-control"] == "no-store"
+
+
+def test_the_public_config_follows_the_resolved_mode(monkeypatch):
+    app = get_settings().app
+    client_ = TestClient(main.app)
+    monkeypatch.setattr(app, "expert_onboarding_v2_enabled", True)
+    monkeypatch.setattr(app, "expert_signin_mode", "mock")
+    assert client_.get("/auth/expert-google/config").json()["signin_available"] is True
+
+    monkeypatch.setattr(app, "env", "production")            # mock is refused there
+    assert client_.get("/auth/expert-google/config").json()["signin_available"] is False
+
+    monkeypatch.setattr(app, "env", "development")
+    monkeypatch.setattr(app, "expert_signin_mode", "live")
+    monkeypatch.setattr(common_settings().google, "client_id", "")
+    assert client_.get("/auth/expert-google/config").json()["signin_available"] is False
+    monkeypatch.setattr(common_settings().google, "client_id", "test-client")
+    assert client_.get("/auth/expert-google/config").json()["signin_available"] is True
+
+
+# --- the flow -------------------------------------------------------------------------
+
+@requires_db
+def test_mock_signin_creates_the_user_without_phone_and_the_calendar_connection(live_db, client, v2, expert):  # noqa: F811
+    response = _flow(client)
+    assert response.status_code == 303 and response.headers["location"] == "/experts/onboarding"
+    assert client.cookies.get(session.SESSION_COOKIE)
+
+    user = live_db.scalars(select(User).where(User.email == "asha@example.com"))[0]
+    assert user.phone_number is None
+    connection = live_db.scalars(select(GoogleConnection).where(GoogleConnection.user_id == user.id))[0]
+    assert connection.status == GoogleConnectionStatus.ACTIVE
+    assert CALENDAR in connection.granted_scopes
+
+    body = _signin_body(expert)
+    assert body["user_id"] == str(user.id) and body["google_connection_id"] == str(connection.id)
+    assert (body["tz"], body["terms_version"]) == ("Asia/Kolkata", V)
+    assert body["email"] == "asha@example.com" and body["google_sub"] == "mock-asha@example.com"
+    assert (body["first_name"], body["last_name"]) == ("Asha", "Mock")
+
+
+@requires_db
+def test_signing_in_again_does_not_duplicate_anything(live_db, client, v2, expert):  # noqa: F811
+    _flow(client)
+    _flow(client)
+    assert len(live_db.scalars(select(User))) == 1
+    assert len(live_db.scalars(select(GoogleConnection))) == 1
+    assert len(expert.calls) == 2
+
+
+@requires_db
+def test_an_email_in_another_case_does_not_create_a_second_user(live_db, client, v2, expert):  # noqa: F811
+    existing = _user(live_db, email="Asha@Example.com")
+    _flow(client, mock_email="asha@example.com")
+    assert [u.id for u in live_db.scalars(select(User))] == [existing.id]
+    assert _signin_body(expert)["user_id"] == str(existing.id)
+
+
+@requires_db
+def test_a_user_with_gmail_connected_keeps_its_scopes(live_db, client, v2, expert):  # noqa: F811
+    user = _user(live_db, email="asha@example.com")
+    _connection(live_db, user, subject="mock-asha@example.com", scopes=[GMAIL])
+    _flow(client)
+    connection = live_db.scalars(select(GoogleConnection).where(GoogleConnection.user_id == user.id))[0]
+    assert set(connection.granted_scopes) >= {GMAIL, CALENDAR}
+
+
+@requires_db
+def test_a_stale_terms_version_goes_back_to_start_with_the_notice(live_db, client, v2, expert):  # noqa: F811
+    expert.status = 409
+    response = _flow(client, terms="2020-01-01")
+    assert response.headers["location"].startswith("/experts/onboarding/start?google=terms")
+    assert not client.cookies.get(session.SESSION_COOKIE)
+
+
+def test_a_bad_or_reused_state_never_signs_in(client, live_db, v2, expert):  # noqa: F811
+    assert client.get("/auth/expert-google/signin-callback", params={"state": "bad", "code": "code"},
+                      follow_redirects=False).headers["location"].startswith("/experts/onboarding/start?google=failed")
+    first = _flow(client)
+    assert first.headers["location"] == "/experts/onboarding"
+    client.cookies.delete(session.SESSION_COOKIE)
+    start = client.get("/auth/expert-google", params={"tz": "Asia/Kolkata", "terms": V, "mock_email": "a@b.co"},
+                       follow_redirects=False)
+    location = start.headers["location"]
+    assert client.get(location, follow_redirects=False).status_code == 303
+    client.cookies.delete(session.SESSION_COOKIE)
+    replay = client.get(location, follow_redirects=False)
+    assert replay.headers["location"].startswith("/experts/onboarding/start?google=failed")
+    assert not client.cookies.get(session.SESSION_COOKIE)
+
+
+def test_the_expert_server_being_down_never_issues_a_session(client, live_db, v2, expert):  # noqa: F811
+    def down(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("down")
+
+    connection = httpx.AsyncClient(transport=httpx.MockTransport(down), base_url="http://wi-expert")
+    previous = use_client(connection)
+    try:
+        response = _flow(client)
+    finally:
+        use_client(previous)
+    assert response.headers["location"].startswith("/experts/onboarding/start?google=failed")
+    assert not client.cookies.get(session.SESSION_COOKIE)
+
+
+def test_with_the_flag_off_the_routes_do_not_exist(client, monkeypatch):
+    monkeypatch.setattr(get_settings().app, "expert_onboarding_v2_enabled", False)
+    assert client.get("/auth/expert-google", params={"terms": V}).status_code == 404
+    assert client.get("/auth/expert-google/signin-callback").status_code == 404
+
+
+def test_the_resolved_mode_off_answers_503(client, v2, monkeypatch):
+    monkeypatch.setattr(v2, "expert_signin_mode", "off")
+    assert client.get("/auth/expert-google", params={"terms": V}).status_code == 503
+
+
+def test_mock_in_production_is_refused(client, v2, expert, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(v2, "env", "production")
+    assert client.get("/auth/expert-google", params={"terms": V}).status_code == 503
+
+
+def test_live_asks_for_identity_and_calendar_events_only(client, v2, monkeypatch):
+    monkeypatch.setattr(v2, "expert_signin_mode", "live")
+    monkeypatch.setattr(common_settings().google, "client_id", "test-client")
+    response = client.get("/auth/expert-google", params={"tz": "Asia/Kolkata", "terms": V},
+                          follow_redirects=False)
+    assert response.status_code == 307
+    url = response.headers["location"]
+    assert urlparse(url).netloc == "accounts.google.com"
+    query = parse_qs(urlparse(url).query)
+    scopes = query["scope"][0].split()
+    assert CALENDAR in scopes
+    assert "https://www.googleapis.com/auth/calendar" not in scopes
+    assert query["access_type"] == ["offline"] and "state" in query

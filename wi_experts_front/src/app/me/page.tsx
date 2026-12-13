@@ -5,7 +5,7 @@
 // never sent to the onboarding from here. With chats off (404) this is the expert area as
 // it was before chats: no footer and its own onboarding guard.
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useState, type ReactNode } from "react";
 import { AppShell } from "@/components/app/AppShell";
 import { AppTabBar } from "@/components/app/AppTabBar";
 import {
@@ -56,10 +56,6 @@ function ExpertArea({ chats }: { chats: boolean }) {
   const nav = chats ? <AppTabBar active="me" /> : undefined;
   const [legalOpen, setLegalOpen] = useState(false);
 
-  useEffect(() => {
-    if (state.status === "signed_out") router.replace("/onboarding/phone");
-  }, [state.status, router]);
-
   if (state.status === "loading" || !expert) {
     return (
       <Screen header={<ScreenHeader label={label} logo={!chats} />} nav={nav}>
@@ -85,8 +81,12 @@ function ExpertArea({ chats }: { chats: boolean }) {
       ]
     : [];
 
+  const v2 = Boolean(expert.features.onboarding_v2);
   const name = fullName(expert) || "Your Expert area";
-  const verified = expert.identity_check.status === "verified";
+  // V2 finishes verified: the badge comes from the lifecycle, not an ID check.
+  const verified = v2
+    ? expert.bookable || expert.lifecycle === "silver" || expert.lifecycle === "gold"
+    : expert.identity_check.status === "verified";
   const pending = expert.identity_check.status === "pending";
   const credential = expert.expertises.find((item) => item.status !== "not_me" && item.credential === "verified");
   const todo = expert.expertises.filter(
@@ -97,7 +97,7 @@ function ExpertArea({ chats }: { chats: boolean }) {
     <Screen
       header={<ScreenHeader label={label} logo={!chats} menuItems={menuItems} />}
       nav={nav}
-      footer={<Footer expert={expert} verified={verified} todo={todo.length > 0} />}
+      footer={footerFor(expert, verified, todo.length > 0, v2)}
     >
       <div className="flex flex-col items-start gap-2">
         <h1 className="h1 m-0 text-ink">{name}</h1>
@@ -115,15 +115,17 @@ function ExpertArea({ chats }: { chats: boolean }) {
         )}
       </div>
 
-      <section className="flex flex-col gap-3">
-        <h2 className="h3 m-0 text-ink">Your setup</h2>
-        <SetupSteps label="Your setup" steps={ladder(expert, verified, pending)} />
-      </section>
+      {!v2 && (
+        <section className="flex flex-col gap-3">
+          <h2 className="h3 m-0 text-ink">Your setup</h2>
+          <SetupSteps label="Your setup" steps={ladder(expert, verified, pending)} />
+        </section>
+      )}
 
       <section className="flex flex-col gap-3">
         <h2 className="h3 m-0 text-ink">Your work</h2>
         <p className="caption m-0 text-text-secondary">
-          How Wi describes what you do. Some kinds of work need a registration Wi checks.
+          {v2 ? "How Wi describes what you do." : "How Wi describes what you do. Some kinds of work need a registration Wi checks."}
         </p>
         {expert.expertises.length === 0 && (
           <p className="caption m-0 text-text-muted">No expertises yet. Finish your profile first.</p>
@@ -131,7 +133,7 @@ function ExpertArea({ chats }: { chats: boolean }) {
         {expert.expertises
           .filter((item) => item.status !== "not_me")
           .map((item) =>
-            item.credential === "missing" || item.credential === "rejected" ? (
+            !v2 && (item.credential === "missing" || item.credential === "rejected") ? (
               <NavRow
                 key={item.expertise}
                 href="/me/verify"
@@ -156,7 +158,7 @@ function ExpertArea({ chats }: { chats: boolean }) {
       </section>
 
       <nav className="flex flex-col gap-3" aria-label="Your Wi">
-        {!expert.features.calendar && (
+        {(!expert.features.calendar || v2) && (
           <NavRow
             href="/onboarding/consultations"
             icon={<CalendarIcon />}
@@ -231,8 +233,10 @@ function ladder(expert: ExpertOut, verified: boolean, pending: boolean): SetupSt
   ];
 }
 
-function Footer({ expert, verified, todo }: { expert: ExpertOut; verified: boolean; todo: boolean }) {
-  if (expert.blocked) return undefined;
+/** The sticky footer, or undefined when there is nothing to ask for (a bare
+ * <Footer/> element would still render the empty bar around nothing). */
+function footerFor(expert: ExpertOut, verified: boolean, todo: boolean, v2: boolean): ReactNode {
+  if (expert.blocked || v2) return undefined;
   if (!verified) {
     return <Button href="/me/verify">Get verified</Button>;
   }

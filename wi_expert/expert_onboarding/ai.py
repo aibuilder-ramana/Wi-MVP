@@ -133,7 +133,15 @@ async def ideas(user_id: uuid.UUID, first_name: str | None, source_text: str) ->
 
 # --- Profile ----------------------------------------------------------------------
 
-def profile_system(market: str) -> str:
+def profile_system(market: str, main_expertise: list[str] | None = None) -> str:
+    v2 = ""
+    if main_expertise is not None:
+        named = ", ".join(main_expertise) if main_expertise else "(not listed separately: the answer below is it)"
+        v2 = (
+            "\n- This expert is in the short v2 onboarding. Their main expertise is: "
+            f"{named}. The headline MUST be built from that main expertise (or from <answer> when present), "
+            "never copied from their LinkedIn headline or current job title."
+        )
     return f"""You build the public profile of an expert joining Wi, a service that connects regular people in {COUNTRY[market]} with experts for paid 1-on-1 consultations. Wi recommends experts to people based on this profile, so it must be accurate and specific.
 
 You get the expert's LinkedIn profile or résumé, and what they said when asked "What do people come to you for?" (it may be empty).
@@ -147,7 +155,7 @@ Rules:
 - years_experience: whole years of professional experience if the dates allow it (the current year is given), else null.
 - expertise: 4–6 tags for their profession, 1–3 words each, lowercase except proper nouns and acronyms.
 - extras: things OUTSIDE their main profession that they know well or care about, found in what they said or the profile (hobbies, communities, side knowledge). 0–4 tags, 1–4 words each. Empty if there are none. Never repeat an expertise tag.
-- Write in English."""
+- Write in English.{v2}"""
 
 
 def _tags(max_items: int) -> dict[str, Any]:
@@ -169,15 +177,19 @@ def _clean_tags(values: Any, limit: int) -> list[str]:
     return out[:limit]
 
 
-async def profile(user_id: uuid.UUID, market: str, full_name: str, source_text: str,
-                  answer: str | None) -> dict[str, Any]:
+async def profile(  # noqa: PLR0913 - the caller passes the v2 main expertise as a separate input
+    user_id: uuid.UUID, market: str, full_name: str, source_text: str,
+    answer: str | None, main_expertise: list[str] | None = None,
+) -> dict[str, Any]:
     prompt = "\n".join([
         f"Current year: {datetime.now(UTC).year}",
         f"Expert: {full_name or 'unknown'}",
+        f"Main expertise: {', '.join(main_expertise) if main_expertise else '(see the answer)'}"
+        if main_expertise is not None else "",
         f"<profile>\n{source_text[:MAX_SOURCE_CHARS]}\n</profile>",
         f"<answer>\n{(answer or '')[:MAX_ANSWER_CHARS] or '(the expert skipped this question)'}\n</answer>",
     ])
-    data = await _call(user_id, profile_system(market), prompt, PROFILE_FORMAT, 700)
+    data = await _call(user_id, profile_system(market, main_expertise), prompt, PROFILE_FORMAT, 700)
     years = data.get("years_experience")
     expertise = _clean_tags(data.get("expertise"), 6)
     result = {

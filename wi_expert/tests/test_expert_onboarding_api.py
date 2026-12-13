@@ -185,16 +185,19 @@ def test_next_action_follows_the_onboarding(live_db, client, enabled):
 def test_the_expert_out_carries_the_front_features(live_db, client, enabled, monkeypatch):
     signed, _ = _onboarded(live_db, client)
     assert signed.get("/api/me/expert").json()["features"] == {
+        "onboarding_v2": False,     # EXPERT_ONBOARDING_V2_ENABLED is off by default
         "twin_training": False,
         "calendar": False,
         "sources": False,
         "google_calendar": False,   # EXPERT_GOOGLE_CALENDAR_ENABLED is off by default
     }
+    monkeypatch.setattr(enabled, "expert_onboarding_v2_enabled", True)
     monkeypatch.setattr(enabled, "expert_twin_training_enabled", True)
     monkeypatch.setattr(enabled, "expert_calendar_enabled", True)
     monkeypatch.setattr(enabled, "expert_twin_sources_enabled", True)
     monkeypatch.setattr(enabled, "expert_google_calendar_enabled", True)
     assert signed.get("/api/me/expert").json()["features"] == {
+        "onboarding_v2": True,
         "twin_training": True,
         "calendar": True,
         "sources": True,

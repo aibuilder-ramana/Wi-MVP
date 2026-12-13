@@ -136,9 +136,31 @@ def bookable(b: ExpertBundle) -> bool:
     )
 
 
+def _next_action_v2(b: ExpertBundle) -> str:
+    """The short, Google-only flow (D42): no twin, no identity, no payouts.
+    Any lifecycle other than onboarding is done: never verify/add_payout."""
+    e = b.expert
+    if e.lifecycle != "onboarding":
+        return "none"
+    if b.source is None:
+        return "add_source"
+    about = e.about_you or {}
+    if not (about.get("answer") or about.get("skipped")):
+        return "about_you"
+    if about.get("skipped") and not about.get("main_expertise"):
+        return "main_expertise"
+    if e.profile is None:
+        return "review_profile"
+    if not b.offerings:
+        return "set_offerings"
+    return "complete"
+
+
 def next_action(b: ExpertBundle) -> str:
     """The next step, in onboarding order. The front routes with it."""
     e = b.expert
+    if get_settings().app.expert_onboarding_v2_enabled:
+        return _next_action_v2(b)
     if e.lifecycle == "onboarding":
         if not (e.first_name and e.email):
             return "connect_google"
@@ -162,6 +184,10 @@ def next_action(b: ExpertBundle) -> str:
 
 
 def credential_status(b: ExpertBundle, taxonomy: TaxonomyExpertise, credential: ExpertCredential | None) -> str:
+    if get_settings().app.expert_onboarding_v2_enabled:
+        # D42: finishing v2 verifies the expert for every expertise; the
+        # taxonomy review and the credentials keep existing outside the flow.
+        return "not_required"
     if taxonomy.status == "new" and taxonomy.credential_rules is None:
         return "unclassified"
     if not (taxonomy.credential_rules or {}).get(b.expert.market):
@@ -236,14 +262,17 @@ def summary(b: ExpertBundle) -> ExpertSummaryOut:
 def to_out(b: ExpertBundle) -> ExpertOut:
     e = b.expert
     profile = e.profile
+    action = next_action(b)
+    v2 = get_settings().app.expert_onboarding_v2_enabled
     return ExpertOut(
         id=e.id,
         market=e.market,  # type: ignore[arg-type]  # check constraint
         lifecycle=e.lifecycle,  # type: ignore[arg-type]
         bookable=bookable(b),
         blocked=e.blocked_reason is not None,
-        next_action=next_action(b),  # type: ignore[arg-type]
+        next_action=action,  # type: ignore[arg-type]
         features=FeaturesOut(
+            onboarding_v2=v2,
             twin_training=get_settings().app.expert_twin_training_enabled,
             calendar=get_settings().app.expert_calendar_enabled,
             sources=get_settings().app.expert_twin_sources_enabled,
@@ -259,7 +288,13 @@ def to_out(b: ExpertBundle) -> ExpertOut:
             text_chars=len(b.source.text),
             updated_at=b.source.updated_at,
         ) if b.source else None,
-        about_you=AboutYouOut(**e.about_you) if e.about_you else None,
+        about_you=AboutYouOut(
+            ideas=[str(idea) for idea in e.about_you.get("ideas", [])],
+            answer=str(e.about_you.get("answer", "")),
+            input_mode=e.about_you.get("input_mode"),
+            skipped=bool(e.about_you.get("skipped", False)),
+            main_expertise=[str(item) for item in e.about_you.get("main_expertise", [])],
+        ) if e.about_you else None,
         profile=ProfileOut(
             headline=profile["headline"], about=profile["about"], city=profile["city"],
             years_experience=profile.get("years_experience"), expertise=profile["expertise"],
@@ -296,6 +331,8 @@ def to_out(b: ExpertBundle) -> ExpertOut:
             )
             for x, t, c in b.expertises
         ],
+        linkedin_guesses=(rules.linkedin_guesses(e.first_name, e.last_name)
+                          if v2 and action == "add_source" else []),
     )
 
 

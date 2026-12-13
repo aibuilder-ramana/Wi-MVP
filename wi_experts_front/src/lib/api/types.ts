@@ -11,6 +11,7 @@ export type NextAction =
   | "connect_google"
   | "add_source"
   | "about_you"
+  | "main_expertise"
   | "review_profile"
   | "set_offerings"
   | "complete"
@@ -52,6 +53,8 @@ export interface AboutYouOut {
   answer: string;
   input_mode: "voice" | "text" | null;
   skipped: boolean;
+  /** v2: named after skipping About you. */
+  main_expertise: string[];
 }
 
 export interface ProfileOut {
@@ -127,6 +130,8 @@ export interface ExpertiseOut {
 }
 
 export interface FeaturesOut {
+  /** EXPERT_ONBOARDING_V2_ENABLED: the short, Google-only onboarding (D42). */
+  onboarding_v2: boolean;
   /** EXPERT_TWIN_TRAINING_ENABLED: the optional onboarding round (X10). */
   twin_training: boolean;
   /** EXPERT_CALENDAR_ENABLED: the four-tab bar and Calendar (D29/D30). */
@@ -159,6 +164,8 @@ export interface ExpertOut {
   gold_at: string | null;
   consents: ConsentOut[];
   expertises: ExpertiseOut[];
+  /** v2: the LinkedIn URLs guessed from the Google name, only while add_source. */
+  linkedin_guesses: string[];
 }
 
 export interface ExpertSummaryOut {

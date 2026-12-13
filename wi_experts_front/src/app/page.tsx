@@ -1,23 +1,54 @@
 "use client";
 // The export needs an index.html at /experts; this is the entry.
-//   - signed in with chats (an expert, or a user with a chat with an expert) -> /chats
-//   - anything else (no session, chats off, an error, a user with no chats)  -> /onboarding, as before chats
+// Old flow: signed in with chats (an expert, or a user with a chat with an expert) -> /chats;
+// anything else -> /onboarding.
+// V2 (D42): no session -> the Google start; expert in onboarding -> their step; expert done ->
+// Profile; a plain user with chats keeps /chats and one without them starts the onboarding.
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 import { Screen, Spinner } from "@/components/ui";
 import { getChats } from "@/lib/api/chats";
 import { useSession } from "@/lib/chats/session";
+import { pathFor } from "@/lib/expert/routing";
+import { useExpert } from "@/lib/expert/store";
+import { useSigninConfig } from "@/lib/expert/use-signin-config";
 
 export default function Home() {
   const router = useRouter();
   const session = useSession();
+  const config = useSigninConfig();
+  const expertState = useExpert();
 
   useEffect(() => {
-    if (session.status === "loading") return;
+    if (!config || session.status === "loading") return;
     if (session.status !== "ready") {
-      router.replace("/onboarding");
+      router.replace(config.onboarding_v2 ? "/onboarding/start" : "/onboarding");
       return;
     }
+
+    if (config.onboarding_v2) {
+      if (expertState.status === "loading") return;
+      if (expertState.expert) {
+        router.replace(expertState.expert.lifecycle === "onboarding" ? pathFor(expertState.expert) : "/me");
+        return;
+      }
+      if (session.isExpert) {
+        router.replace("/me");
+        return;
+      }
+      let cancelled = false;
+      getChats()
+        .then(({ chats }) => {
+          if (!cancelled) router.replace(chats.some((chat) => chat.kind === "expert") ? "/chats" : "/onboarding/start");
+        })
+        .catch(() => {
+          if (!cancelled) router.replace("/onboarding/start");
+        });
+      return () => {
+        cancelled = true;
+      };
+    }
+
     if (session.isExpert) {
       router.replace("/chats");
       return;
@@ -35,7 +66,7 @@ export default function Home() {
     return () => {
       cancelled = true;
     };
-  }, [session, router]);
+  }, [config, session, expertState.status, expertState.expert, router]);
 
   return (
     <Screen>
