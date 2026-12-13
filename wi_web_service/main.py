@@ -36,7 +36,8 @@ from .api.usage import router as usage_router
 from .api.waitlist import router as waitlist_router
 from .api.whatsapp_number import router as whatsapp_number_router
 from .api.workspace import router as workspace_router
-from .auth import google_signin, guest, invites, oauth, otp, rate_limit, store, swiggy_oauth
+from .auth import expert_signin, google_signin, guest, invites, oauth, otp, rate_limit, store, swiggy_oauth
+from .auth.expert_signin import router as expert_signin_router
 from .auth.google_signin import router as google_signin_router
 from .auth.oauth import AVAILABLE_SOURCES
 from .auth.session import (
@@ -150,6 +151,7 @@ app.include_router(chat_router)
 app.include_router(whatsapp_number_router)
 app.include_router(waitlist_router)
 app.include_router(google_signin_router)
+app.include_router(expert_signin_router)  # public config; the Google round trip is V01's
 app.include_router(ops_router)
 app.include_router(expert_router)
 app.include_router(expert_chat_links_router)  # GET /c/{token}: the session is issued here, the link is wi-expert's

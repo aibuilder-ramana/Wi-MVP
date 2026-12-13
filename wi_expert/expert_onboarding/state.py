@@ -244,6 +244,7 @@ def to_out(b: ExpertBundle) -> ExpertOut:
         blocked=e.blocked_reason is not None,
         next_action=next_action(b),  # type: ignore[arg-type]
         features=FeaturesOut(
+            onboarding_v2=get_settings().app.expert_onboarding_v2_enabled,
             twin_training=get_settings().app.expert_twin_training_enabled,
             calendar=get_settings().app.expert_calendar_enabled,
             sources=get_settings().app.expert_twin_sources_enabled,

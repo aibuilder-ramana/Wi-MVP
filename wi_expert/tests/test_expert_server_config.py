@@ -28,6 +28,13 @@ def test_the_signing_key_has_a_dev_default_and_is_read_from_its_own_variable(mon
     assert SigningConfig().key == DEV_PLACEHOLDER_SIGNING_KEY
 
 
+def test_the_onboarding_v2_flag_is_off_by_default_and_read_from_its_variable(monkeypatch):
+    monkeypatch.delenv("EXPERT_ONBOARDING_V2_ENABLED", raising=False)
+    assert AppConfig(_env_file=None).expert_onboarding_v2_enabled is False
+    monkeypatch.setenv("EXPERT_ONBOARDING_V2_ENABLED", "true")
+    assert AppConfig(_env_file=None).expert_onboarding_v2_enabled is True
+
+
 def test_production_refuses_to_start_with_the_placeholder_key(monkeypatch):
     monkeypatch.setenv("APP_ENV", "production")
     monkeypatch.delenv("EXPERT_SIGNING_KEY", raising=False)

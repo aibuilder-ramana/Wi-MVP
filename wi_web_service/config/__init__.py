@@ -62,6 +62,10 @@ class AppConfig(BaseSettings):
         default="http://localhost:8003/auth/google/callback", alias="GOOGLE_SIGNIN_REDIRECT_URI",
     )
 
+    # The short, Google-only expert onboarding (D42): the public config and
+    # the Google sign-in routes. Off by default; with it off, nothing changes.
+    expert_onboarding_v2_enabled: bool = Field(default=False, alias="EXPERT_ONBOARDING_V2_ENABLED")
+
     # The Wi Experts front (static export) served under /experts. Off by
     # default; when off, those paths are a plain 404. EXPERT_FRONT_DIR is
     # where the Docker build copies out/ (outside /app, which the compose

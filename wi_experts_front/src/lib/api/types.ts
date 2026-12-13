@@ -127,6 +127,8 @@ export interface ExpertiseOut {
 }
 
 export interface FeaturesOut {
+  /** EXPERT_ONBOARDING_V2_ENABLED: the short, Google-only onboarding (D42). */
+  onboarding_v2: boolean;
   /** EXPERT_TWIN_TRAINING_ENABLED: the optional onboarding round (X10). */
   twin_training: boolean;
   /** EXPERT_CALENDAR_ENABLED: the four-tab bar and Calendar (D29/D30). */

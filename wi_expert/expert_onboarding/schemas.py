@@ -196,6 +196,7 @@ class ExpertiseOut(BaseModel):
 
 class FeaturesOut(BaseModel):
     """The flags the front needs to place the optional screens (X10)."""
+    onboarding_v2: bool     # EXPERT_ONBOARDING_V2_ENABLED: the short, Google-only onboarding (D42)
     twin_training: bool
     calendar: bool          # EXPERT_CALENDAR_ENABLED: the four-tab bar and Calendar (D29/D30)
     sources: bool           # EXPERT_TWIN_SOURCES_ENABLED: "Add a source" in the Twin menu
