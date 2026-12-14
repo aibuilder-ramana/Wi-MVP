@@ -57,6 +57,10 @@ EXPERT_SUGGEST_PATH = "/internal/experts/suggest"
 EXPERT_SUGGESTIONS_PATH = "/internal/experts/suggestions"
 
 
+# After a researched answer when no listed expert fits (owner, 2026-12-15) - web and WhatsApp alike.
+NO_EXPERT_YET = "No expert is available for this yet. Stay tuned, we'll notify you when one is."
+
+
 def answer_digest(answer: str) -> str:
     """The key a card is kept under: the answer's first 600 characters with
     whitespace collapsed, hashed - the same text whether it comes from the

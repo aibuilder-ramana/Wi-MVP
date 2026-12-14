@@ -29,7 +29,8 @@ def expert_server(monkeypatch):
     def answer(request: httpx.Request) -> httpx.Response:
         state.seen.append((request.url.path, request.headers.get("x-wi-user-id"), json.loads(request.content or b"{}")))
         if request.url.path == EXPERT_SUGGEST_PATH:
-            return httpx.Response(200, json=state.card)
+            # wi-expert answers JSON null when nobody fits.
+            return httpx.Response(200, content=json.dumps(state.card).encode(), headers={"content-type": "application/json"})
         if request.url.path == f"/internal/expert-chats/{CHAT}/link":
             return httpx.Response(state.link_status, json={"url": "https://beta.getwi.app/c/token123"})
         return httpx.Response(404)
@@ -52,11 +53,18 @@ async def test_a_fitting_expert_becomes_a_message_with_a_link_into_their_chat(ex
     assert link[2] == {"for": "user"}
 
 
-@pytest.mark.parametrize("change", ["no_fit", "no_chat", "link_refused"])
-async def test_no_fit_no_chat_or_no_link_is_no_message(expert_server, change):
-    if change == "no_fit":
-        expert_server.card = None
-    elif change == "no_chat":
+async def test_no_fitting_expert_says_stay_tuned(expert_server):
+    """Owner, 2026-12-15: important enough for an expert, but nobody listed fits."""
+    from wi_common.security.gate import NO_EXPERT_YET
+
+    expert_server.card = None
+    assert await REAL_OFFER(uuid.uuid4(), "q", "a") == NO_EXPERT_YET
+    assert len(expert_server.seen) == 1                      # no chat, no link asked for
+
+
+@pytest.mark.parametrize("change", ["no_chat", "link_refused"])
+async def test_no_chat_or_no_link_is_no_message(expert_server, change):
+    if change == "no_chat":
         expert_server.card = {**CARD, "chat_id": None}
     else:
         expert_server.link_status = 500

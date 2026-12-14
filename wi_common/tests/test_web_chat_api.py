@@ -119,7 +119,9 @@ def expert_server():
         if request.url.path == EXPERT_SUGGEST_PATH:
             body = json.loads(request.content)
             state["asked"].append(body["question"])
-            return httpx.Response(200, json={**CARD, "answer_digest": answer_digest(body["answer"])} if state["pick"] else None)
+            picked = {**CARD, "answer_digest": answer_digest(body["answer"])} if state["pick"] else None
+            # wi-expert answers JSON null when nobody fits.
+            return httpx.Response(200, content=json.dumps(picked).encode(), headers={"content-type": "application/json"})
         if request.url.path == EXPERT_SUGGESTIONS_PATH:
             return httpx.Response(200, json={"cards": [{**CARD, "answer_digest": state["digest"]}]})
         return httpx.Response(404, json={"detail": "Not Found"})
@@ -169,10 +171,14 @@ def test_no_research_no_expert_and_wi_expert_is_not_asked(signed_in, asha, super
 
 
 @requires_db
-def test_no_fit_no_card_and_the_answer_is_unchanged(signed_in, asha, super_root, expert_server):
+def test_no_fit_no_card_but_stay_tuned(signed_in, asha, super_root, expert_server):
+    """Owner, 2026-12-15: important enough for an expert, but nobody listed fits."""
+    from wi_common.security.gate import NO_EXPERT_YET
+
     _researched(super_root[1])
     expert_server["pick"] = False
-    assert signed_in.post("/api/chat/messages", json={"text": "hi"}).json() == {"messages": [{"text": "Hi", "buttons": []}]}
+    assert signed_in.post("/api/chat/messages", json={"text": "hi"}).json() == {
+        "messages": [{"text": "Hi", "buttons": [], "no_expert": NO_EXPERT_YET}]}
 
 
 @requires_db
