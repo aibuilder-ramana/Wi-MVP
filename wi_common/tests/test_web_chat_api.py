@@ -147,6 +147,20 @@ def test_after_research_a_fitting_expert_comes_under_the_members_answer(signed_i
 
 
 @requires_db
+def test_the_card_is_kept_under_the_answer_as_the_history_shows_it(signed_in, asha, super_root, expert_server):
+    """Live 2026-12-15: a test note sent after a long answer became the card's key,
+    and the history (which never keeps the note) lost the card."""
+    _, replies = super_root
+    replies["body"] = {"messages": [{"text": "The long answer", "buttons": []}, {"text": "score 0.8", "buttons": []}],
+                       "recommend_expert": True, "question": "q", "answer": "The long answer"}
+    from wi_common.security.gate import answer_digest
+
+    body = signed_in.post("/api/chat/messages", json={"text": "x"}).json()
+    assert body["messages"][-1]["expert"]["answer_digest"] == answer_digest("The long answer")
+    assert "answer" not in body
+
+
+@requires_db
 def test_no_research_no_expert_and_wi_expert_is_not_asked(signed_in, asha, super_root, expert_server):
     """A greeting, a task, or a clarifying question still open: get_answer did not decide research."""
     assert signed_in.post("/api/chat/messages", json={"text": "my back hurts"}).json() == {

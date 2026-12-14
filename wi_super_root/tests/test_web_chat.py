@@ -300,3 +300,18 @@ async def test_the_web_reply_carries_the_decision_only_when_the_turn_succeeded(w
 
     monkeypatch.setattr(turns, "_run_agent", broken)
     assert (await turns.answer_on_web(_user(), "x")).researched is False
+
+
+async def test_a_researched_reply_says_its_answer_as_the_history_keeps_it(endpoint, monkeypatch):
+    """The web keeps the expert card under this text, so it is still there after a reload."""
+    from langchain_core.messages import AIMessage, HumanMessage
+
+    async def researched(user, text, chat_id=None):
+        reply = AgentReply([OutboundMessage("The long answer"), OutboundMessage("score 0.8")])
+        reply.researched, reply.question = True, "q"
+        return reply
+
+    monkeypatch.setattr(api, "answer_on_web", researched)
+    endpoint.thread = [HumanMessage("q"), AIMessage("The long answer")]
+    out = await api.web_message(api.WebMessageRequest(user_id=str(endpoint.user.id), text="q"))
+    assert out["answer"] == "The long answer" and out["recommend_expert"] is True
