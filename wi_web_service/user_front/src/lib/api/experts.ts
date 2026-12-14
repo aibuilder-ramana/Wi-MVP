@@ -110,4 +110,5 @@ export function pickSlot(chatId: string, messageId: string, optionId: string): P
   return apiJson(`${chat(chatId)}/slots/${encodeURIComponent(messageId)}`, "POST", { option_id: optionId });
 }
 
-export const expertChatHref = (chatId: string) => `/expert-chat?chat=${encodeURIComponent(chatId)}`;
+/** The expert chat page (experts app, basePath /experts): a signed-in user goes straight there, no /c/ link. */
+export const expertChatHref = (chatId: string) => `/experts/chat?c=${encodeURIComponent(chatId)}`;

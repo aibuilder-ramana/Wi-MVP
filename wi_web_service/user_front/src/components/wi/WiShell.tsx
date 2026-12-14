@@ -82,16 +82,6 @@ function useExpertChats(enabled: boolean): ExpertChatSummary[] {
   return chats;
 }
 
-function useExpertParam(): string {
-  const pathname = usePathname();
-  const [id, setId] = useState("");
-  useEffect(() => {
-    const timer = window.setTimeout(() => setId(new URLSearchParams(window.location.search).get("chat") ?? ""), 0);
-    return () => window.clearTimeout(timer);
-  }, [pathname]);
-  return id;
-}
-
 const COLLAPSED_KEY = "wi.menu.collapsed";
 
 function readCollapsed(): boolean {
@@ -182,8 +172,6 @@ function Menu({
 }) {
   const member = isMember(me);
   const experts = useExpertChats(member);
-  const pathname = usePathname();
-  const search = useExpertParam();
   const shownExperts = experts;
   return (
     <nav aria-label="Main" className={cn("flex h-full flex-col gap-5 py-3", collapsed ? "items-center px-2" : "px-3")}>
@@ -220,17 +208,12 @@ function Menu({
           <h2 className="m-0 px-2 pb-1.5 text-xs font-medium text-text-muted">Experts</h2>
           <ul className="m-0 flex list-none flex-col gap-px p-0">
             {shownExperts.map((e) => {
-              const active = pathname.startsWith("/expert-chat") && search === e.id;
               return (
                 <li key={e.id}>
-                  <Link
+                  <a
                     href={expertChatHref(e.id)}
                     onClick={onNavigate}
-                    aria-current={active ? "page" : undefined}
-                    className={cn(
-                      "flex h-10 items-center gap-2.5 rounded-md px-2 text-sm no-underline lg:h-8",
-                      active ? "bg-tint-selected font-medium text-ink" : "text-text-secondary hover:bg-surface-sunk hover:text-ink",
-                    )}
+                    className="flex h-10 items-center gap-2.5 rounded-md px-2 text-sm text-text-secondary no-underline hover:bg-surface-sunk hover:text-ink lg:h-8"
                   >
                     <span className="flex size-5 shrink-0 items-center justify-center rounded-pill bg-surface-sunk text-[9.5px] font-semibold text-text-secondary">
                       {e.avatar.initials}
@@ -241,7 +224,7 @@ function Menu({
                         {e.unread}
                       </span>
                     )}
-                  </Link>
+                  </a>
                 </li>
               );
             })}
