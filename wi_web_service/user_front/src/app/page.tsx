@@ -3,8 +3,9 @@
 // A message is answered by the same agent; Wi's buttons send their id back, so
 // a tap here goes exactly to its item, as on WhatsApp. Messages sent on
 // WhatsApp show up here too (read again every POLL_MS while the tab is open).
-import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { ArrowUpIcon, ChatMarkdown, CheckIcon, GoogleMark, Spinner, cn } from "@/components/ui";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { ArrowDownIcon, ArrowUpIcon, ChatMarkdown, CheckIcon, CopyIcon, GoogleMark, Spinner, cn } from "@/components/ui";
+import { useChatScroll } from "@/components/wi/useChatScroll";
 import { buttonSecondary } from "@/components/wi/parts";
 import { useWaiting } from "@/components/wi/WaitingContext";
 import { ApiError } from "@/lib/api/client";
@@ -76,7 +77,9 @@ export default function WiChat() {
   // A guest (or a visitor) who used the free messages: sign in to go on.
   const signInNeeded = !!me && !isMember(me) && me.free_left === 0;
   const [failed, setFailed] = useState(false);   // the earlier messages couldn't be read
-  const endRef = useRef<HTMLDivElement>(null);
+  const { scrollRef, pinRef, atBottom, viewHeight, toBottom, pinOnNextRender, afterMessages, followIfAtBottom } = useChatScroll();
+  // Set by your first message in this visit: from then on your latest turn is at least one screen tall.
+  const [turnPinned, setTurnPinned] = useState(false);
   const sendingRef = useRef(false);
 
   // Signed in again after the free messages: the waiting message is back in the box.
@@ -94,14 +97,21 @@ export default function WiChat() {
     if (sendingRef.current) return;     // the reply on its way would be overwritten
     try {
       const server = await getWiHistory();
-      if (!sendingRef.current) setMessages((local) => mergeHistory(server, local));
+      if (!sendingRef.current) {
+        let grew = false;
+        setMessages((local) => {
+          grew = server.length > local.length;
+          return mergeHistory(server, local);
+        });
+        if (grew) followIfAtBottom();      // e.g. a message from WhatsApp: follow it only from the bottom
+      }
       setFailed(false);
     } catch {
       setFailed(true);
     } finally {
       setLoaded(true);
     }
-  }, []);
+  }, [followIfAtBottom]);
 
   useEffect(() => {
     const first = window.setTimeout(() => void load(), 0);
@@ -114,15 +124,18 @@ export default function WiChat() {
     };
   }, [load]);
 
-  useEffect(() => {
-    endRef.current?.scrollIntoView({ block: "end" });
-  }, [messages, sending]);
+  // Opening the chat lands on the latest message; sending pins yours near the top.
+  useLayoutEffect(() => {
+    afterMessages(messages.length);
+  }, [messages.length, afterMessages]);
 
   const send = useCallback(
     async (text: string, shown: string = text) => {
       if (sendingRef.current || !text.trim()) return;
       sendingRef.current = true;
       setSending(true);
+      pinOnNextRender();
+      setTurnPinned(true);
       setMessages((m) => [...m, { key: nextKey(), role: "user", text: shown }]);
       try {
         const reply = await sendToWi(text);
@@ -144,7 +157,7 @@ export default function WiChat() {
         void refresh();
       }
     },
-    [refresh, setFreeLeft],
+    [refresh, setFreeLeft, pinOnNextRender],
   );
 
   const tap = (message: ChatMessage, button: WiButton) => {
@@ -169,6 +182,44 @@ export default function WiChat() {
   };
 
   const empty = loaded && messages.length === 0;
+  const lastUser = messages.map((m) => m.role).lastIndexOf("user");
+
+  const renderMessage = (m: ChatMessage, pin: boolean) =>
+    m.role === "user" ? (
+      <div
+        key={m.key}
+        ref={pin ? pinRef : undefined}
+        className="max-w-[80%] self-end whitespace-pre-wrap break-words rounded-xl bg-surface-subtle px-3.5 py-2.5 text-sm leading-[21px] text-ink"
+      >
+        {m.text}
+      </div>
+    ) : (
+      <div key={m.key} className="group flex min-w-0 flex-col gap-3">
+        <ChatMarkdown text={m.text} className={cn("answer text-ink", m.error && "text-danger-text")} />
+        {!!m.buttons?.length && (
+          <div className={cn("flex gap-2", m.buttons.some((b) => b.description) ? "max-w-[420px] flex-col" : "flex-wrap")}>
+            {m.buttons.map((b) => (
+              <button
+                key={b.id}
+                type="button"
+                disabled={m.used || sending}
+                onClick={() => tap(m, b)}
+                className={cn(
+                  "flex min-h-10 flex-col justify-center text-left text-[13.5px] font-medium text-ink disabled:cursor-default disabled:text-disabled-ink sm:min-h-8",
+                  b.description
+                    ? "items-start rounded-md border border-border-control bg-surface-card px-3.5 py-2 hover:bg-surface-subtle disabled:hover:bg-surface-card"
+                    : "items-center rounded-pill bg-surface-subtle px-3.5 hover:bg-surface-sunk disabled:hover:bg-surface-subtle",
+                )}
+              >
+                {b.title}
+                {b.description && <span className="caption font-normal text-text-secondary">{b.description}</span>}
+              </button>
+            ))}
+          </div>
+        )}
+        {!m.error && <CopyButton text={m.text} />}
+      </div>
+    );
   const guest = !!me && !member;
 
   const composer = (
@@ -200,10 +251,10 @@ export default function WiChat() {
   );
 
   return (
-    <div className="flex min-h-0 flex-1">
-      <section aria-label="Conversation" className="flex min-w-0 flex-1 flex-col">
+    <div className="flex h-[calc(100dvh-52px)] min-h-0">
+      <section aria-label="Conversation" className="relative flex min-w-0 flex-1 flex-col">
         {empty ? (
-          <div className="flex flex-1 flex-col items-center gap-7 px-4 pb-12 pt-14 sm:pt-20">
+          <div className="flex flex-1 flex-col items-center gap-7 overflow-y-auto px-4 pb-12 pt-14 sm:pt-20">
             <div className="flex max-w-[640px] flex-col items-center gap-3.5 text-center">
               {guest ? (
                 <>
@@ -251,8 +302,8 @@ export default function WiChat() {
           </div>
         ) : (
           <>
-            <div className="flex-1 overflow-y-auto">
-              <div className="mx-auto flex w-full max-w-[680px] flex-col gap-6 px-4 pb-4 pt-6 sm:px-6 sm:pt-8">
+            <div ref={scrollRef} className="flex-1 overflow-y-auto">
+              <div className="mx-auto flex w-full max-w-[680px] flex-col gap-6 px-4 pb-6 pt-6 sm:px-6 sm:pt-8">
                 {!loaded && (
                   <div className="flex justify-center py-20">
                     <Spinner size={22} className="text-text-muted" />
@@ -270,58 +321,36 @@ export default function WiChat() {
 
                 {items.length > 0 && <WaitingStrip items={items} onTap={(b) => void send(b.id, b.title)} disabled={sending} />}
 
-                {messages.map((m) =>
-                  m.role === "user" ? (
-                    <div
-                      key={m.key}
-                      className="max-w-[80%] self-end whitespace-pre-wrap break-words rounded-xl bg-surface-subtle px-3.5 py-2.5 text-sm leading-[21px] text-ink"
-                    >
-                      {m.text}
-                    </div>
-                  ) : (
-                    <div key={m.key} className="flex min-w-0 flex-col gap-3">
-                      <div className="flex min-w-0 flex-col gap-3">
-                        <ChatMarkdown text={m.text} className={cn("answer text-ink", m.error && "text-danger-text")} />
-                        {!!m.buttons?.length && (
-                          <div className={cn("flex gap-2", m.buttons.some((b) => b.description) ? "max-w-[420px] flex-col" : "flex-wrap")}>
-                            {m.buttons.map((b) => (
-                              <button
-                                key={b.id}
-                                type="button"
-                                disabled={m.used || sending}
-                                onClick={() => tap(m, b)}
-                                className={cn(
-                                  "flex min-h-10 flex-col justify-center text-left text-[13.5px] font-medium text-ink disabled:cursor-default disabled:text-disabled-ink sm:min-h-8",
-                                  b.description
-                                    ? "items-start rounded-md border border-border-control bg-surface-card px-3.5 py-2 hover:bg-surface-subtle disabled:hover:bg-surface-card"
-                                    : "items-center rounded-pill bg-surface-subtle px-3.5 hover:bg-surface-sunk disabled:hover:bg-surface-subtle",
-                                )}
-                              >
-                                {b.title}
-                                {b.description && <span className="caption font-normal text-text-secondary">{b.description}</span>}
-                              </button>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  ),
-                )}
+                {messages.slice(0, lastUser < 0 ? messages.length : lastUser).map((m) => renderMessage(m, false))}
 
-                {signInNeeded && <SignInCard />}
-
-                {sending && (
-                  <div aria-live="polite">
-                    <span className="stepline">
-                      <Spinner size={13} /> Working on it…
-                    </span>
+                {lastUser >= 0 ? (
+                  // Your latest turn: pinned near the top after you send, with room below for the answer.
+                  <div className="flex flex-col gap-6" style={turnPinned && viewHeight ? { minHeight: viewHeight - 56 } : undefined}>
+                    {messages.slice(lastUser).map((m, i) => renderMessage(m, i === 0))}
+                    {signInNeeded && <SignInCard />}
+                    {sending && <Thinking />}
                   </div>
+                ) : (
+                  <>
+                    {signInNeeded && <SignInCard />}
+                    {sending && <Thinking />}
+                  </>
                 )}
-                <div ref={endRef} />
               </div>
             </div>
 
-            <div className="sticky bottom-0 bg-surface-card px-4 pb-4 pt-2 sm:px-6">
+            {!atBottom && messages.length > 0 && (
+              <button
+                type="button"
+                aria-label="Scroll to the latest message"
+                onClick={() => toBottom()}
+                className="absolute bottom-[104px] left-1/2 z-10 flex size-9 -translate-x-1/2 items-center justify-center rounded-pill border border-border-control bg-surface-card text-text-secondary shadow-card hover:text-ink"
+              >
+                <ArrowDownIcon size={16} />
+              </button>
+            )}
+
+            <div className="shrink-0 bg-surface-card px-4 pb-4 pt-2 sm:px-6">
               <div className="mx-auto max-w-[680px]">{composer}</div>
               {member && (
                 <p className="m-0 mx-auto mt-2 max-w-[680px] text-center text-xs text-text-muted">
@@ -335,9 +364,9 @@ export default function WiChat() {
 
       <aside
         aria-label="Waiting on you"
-        className={cn(!member && "!hidden", "hidden w-[320px] shrink-0 border-l border-border-subtle bg-surface-page xl:block")}
+        className={cn(!member && "!hidden", "hidden w-[320px] shrink-0 overflow-y-auto border-l border-border-subtle bg-surface-page xl:block")}
       >
-        <div className="sticky top-0 flex max-h-dvh flex-col gap-3 overflow-y-auto p-5">
+        <div className="flex flex-col gap-3 p-5">
           <div className="flex items-center gap-2">
             <h2 className="m-0 flex-1 text-[15px] font-semibold leading-[22px]">Waiting on you</h2>
             {items.length > 0 && <span className="tag inline-flex h-[22px] items-center rounded-pill bg-surface-sunk px-2 text-text-secondary">{items.length}</span>}
@@ -507,5 +536,40 @@ function WaitingStrip({ items, onTap, disabled }: { items: WiWaitingItem[]; onTa
         </div>
       )}
     </div>
+  );
+}
+
+/** While Wi works on an answer: three soft dots, as in ChatGPT. */
+function Thinking({ label = "Thinking" }: { label?: string }) {
+  return (
+    <div aria-live="polite" className="flex items-center gap-2 text-[13px] text-text-muted">
+      <span className="thinking" aria-hidden="true">
+        <i />
+        <i />
+        <i />
+      </span>
+      {label}
+    </div>
+  );
+}
+
+/** Copy an answer: under every answer, quiet until you need it. */
+function CopyButton({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <button
+      type="button"
+      aria-label={copied ? "Copied" : "Copy"}
+      title={copied ? "Copied" : "Copy"}
+      onClick={() => {
+        void navigator.clipboard?.writeText(text).then(() => {
+          setCopied(true);
+          window.setTimeout(() => setCopied(false), 1500);
+        });
+      }}
+      className="-ml-1.5 -mt-1.5 flex size-8 items-center justify-center rounded-md text-text-muted opacity-100 hover:bg-surface-subtle hover:text-ink sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100"
+    >
+      {copied ? <CheckIcon size={15} /> : <CopyIcon size={15} />}
+    </button>
   );
 }
