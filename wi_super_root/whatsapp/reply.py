@@ -21,6 +21,12 @@ class OutboundMessage:
 @dataclass
 class AgentReply:
     messages: list[OutboundMessage]
+    # get_answer decided "research" this turn (after clarification, by the
+    # criticality score, a plan or a possible emergency): an expert may follow.
+    researched: bool = False
+    # The complete question get_answer answered (what they asked plus their
+    # clarifying answers): what an expert is matched on and first told.
+    question: str = ""
 
     @classmethod
     def from_text(cls, text: str) -> "AgentReply":

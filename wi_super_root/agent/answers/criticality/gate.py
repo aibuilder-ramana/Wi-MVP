@@ -133,11 +133,30 @@ def cards_follow(classification: "Classification", verdict: Verdict | None) -> b
     return classification.deep if classification.deep is not None else goes_deep(verdict)
 
 
-def decided(deep: bool) -> None:
-    """get_answer's decision for this turn (step03_score), for the cards."""
+def decided(deep: bool, question: str = "") -> None:
+    """get_answer's decision for this turn (step03_score), for the cards -
+    and, with the complete question it answered, for the expert who may
+    follow (recording_decision)."""
     classification = _turn.get()
     if classification is not None:
         classification.deep = deep
+    holder = _decision.get()
+    if holder is not None:
+        holder.append((deep, question))
+
+
+@contextlib.contextmanager
+def recording_decision() -> Iterator[list[tuple[bool, str]]]:
+    """Collects get_answer's research decisions made while the turn runs:
+    the expert card follows the last one. Empty: get_answer never got to a
+    complete question this turn (a greeting, a task, or a clarifying question
+    still open) - so no expert."""
+    holder: list[tuple[bool, str]] = []
+    token = _decision.set(holder)
+    try:
+        yield holder
+    finally:
+        _decision.reset(token)
 
 
 def goes_deep(verdict: Verdict | None) -> bool:
@@ -197,6 +216,7 @@ def record(mode: str, verdict: Verdict | None, produced: set[str] | None) -> Non
 
 # The turn's classification, for get_answer. Set only in "gate" mode.
 _turn: ContextVar["Classification | None"] = ContextVar("wi_criticality_turn", default=None)
+_decision: ContextVar[list[tuple[bool, str]] | None] = ContextVar("wi_research_decision", default=None)
 
 
 @contextlib.contextmanager

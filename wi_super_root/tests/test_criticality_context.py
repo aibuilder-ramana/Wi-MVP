@@ -112,3 +112,20 @@ def test_the_agents_window_goes_too_cut_to_the_services_limits():
     assert len(pairs) == criticality_context.MAX_CONVERSATION_MESSAGES and pairs[0] == ("user", "question 2")
     assert pairs[-1] == ("wi", "w" * criticality_context.MAX_CONVERSATION_CHARS)
     assert all("secret" not in text for _, text in pairs)
+
+
+def test_with_all_users_the_mode_applies_to_everyone_on_both_channels():
+    """Owner, 2026-12-14: website and WhatsApp users are the same - no allowlist."""
+    flags = FeatureFlags(_env_file=None, criticality_mode="gate", criticality_all_users=True, DEMO_PHONE_ALLOWLIST="")
+    assert flags.criticality_mode_for("+14155550199") == "gate" and flags.criticality_mode_for(None) == "gate"
+    assert FeatureFlags(_env_file=None, criticality_mode="off", criticality_all_users=True).criticality_mode_for(None) == "off"
+
+
+def test_get_answers_decision_and_its_question_are_recorded_for_the_turn():
+    from wi_super_root.agent.answers.criticality import gate
+
+    gate.decided(True, "not recorded: no turn is recording")
+    with gate.recording_decision() as decisions:
+        gate.decided(False, "first")
+        gate.decided(True, "my lower back hurts after sitting; 3 weeks; better when I walk")
+    assert decisions == [(False, "first"), (True, "my lower back hurts after sitting; 3 weeks; better when I walk")]

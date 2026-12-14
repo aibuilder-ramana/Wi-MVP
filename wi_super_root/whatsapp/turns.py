@@ -220,6 +220,9 @@ class _Outcome:
     replayed: bool = False          # an earlier question was answered instead (LinkedIn replay)
     # Demo only, when the criticality check is on (criticality/gate.py).
     classification: criticality_gate.Classification | None = None
+    # get_answer decided "research" this turn: an expert may follow (both channels).
+    researched: bool = False
+    question: str = ""
 
 
 # (kind, sender, raw_data) - one carousel ready to send
@@ -387,12 +390,15 @@ async def _run_agent(turn: _Turn, user: User, flags: FeatureFlags, outcome: _Out
         # Gate mode: nothing is scored unless the agent calls get_answer
         # (criticality/gate.py); shadow mode scores now.
         outcome.classification = criticality_gate.start(mode, turn.body, history, deferred=mode == "gate")
-    with criticality_gate.routing(outcome.classification):   # get_answer scores through it
+    with criticality_gate.routing(outcome.classification), criticality_gate.recording_decision() as decisions:
         follow_up = {"follows": turn.follows} if turn.follows else {}
         if turn.reply_to:
             follow_up["reply_to"] = turn.reply_to
         outcome.agent_reply = await ainvoke_agent(user.id, turn.from_number, turn.body, inbound_message_id=turn.message_id,
                                                   **follow_up)
+    # The last complete question get_answer saw this turn decides (none: no expert).
+    if decisions:
+        outcome.researched, outcome.question = decisions[-1]
     outcome.answer = outcome.agent_reply.text
 
 
@@ -737,7 +743,10 @@ async def answer_on_web(user: User, body: str) -> AgentReply:
         try:
             reply = outcome.agent_reply if outcome.agent_reply is not None and outcome.status == "SUCCESS" \
                 else AgentReply.from_text(outcome.answer)
-            return await _with_criticality_note(reply, outcome)
+            noted = await _with_criticality_note(reply, outcome)
+            noted.researched = outcome.researched and outcome.status == "SUCCESS"
+            noted.question = outcome.question
+            return noted
         finally:
             if outcome.classification is not None:
                 outcome.classification.cancel()

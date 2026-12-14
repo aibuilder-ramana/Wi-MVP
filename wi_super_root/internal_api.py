@@ -282,7 +282,9 @@ async def web_message(body: WebMessageRequest) -> dict[str, object]:
     user = await _web_user(body.user_id)
     logger.info("web message", extra={"user_id": str(user.id), "tap": open_items.parse_tap(body.text) is not None})
     reply = await answer_on_web(user, body.text.strip())
-    return {"messages": _web_messages(reply)}
+    # recommend_expert: get_answer decided "research" (after clarification): the web asks for an expert.
+    return {"messages": _web_messages(reply), "recommend_expert": reply.researched,
+            "question": reply.question if reply.researched else ""}
 
 
 @router.get("/web/messages/{user_id}", response_model=dict)

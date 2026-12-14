@@ -108,10 +108,15 @@ async def send_message(body: SendRequest, request: Request, response: Response) 
     if is_guest and not await guest.count_message(user):
         raise HTTPException(status_code=403, detail=SIGN_IN_REQUIRED)
     reply = await _call("POST", "messages", SEND_TIMEOUT_SECONDS, {"user_id": str(user.id), "text": body.text})
+    # Only after get_answer decided "research" (clarification done, the criticality
+    # score at the threshold, a plan or a possible emergency) does an expert follow.
+    recommend = bool(reply.pop("recommend_expert", False))
+    # The complete question get_answer answered (asked + clarified), else the message itself.
+    question = str(reply.pop("question", "") or "").strip() or body.text
     if is_guest:
         reply["free_left"] = max(guest.free_left(user) - 1, 0)   # `user` was read before this message counted
-    else:
-        await _attach_card(reply, user, body.text)
+    elif recommend:
+        await _attach_card(reply, user, question)
     return reply
 
 
