@@ -59,6 +59,7 @@ from wi_super_root.agent.memory.chat.checkpoints import (
     repair_interrupted_turn,
     unanswered_tool_calls,
 )
+from wi_super_root.agent.memory.chat.threads import thread_id_for
 from wi_super_root.agent.memory.user_attributes import resolve_timezone
 from wi_super_root.agent.reply import handle as reply_handle
 from wi_super_root.agent.reply import router
@@ -247,7 +248,7 @@ async def _repair(graph: Any, user_id: uuid.UUID) -> None:
     """repair_interrupted_turn, never raising: a failed check leaves the
     turn as it would have been without it."""
     try:
-        await repair_interrupted_turn(graph, str(user_id), turn_timeout_seconds=get_agent_settings().agent.turn_timeout_seconds)
+        await repair_interrupted_turn(graph, thread_id_for(user_id), turn_timeout_seconds=get_agent_settings().agent.turn_timeout_seconds)
     except Exception:
         logger.warning("could not check the thread for an interrupted turn", exc_info=True)
 
@@ -479,7 +480,7 @@ def _asked_this_turn(result: dict[str, Any]) -> bool:
 def _run_config(user_id: uuid.UUID, from_number: str, inbound_message_id: str | None) -> RunnableConfig:
     return {
         "configurable": {
-            "user_id": user_id, "from_number": from_number, "thread_id": str(user_id),
+            "user_id": user_id, "from_number": from_number, "thread_id": thread_id_for(user_id),
             # Meta's id for this inbound message - tools that must not act
             # twice on a redelivered webhook (manage_reminders) key off it.
             "inbound_message_id": inbound_message_id,
@@ -533,7 +534,7 @@ async def append_to_thread(user_id: uuid.UUID, from_number: str, messages: list[
     words of an account folded into this one). Raises on failure."""
     graph = get_agent_graph(reminders_on_for(from_number))
     await _repair(graph, user_id)
-    await graph.aupdate_state({"configurable": {"thread_id": str(user_id)}}, {"messages": messages})
+    await graph.aupdate_state({"configurable": {"thread_id": thread_id_for(user_id)}}, {"messages": messages})
 
 
 async def record_assistant_message(user_id: uuid.UUID, from_number: str, text: str) -> None:
@@ -553,7 +554,7 @@ async def record_assistant_message(user_id: uuid.UUID, from_number: str, text: s
         await _repair(graph, user_id)
         await asyncio.wait_for(
             graph.aupdate_state(
-                {"configurable": {"thread_id": str(user_id)}}, {"messages": [thread_messages.assistant_message(text)]},
+                {"configurable": {"thread_id": thread_id_for(user_id)}}, {"messages": [thread_messages.assistant_message(text)]},
             ),
             _HISTORY_WRITE_TIMEOUT_SECONDS,
         )

@@ -14,7 +14,6 @@ import {
   PanelLeftCloseIcon,
   PanelLeftOpenIcon,
   MessageCircleIcon,
-  SearchIcon,
   PlugIcon,
   SettingsIcon,
   SmartphoneIcon,
@@ -185,13 +184,8 @@ function Menu({
   const experts = useExpertChats(member);
   const pathname = usePathname();
   const search = useExpertParam();
-  // The menu's Search: filters what the menu lists.
-  const [query, setQuery] = useState("");
-  const q = query.trim().toLowerCase();
-  const shownItems = q ? items.filter((i) => i.title.toLowerCase().includes(q)) : items;
-  const shownExperts = q
-    ? experts.filter((e) => `${e.title} ${e.subtitle ?? ""}`.toLowerCase().includes(q))
-    : experts;
+  const shownItems = items;
+  const shownExperts = experts;
   return (
     <nav aria-label="Main" className={cn("flex h-full flex-col gap-5 py-3", collapsed ? "items-center px-2" : "px-3")}>
       {collapsed ? (
@@ -216,18 +210,6 @@ function Menu({
       <ul className={cn("m-0 flex list-none flex-col gap-px p-0", collapsed && "items-center")}>
         <NavRow href="/" label="Chat with Wi" Icon={MessageCircleIcon} collapsed={collapsed} onNavigate={onNavigate} badge={member ? items.length : 0} />
       </ul>
-      {member && !collapsed && (
-        <label className="-mt-3 flex h-9 items-center gap-2 rounded-md px-2 text-text-muted lg:h-8">
-          <SearchIcon size={15} />
-          <span className="sr-only">Search</span>
-          <input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search"
-            className="min-w-0 flex-1 border-0 bg-transparent text-sm text-ink outline-none placeholder:text-text-muted"
-          />
-        </label>
-      )}
 
       {member && !collapsed && shownItems.length > 0 && (
         <section aria-label="Waiting on you" className="flex flex-col gap-px">
@@ -250,7 +232,7 @@ function Menu({
         </section>
       )}
 
-      {member && !collapsed && !query && (
+      {member && !collapsed && (
         // Problems: each thing the user brings to Wi, with its status. Filled once Wi files problems.
         <section aria-label="Problems" className="flex flex-col gap-px">
           <h2 className="m-0 px-2 pb-1.5 text-xs font-medium text-text-muted">Problems</h2>

@@ -58,6 +58,7 @@ from wi_super_root.agent.clarify.question import CLARIFY_ARTIFACT_KIND
 from wi_super_root.agent.connections.linkedin_tool import LINKEDIN_ARTIFACT_KIND
 from wi_super_root.agent.graph import ainvoke_agent, get_agent_graph
 from wi_super_root.agent.memory.chat import window as memory_context
+from wi_super_root.agent.memory.chat.threads import WEB, on_channel, thread_id_for
 from wi_super_root.agent.waiting import open_items
 from wi_super_root.config import get_settings as get_agent_settings
 from wi_super_root.demo import compute_recommendation as compute_demo_recommendation
@@ -254,7 +255,7 @@ async def _record_agent_event(  # noqa: PLR0913 - one QueryEvent row's fields; t
 
 async def _thread_messages(user_id: uuid.UUID) -> list[Any]:
     """The account's conversation as the checkpoint has it now."""
-    return await memory_context.load_thread(get_agent_graph(), str(user_id))
+    return await memory_context.load_thread(get_agent_graph(), thread_id_for(user_id))
 
 
 async def _history_before_turn(user_id: uuid.UUID, turn_started: datetime) -> list[Any]:
@@ -722,6 +723,13 @@ def _not_sent(_to: str, _text: str) -> str | None:
 
 
 async def answer_on_web(user: User, body: str) -> AgentReply:
+    """See _answer_on_web: the whole turn runs on the website's own
+    conversation (memory/chat/threads.py)."""
+    with on_channel(WEB):
+        return await _answer_on_web(user, body)
+
+
+async def _answer_on_web(user: User, body: str) -> AgentReply:
     """A message typed on the website (wi_web_service /api/chat): the same
     agent, conversation and waiting list as WhatsApp, under the same
     one-turn-at-a-time lock, so a web message and a WhatsApp message never
@@ -739,6 +747,8 @@ async def answer_on_web(user: User, body: str) -> AgentReply:
     outcome = _Outcome()
     # A website account without a WhatsApp number (signed in with Google, or a
     # guest) has no number to lock on: its turns are serialised by account.
+    # The website is its own conversation (memory/chat/threads.py): every
+    # thread read and write in this turn is the web thread.
     async with _one_turn_at_a_time(from_number or f"web:{user.id}"):
         start = time.monotonic()
         try:

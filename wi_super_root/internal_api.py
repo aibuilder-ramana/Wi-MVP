@@ -48,6 +48,7 @@ from wi_rag.graph import get_graph_service
 from wi_super_root import claude_connector
 from wi_super_root.agent.connections.google import CONNECT_ARTIFACT_KIND
 from wi_super_root.agent.graph import ainvoke_agent, get_agent_graph
+from wi_super_root.agent.memory.chat import threads
 from wi_super_root.agent.memory.chat import window as memory_context
 from wi_super_root.agent.memory.chat.checkpoints import get_checkpointer
 from wi_super_root.agent.memory.user_attributes import sync_calendar_timezone
@@ -292,7 +293,7 @@ async def web_history(user_id: uuid.UUID) -> dict[str, object]:
     """The conversation's latest messages, the user's and Wi's words only
     (tool calls, results and button ids left out), oldest first."""
     await _web_user(user_id)
-    found = memory_context.exchanges(await memory_context.load_thread(get_agent_graph(), str(user_id)))
+    found = memory_context.exchanges(await memory_context.load_thread(get_agent_graph(), threads.thread_id_for(user_id, threads.WEB)))
     shown = [e for e in found if not (e.role == "user" and open_items.parse_tap(e.text))]
     return {"messages": [{"role": e.role, "text": e.text, "at": e.at.isoformat() if e.at else None}
                          for e in shown[-WEB_HISTORY_LIMIT:]]}
@@ -344,7 +345,8 @@ async def delete_account_everywhere(user: User | None, phone_number: str | None)
         await session.commit()
     if user is None:
         return {"status": "ok", "had_account": False}
-    await get_checkpointer().adelete_thread(str(user.id))
+    for thread in threads.all_threads(user.id):          # the WhatsApp and the website conversation
+        await get_checkpointer().adelete_thread(thread)
     await get_graph_service().delete_user(user.id)
     async with db_manager.session() as session:
         await session.execute(text("DELETE FROM users WHERE id = :uid"), {"uid": str(user.id)})
