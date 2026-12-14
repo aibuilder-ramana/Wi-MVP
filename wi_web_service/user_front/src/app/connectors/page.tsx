@@ -60,7 +60,7 @@ export default function Connectors() {
       {workspace && (
         <>
           <section className="flex flex-col gap-3">
-            <SectionLabel>GOOGLE</SectionLabel>
+            <SectionLabel>Google</SectionLabel>
             <Card highlight={google?.connected}>
               <div className="flex flex-wrap items-center gap-4">
                 <IconBox>
@@ -92,7 +92,7 @@ export default function Connectors() {
           </section>
 
           <section className="flex flex-col gap-3">
-            <SectionLabel>ABOUT YOU</SectionLabel>
+            <SectionLabel>About you</SectionLabel>
             <Card highlight={linkedin?.connected}>
               <div className="flex flex-wrap items-center gap-4">
                 <IconBox>
@@ -138,7 +138,7 @@ export default function Connectors() {
           </section>
 
           <section className="flex flex-col gap-3">
-            <SectionLabel>MORE CONNECTORS</SectionLabel>
+            <SectionLabel>More connectors</SectionLabel>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {SOON.map(({ name, what, Icon }) => (
                 <Card key={name}>

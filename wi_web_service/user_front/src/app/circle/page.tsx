@@ -147,7 +147,7 @@ export default function Circle() {
         <>
           <section className="flex flex-col gap-3">
             <SectionLabel>
-              YOUR CIRCLES · {overview.total_people} PEOPLE{overview.on_wi_count ? ` · ${overview.on_wi_count} ON WI` : ""}
+              Your circles · {overview.total_people} people{overview.on_wi_count ? ` · ${overview.on_wi_count} on Wi` : ""}
             </SectionLabel>
             <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
               {overview.circles
@@ -179,7 +179,7 @@ export default function Circle() {
 
           <section className="flex flex-col gap-3">
             <div className="flex flex-wrap items-center gap-3">
-              <SectionLabel>{circle ? `${overview.circles.find((c) => c.key === circle)?.label.toUpperCase()} · ${total}` : `EVERYONE · ${total}`}</SectionLabel>
+              <SectionLabel>{circle ? `${overview.circles.find((c) => c.key === circle)?.label} · ${total}` : `Everyone · ${total}`}</SectionLabel>
               <label htmlFor="circle-search" className="sr-only">
                 Search people
               </label>
@@ -291,7 +291,7 @@ function PersonPanel({ id, onClose, onOpen }: { id: string; onClose: () => void;
         {person && (
           <>
             <p className="caption m-0 text-text-muted">{person.circle_source}</p>
-            <SectionLabel>WHAT THEY KNOW</SectionLabel>
+            <SectionLabel>What they know</SectionLabel>
             {person.topics.length === 0 && <p className="caption m-0 text-text-muted">Nothing yet.</p>}
             {person.topics.map((t) => (
               <div key={t.topic_id} className={cn("flex flex-col gap-1.5 rounded-xl border p-3.5", t.disputed ? "border-border-subtle opacity-70" : "border-border-subtle")}>
@@ -314,7 +314,7 @@ function PersonPanel({ id, onClose, onOpen }: { id: string; onClose: () => void;
             ))}
             {person.knows.length > 0 && (
               <>
-                <SectionLabel>KNOWS</SectionLabel>
+                <SectionLabel>Knows</SectionLabel>
                 <div className="flex flex-wrap gap-2">
                   {person.knows.map((k) => (
                     <button

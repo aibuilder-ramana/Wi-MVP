@@ -4,8 +4,8 @@
 // a tap here goes exactly to its item, as on WhatsApp. Messages sent on
 // WhatsApp show up here too (read again every POLL_MS while the tab is open).
 import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { ArrowUpIcon, ChatMarkdown, ClockIcon, Logo, Spinner, cn } from "@/components/ui";
-import { buttonPrimary, buttonSecondary } from "@/components/wi/parts";
+import { ArrowUpIcon, ChatMarkdown, CheckIcon, GoogleMark, Spinner, WiAvatar, cn } from "@/components/ui";
+import { buttonSecondary } from "@/components/wi/parts";
 import { useWaiting } from "@/components/wi/WaitingContext";
 import { ApiError } from "@/lib/api/client";
 import { GOOGLE_SIGN_IN, getWiHistory, sendToWi, type WiButton, type WiWaitingItem } from "@/lib/api/wi";
@@ -20,11 +20,31 @@ const SUGGESTIONS = [
 ];
 // Before signing in there's no Gmail or Calendar to ask about.
 const GUEST_SUGGESTIONS = [
-  "Plan a healthy week of dinners",
-  "Help me prepare for a job interview",
-  "What should I see in Jaipur in 2 days?",
-  "Find me an expert for my back pain",
+  "Back pain after sitting",
+  "A tax notice I don't understand",
+  "My child struggles with maths",
+  "Switching careers at 35",
 ];
+// A message typed when the free messages ran out waits here through Google sign-in,
+// and is back in the box afterwards (this tab only).
+const PENDING_KEY = "wi.pending";
+
+function readPending(): string {
+  try {
+    return window.sessionStorage.getItem(PENDING_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+function writePending(text: string): void {
+  try {
+    if (text) window.sessionStorage.setItem(PENDING_KEY, text);
+    else window.sessionStorage.removeItem(PENDING_KEY);
+  } catch {
+    // private window or blocked storage: the message just isn't kept
+  }
+}
 
 type ChatMessage = { key: string; role: "user" | "wi"; text: string; buttons?: WiButton[]; used?: boolean; error?: boolean };
 
@@ -58,6 +78,17 @@ export default function WiChat() {
   const [failed, setFailed] = useState(false);   // the earlier messages couldn't be read
   const endRef = useRef<HTMLDivElement>(null);
   const sendingRef = useRef(false);
+
+  // Signed in again after the free messages: the waiting message is back in the box.
+  const member = isMember(me);
+  useEffect(() => {
+    if (!member) return;
+    const pending = readPending();
+    if (!pending) return;
+    writePending("");
+    const timer = window.setTimeout(() => setDraft((d) => d || pending), 0);
+    return () => window.clearTimeout(timer);
+  }, [member]);
 
   const load = useCallback(async () => {
     if (sendingRef.current) return;     // the reply on its way would be overwritten
@@ -101,6 +132,7 @@ export default function WiChat() {
         if (error instanceof ApiError && error.code === "sign_in_required") {
           setMessages((m) => m.slice(0, -1));   // not sent: it stays in the box below
           setDraft(shown);
+          writePending(shown);
           setFreeLeft(0);
           return;
         }
@@ -137,178 +169,278 @@ export default function WiChat() {
   };
 
   const empty = loaded && messages.length === 0;
+  const guest = !!me && !member;
+
+  const composer = (
+    <Composer
+      draft={draft}
+      setDraft={(text) => {
+        setDraft(text);
+        if (signInNeeded) writePending(text);
+      }}
+      onSubmit={submit}
+      onKeyDown={onKeyDown}
+      disabled={sending || signInNeeded}
+      big={empty}
+      placeholder={empty ? (guest ? "Explain your problem. The more you say, the better Wi helps." : "What do you need help with?") : "Reply to Wi"}
+      hint={
+        guest ? (
+          signInNeeded ? (
+            "Sign in with Google to send this."
+          ) : (
+            <>
+              {me?.free_left} free {me?.free_left === 1 ? "message" : "messages"} · no sign-up
+            </>
+          )
+        ) : empty ? (
+          "Same Wi as on WhatsApp"
+        ) : null
+      }
+    />
+  );
 
   return (
     <div className="flex min-h-0 flex-1">
       <section aria-label="Conversation" className="flex min-w-0 flex-1 flex-col">
-        <div className="flex-1 overflow-y-auto">
-          <div className="mx-auto flex w-full max-w-[760px] flex-col gap-5 px-4 py-6 sm:px-6">
-            {!loaded && (
-              <div className="flex justify-center py-20">
-                <Spinner size={24} className="text-brand-blue" />
-              </div>
-            )}
-
-            {empty && (
-              <div className="flex items-start gap-3">
-                <Logo size={28} alt="Wi" className="mt-0.5 shrink-0" />
-                <div className="flex min-w-0 flex-1 flex-col gap-3">
-                  <p className="body m-0 text-ink">
-                    {greeting()}
-                    {name ? `, ${name.split(" ")[0]}` : ""}! Ask me anything, or hand me something to take care of.
-                  </p>
-                  <div className="flex flex-wrap gap-2">
-                    {(isMember(me) ? SUGGESTIONS : GUEST_SUGGESTIONS).map((s) => (
-                      <button
-                        key={s}
-                        type="button"
-                        onClick={() => void send(s)}
-                        className="min-h-touch rounded-pill border border-border-control bg-surface-card px-4 text-sm text-ink hover:border-brand-blue"
-                      >
-                        {s}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {failed && (
-              <div className="caption flex items-center gap-3 rounded-md bg-warning-tint px-4 py-2 text-warning-ink" role="status">
-                <span className="flex-1">Your earlier messages didn&apos;t load.</span>
-                <button type="button" onClick={() => void load()} className={buttonSecondary}>
-                  Try again
-                </button>
-              </div>
-            )}
-
-            {items.length > 0 && <WaitingStrip items={items} onTap={(b) => void send(b.id, b.title)} disabled={sending} />}
-
-            {messages.map((m) =>
-              m.role === "user" ? (
-                <div
-                  key={m.key}
-                  className="max-w-[78%] self-end whitespace-pre-wrap break-words rounded-[18px] rounded-br-md bg-brand-blue px-4 py-2.5 text-[15px] leading-snug text-white"
-                >
-                  {m.text}
-                </div>
-              ) : (
-                <div key={m.key} className="flex items-start gap-3">
-                  <Logo size={28} alt="Wi" className="mt-0.5 shrink-0" />
-                  <div className="flex min-w-0 flex-1 flex-col gap-2.5">
-                    <ChatMarkdown text={m.text} className={cn("body text-ink", m.error && "text-danger-text")} />
-                    {!!m.buttons?.length && (
-                      <div className={cn("flex gap-2", m.buttons.length > 3 ? "max-w-[420px] flex-col" : "flex-wrap")}>
-                        {m.buttons.map((b) => (
-                          <button
-                            key={b.id}
-                            type="button"
-                            disabled={m.used || sending}
-                            onClick={() => tap(m, b)}
-                            className="flex min-h-touch flex-col items-start justify-center rounded-md border border-border-control bg-surface-card px-4 py-2 text-left text-[15px] font-semibold text-brand-blue hover:border-brand-blue disabled:cursor-default disabled:text-disabled-ink disabled:hover:border-border-control"
-                          >
-                            {b.title}
-                            {b.description && <span className="caption font-normal text-text-secondary">{b.description}</span>}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              ),
-            )}
-
-            {signInNeeded && <SignInCard />}
-
-            {sending && (
-              <div className="flex items-center gap-3" aria-live="polite">
-                <Logo size={28} alt="" className="shrink-0" />
-                <span className="caption flex items-center gap-2 text-text-muted">
-                  <Spinner size={14} /> Wi is working on it…
-                </span>
-              </div>
-            )}
-            <div ref={endRef} />
-          </div>
-        </div>
-
-        <div className="sticky bottom-0 bg-surface-page px-4 pb-4 pt-2 sm:px-6">
-          <form
-            onSubmit={submit}
-            className="mx-auto flex max-w-[760px] items-end gap-2 rounded-[18px] border border-border-control bg-surface-card py-2 pl-4 pr-2 shadow-footer focus-within:border-brand-blue"
-          >
-            <label htmlFor="wi-message" className="sr-only">
-              Message Wi
-            </label>
-            <textarea
-              id="wi-message"
-              rows={1}
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              onKeyDown={onKeyDown}
-              placeholder="Message Wi…"
-              maxLength={4000}
-              className="max-h-48 min-h-10 flex-1 resize-none bg-transparent py-2 text-base text-ink outline-none [field-sizing:content] placeholder:text-text-muted"
-            />
-            <button
-              type="submit"
-              aria-label="Send"
-              disabled={!draft.trim() || sending || signInNeeded}
-              className="flex size-10 shrink-0 items-center justify-center rounded-md bg-brand-blue text-white disabled:bg-disabled-fill disabled:text-disabled-ink"
-            >
-              <ArrowUpIcon size={18} />
-            </button>
-          </form>
-          <p className="caption mx-auto mt-2 max-w-[760px] text-center text-text-muted">
-            {me && !isMember(me) ? (
-              signInNeeded ? (
-                "Sign in with Google to keep chatting."
-              ) : (
+        {empty ? (
+          <div className="flex flex-1 flex-col items-center justify-center gap-7 px-4 py-12 sm:py-16">
+            <div className="flex max-w-[640px] flex-col items-center gap-3.5 text-center">
+              {guest ? (
                 <>
-                  {me.free_left} free {me.free_left === 1 ? "message" : "messages"} left ·{" "}
-                  <a href={GOOGLE_SIGN_IN} className="font-semibold text-brand-blue">
-                    Sign in with Google
-                  </a>
+                  <h1 className="hero m-0 text-ink">
+                    Explain a problem.
+                    <br />
+                    Wi sorts it out.
+                  </h1>
+                  <p className="m-0 text-[17px] leading-[26px] text-text-secondary">
+                    Wi answers, plans the next steps, and when you need a person, finds an expert you can talk to.
+                  </p>
                 </>
-              )
-            ) : (
-              "Same chat as your WhatsApp. Wi asks before it sends, books or pays for anything."
+              ) : (
+                <h1 className="display m-0 text-ink">
+                  {greeting()}
+                  {name ? `, ${name.split(" ")[0]}` : ""}
+                </h1>
+              )}
+            </div>
+            <div className="flex w-full max-w-[640px] flex-col gap-3">
+              {composer}
+              <div className="flex flex-wrap justify-center gap-1.5">
+                {(member ? SUGGESTIONS : GUEST_SUGGESTIONS).map((s) => (
+                  <button
+                    key={s}
+                    type="button"
+                    onClick={() => void send(s)}
+                    disabled={sending}
+                    className="inline-flex h-10 items-center rounded-pill bg-surface-subtle px-3.5 text-[13.5px] font-medium text-ink hover:bg-surface-sunk sm:h-8"
+                  >
+                    {s}
+                  </button>
+                ))}
+              </div>
+            </div>
+            {guest && (
+              <ul className="m-0 flex list-none flex-wrap justify-center gap-x-6 gap-y-1 p-0 pt-4">
+                {["Your data stays yours", "Wi asks before it books or pays", "Same Wi on WhatsApp"].map((t) => (
+                  <li key={t} className="caption text-text-muted">
+                    {t}
+                  </li>
+                ))}
+              </ul>
             )}
-          </p>
-        </div>
+          </div>
+        ) : (
+          <>
+            <div className="flex-1 overflow-y-auto">
+              <div className="mx-auto flex w-full max-w-[720px] flex-col gap-6 px-4 py-6 sm:px-6 sm:py-8">
+                {!loaded && (
+                  <div className="flex justify-center py-20">
+                    <Spinner size={22} className="text-text-muted" />
+                  </div>
+                )}
+
+                {failed && (
+                  <div className="caption flex items-center gap-3 rounded-md bg-warning-tint px-4 py-2 text-warning-ink" role="status">
+                    <span className="flex-1">Your earlier messages didn&apos;t load.</span>
+                    <button type="button" onClick={() => void load()} className={buttonSecondary}>
+                      Try again
+                    </button>
+                  </div>
+                )}
+
+                {items.length > 0 && <WaitingStrip items={items} onTap={(b) => void send(b.id, b.title)} disabled={sending} />}
+
+                {messages.map((m) =>
+                  m.role === "user" ? (
+                    <div
+                      key={m.key}
+                      className="max-w-[80%] self-end whitespace-pre-wrap break-words rounded-xl bg-surface-subtle px-4 py-3 text-[15px] leading-[22px] text-ink"
+                    >
+                      {m.text}
+                    </div>
+                  ) : (
+                    <div key={m.key} className="flex items-start gap-3">
+                      <WiAvatar className="mt-0.5" />
+                      <div className="flex min-w-0 flex-1 flex-col gap-3">
+                        <ChatMarkdown text={m.text} className={cn("answer text-ink", m.error && "text-danger-text")} />
+                        {!!m.buttons?.length && (
+                          <div className={cn("flex gap-2", m.buttons.length > 3 ? "max-w-[420px] flex-col" : "flex-wrap")}>
+                            {m.buttons.map((b) => (
+                              <button
+                                key={b.id}
+                                type="button"
+                                disabled={m.used || sending}
+                                onClick={() => tap(m, b)}
+                                className="flex min-h-11 flex-col items-start justify-center rounded-md border border-border-control bg-surface-card px-3.5 py-2 text-left text-sm font-medium text-ink hover:bg-surface-subtle disabled:cursor-default disabled:text-disabled-ink disabled:hover:bg-surface-card sm:min-h-9"
+                              >
+                                {b.title}
+                                {b.description && <span className="caption font-normal text-text-secondary">{b.description}</span>}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  ),
+                )}
+
+                {signInNeeded && <SignInCard />}
+
+                {sending && (
+                  <div className="flex items-center gap-3" aria-live="polite">
+                    <WiAvatar />
+                    <span className="caption flex items-center gap-2 text-text-muted">
+                      <Spinner size={14} /> Working on it…
+                    </span>
+                  </div>
+                )}
+                <div ref={endRef} />
+              </div>
+            </div>
+
+            <div className="sticky bottom-0 bg-surface-card px-4 pb-4 pt-2 sm:px-6">
+              <div className="mx-auto max-w-[720px]">{composer}</div>
+            </div>
+          </>
+        )}
       </section>
 
-      <aside aria-label="Waiting on you" className={cn(!isMember(me) && "!hidden", "hidden w-[300px] shrink-0 border-l border-border-subtle bg-surface-card xl:block")}>
+      <aside
+        aria-label="Waiting on you"
+        className={cn(!member && "!hidden", "hidden w-[300px] shrink-0 border-l border-border-subtle bg-surface-page xl:block")}
+      >
         <div className="sticky top-0 flex max-h-dvh flex-col gap-3 overflow-y-auto p-5">
-          <div className="flex items-center justify-between">
-            <h2 className="m-0 text-base font-semibold">Waiting on you</h2>
-            {items.length > 0 && <span className="tag rounded-pill bg-tint-blue px-2.5 py-1 text-text-chip">{items.length}</span>}
+          <div className="flex items-center gap-2">
+            <h2 className="h3 m-0 flex-1">Waiting on you</h2>
+            {items.length > 0 && <span className="tag inline-flex h-[22px] items-center rounded-pill bg-surface-sunk px-2 text-text-secondary">{items.length}</span>}
           </div>
           {items.length === 0 ? (
             <p className="caption m-0 text-text-muted">Nothing right now. Questions, drafts and reminders Wi needs you for show up here.</p>
           ) : (
             items.map((item) => <WaitingCard key={item.ref} item={item} disabled={sending} onTap={(b) => void send(b.id, b.title)} />)
           )}
-          <p className="caption m-0 text-text-muted">Answer here, in the chat or on WhatsApp - it&apos;s the same list.</p>
+          <p className="caption m-0 text-text-muted">Answer here, in the chat or on WhatsApp. It&apos;s the same list.</p>
         </div>
       </aside>
     </div>
   );
 }
 
+/** The message box: big and centred on a new chat, a slim bar under a conversation. */
+function Composer({
+  draft,
+  setDraft,
+  onSubmit,
+  onKeyDown,
+  disabled,
+  big,
+  placeholder,
+  hint,
+}: {
+  draft: string;
+  setDraft: (text: string) => void;
+  onSubmit: (event?: FormEvent) => void;
+  onKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => void;
+  disabled: boolean;
+  big: boolean;
+  placeholder: string;
+  hint: React.ReactNode;
+}) {
+  return (
+    <form
+      onSubmit={onSubmit}
+      className={cn(
+        "flex flex-col gap-2 rounded-[20px] border border-border-control bg-surface-card focus-within:border-text-muted",
+        big ? "px-4 pb-3 pt-3.5 shadow-card sm:pl-[18px]" : "py-2 pl-4 pr-2",
+      )}
+    >
+      <label htmlFor="wi-message" className="sr-only">
+        Message Wi
+      </label>
+      <div className="flex items-end gap-2">
+        <textarea
+          id="wi-message"
+          rows={big ? 2 : 1}
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={onKeyDown}
+          placeholder={placeholder}
+          maxLength={4000}
+          className={cn(
+            "max-h-48 flex-1 resize-none bg-transparent py-1.5 text-base leading-[22px] text-ink outline-none [field-sizing:content] placeholder:text-text-muted",
+            big ? "min-h-14" : "min-h-9",
+          )}
+        />
+        {!big && <SendButton disabled={!draft.trim() || disabled} />}
+      </div>
+      {(big || hint) && (
+        <div className="flex items-center gap-2">
+          <span className="caption flex-1 text-text-muted">{hint}</span>
+          {big && <SendButton disabled={!draft.trim() || disabled} />}
+        </div>
+      )}
+    </form>
+  );
+}
+
+function SendButton({ disabled }: { disabled: boolean }) {
+  return (
+    <button
+      type="submit"
+      aria-label="Send"
+      disabled={disabled}
+      className="flex size-[34px] shrink-0 items-center justify-center rounded-pill bg-brand-blue text-white hover:bg-brand-blue-hover disabled:bg-surface-sunk disabled:text-text-muted"
+    >
+      <ArrowUpIcon size={16} strokeWidth={2.4} />
+    </button>
+  );
+}
+
 /** After the free messages: sign in with Google to go on (the chat so far comes along). */
 function SignInCard() {
   return (
-    <div className="flex items-start gap-3">
-      <Logo size={28} alt="Wi" className="mt-0.5 shrink-0" />
-      <div className="flex min-w-0 flex-1 flex-col gap-3 rounded-xl border border-border-info bg-tint-blue-soft p-4">
-        <p className="body m-0 text-ink">
-          You&apos;ve used your free messages. Sign in with Google to keep going - this chat comes with you, and you can connect
-          your Gmail and Calendar and add WhatsApp for reminders.
-        </p>
-        <a href={GOOGLE_SIGN_IN} className={`${buttonPrimary} self-start`}>
-          Sign in with Google
+    <div className="flex flex-col gap-3.5 rounded-xl border border-border-subtle bg-surface-card p-5">
+      <h2 className="h3 m-0 text-[17px]">Save this chat and keep going</h2>
+      <p className="caption m-0 text-text-secondary">
+        You&apos;ve used your free messages. Sign in to keep going. It&apos;s free, and this chat comes with you.
+      </p>
+      <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
+        {["Wi keeps everything you've told it", "Connect Gmail and Calendar only if you want", "Add WhatsApp later for reminders"].map((t) => (
+          <li key={t} className="caption flex items-center gap-2 text-text-secondary">
+            <CheckIcon size={14} className="text-success" />
+            {t}
+          </li>
+        ))}
+      </ul>
+      <div className="flex flex-wrap items-center gap-3">
+        <a
+          href={GOOGLE_SIGN_IN}
+          className="inline-flex h-11 items-center gap-2.5 rounded-pill border border-border-control bg-surface-card px-5 text-[15px] font-medium text-ink no-underline hover:bg-surface-subtle hover:text-ink"
+        >
+          <GoogleMark />
+          Continue with Google
         </a>
+        <span className="caption text-text-muted">Already on Wi? Same button.</span>
       </div>
     </div>
   );
@@ -316,10 +448,13 @@ function SignInCard() {
 
 function WaitingCard({ item, onTap, disabled }: { item: WiWaitingItem; onTap: (b: WiButton) => void; disabled: boolean }) {
   return (
-    <div className="flex flex-col gap-2 rounded-xl border border-border-subtle p-3.5">
-      <div className="text-[15px] font-semibold">{item.title}</div>
+    <div className="flex flex-col gap-2 rounded-xl border border-border-subtle bg-surface-card p-3.5">
+      <div className="flex items-center gap-2">
+        <span className="g g-wait" aria-hidden="true" />
+        <span className="text-sm font-semibold">{item.title}</span>
+      </div>
       <div className="caption text-text-secondary">{item.text}</div>
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         {item.buttons.map((b, i) => (
           <button
             key={b.id}
@@ -327,8 +462,10 @@ function WaitingCard({ item, onTap, disabled }: { item: WiWaitingItem; onTap: (b
             disabled={disabled}
             onClick={() => onTap(b)}
             className={cn(
-              "h-9 rounded-[10px] px-3 text-sm font-semibold disabled:opacity-60",
-              i === 0 ? "bg-brand-blue text-white" : "border border-border-control bg-surface-card text-ink",
+              "h-10 rounded-md px-3 text-[13px] font-medium disabled:opacity-60 sm:h-8",
+              i === 0
+                ? "border border-brand-blue bg-brand-blue text-white hover:bg-brand-blue-hover"
+                : "border border-border-control bg-surface-card text-ink hover:bg-surface-subtle",
             )}
           >
             {b.title}
@@ -348,13 +485,11 @@ function WaitingStrip({ items, onTap, disabled }: { items: WiWaitingItem[]; onTa
         type="button"
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
-        className="flex min-h-touch w-full items-center gap-2 rounded-md border border-border-info bg-tint-blue-soft px-3 text-left text-sm font-semibold text-ink-strong-blue"
+        className="flex min-h-11 w-full items-center gap-2.5 rounded-md border border-border-subtle bg-surface-page px-3 text-left text-sm font-medium text-ink"
       >
-        <ClockIcon size={18} />
-        <span className="flex-1">
-          {items.length} waiting on you
-        </span>
-        <span className="caption font-normal">{open ? "Hide" : "Show"}</span>
+        <span className="g g-wait" aria-hidden="true" />
+        <span className="flex-1">{items.length} waiting on you</span>
+        <span className="caption text-text-muted">{open ? "Hide" : "Show"}</span>
       </button>
       {open && (
         <div className="mt-2 flex flex-col gap-2">

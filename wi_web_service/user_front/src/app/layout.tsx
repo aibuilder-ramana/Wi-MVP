@@ -4,8 +4,6 @@ import "@fontsource/inter/400.css";
 import "@fontsource/inter/500.css";
 import "@fontsource/inter/600.css";
 import "@fontsource/inter/700.css";
-import "@fontsource/space-grotesk/600.css";
-import "@fontsource/space-grotesk/700.css";
 import "./globals.css";
 import { WiShell } from "@/components/wi/WiShell";
 
@@ -21,7 +19,7 @@ export const viewport: Viewport = {
   viewportFit: "cover",
   // The on-screen keyboard shrinks the page, so the message box stays above it.
   interactiveWidget: "resizes-content",
-  themeColor: "#f5f8fd", // = --surface-page (metadata cannot read CSS vars)
+  themeColor: "#ffffff", // = --surface-card, the chat's background (metadata cannot read CSS vars)
 };
 
 /** Chat with Wi (the same conversation as WhatsApp), Circle Intelligence, connectors, channels and settings. */

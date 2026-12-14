@@ -63,6 +63,11 @@
   --color-unread-badge-ink: var(--unread-badge-ink);
   --color-switch-off: var(--switch-off);
   --color-scrim: var(--scrim);
+
+  /* The calm look (below): the menu's surface, a sunk fill and the accent's hover. */
+  --color-surface-side: var(--surface-side);
+  --color-surface-sunk: var(--surface-sunk);
+  --color-brand-blue-hover: var(--brand-blue-hover);
 }
 
 
@@ -80,7 +85,6 @@
  */
 @utility type-overline {
   font: var(--text-overline);
-  letter-spacing: 0.04em;
 }
 
 @utility font-display {
@@ -165,4 +169,94 @@
       transition-duration: 0.01ms !important;
     }
   }
+}
+
+/*
+ * The calm look (reports/Wi UI design principles.md, Dec 2026) - user app only;
+ * the expert app keeps the shared tokens until it is redesigned too.
+ * Warm paper neutrals, ONE accent (blue = action and selection only), Inter
+ * throughout, hairline borders before shadows, radii 8 / 12 / pill.
+ * In layer base, after the shared tokens, so it replaces them while Tailwind
+ * utilities still win over the type classes.
+ */
+@layer base {
+  :root,
+  [data-theme="light"] {
+    --ink: #1c1b19;
+    --ink-strong-blue: #1c1b19;
+    --text-secondary: #55534e;
+    --text-muted: #6e6c66;
+    --text-chip: #1c1b19;
+    --surface-page: #fafaf8;
+    --surface-card: #ffffff;
+    --surface-subtle: #f3f2ee;
+    --surface-side: #f3f2ee;
+    --surface-sunk: #eae8e3;
+    --tint-blue: #f3f2ee;
+    --tint-blue-soft: #f3f2ee;
+    --tint-selected: #eaf1fd;
+    --brand-blue-hover: #1a51b3;
+    --border-subtle: rgba(0, 0, 0, 0.08);
+    --border-control: rgba(0, 0, 0, 0.14);
+    --border-info: rgba(0, 0, 0, 0.08);
+    --border-selected: #1f5fd1;
+    --border-dashed: rgba(0, 0, 0, 0.2);
+    --success-tint: #edf6ef;
+    --success-border: #b9dcc3;
+    --warning-tint: #fbf3df;
+    --warning-ink: #6b4600;
+    --disabled-fill: #eae8e3;
+    --disabled-ink: #6e6c66;
+    --chat-bubble-mine: #f3f2ee;
+    --chat-bubble-mine-ink: #1c1b19;
+    --chat-surface: #ffffff;
+    --scrim: rgba(28, 27, 25, 0.4);
+    --shadow-card: 0 1px 1px rgba(0, 0, 0, 0.02), 0 8px 16px -4px rgba(0, 0, 0, 0.04), 0 24px 32px -8px rgba(0, 0, 0, 0.06);
+    --shadow-lift: var(--shadow-card);
+    --shadow-footer: none;
+  }
+  :root {
+    --radius-sm: 6px;
+    --radius-md: 8px;
+    --radius-lg: 10px;
+    --radius-xl: 12px;
+    --size-button: 48px;
+    --size-input: 44px;
+    --font-display: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+    --text-overline: 500 12px/16px var(--font-sans);
+  }
+
+  body {
+    font-feature-settings: "cv11", "ss01";
+  }
+
+  /* Type: one family, weight and size carry the hierarchy. */
+  .display { font: 600 32px/38px var(--font-sans); letter-spacing: -0.025em; }
+  .hero { font: 600 44px/48px var(--font-sans); letter-spacing: -0.035em; }
+  .h1 { font: 600 24px/30px var(--font-sans); letter-spacing: -0.02em; }
+  .h2 { font: 600 18px/26px var(--font-sans); letter-spacing: -0.01em; }
+  .h3 { font: 600 15px/22px var(--font-sans); letter-spacing: -0.01em; }
+  .header-title { font: 600 15px/22px var(--font-sans); }
+  .body-lg { font: 400 16px/26px var(--font-sans); }
+  .body { font: 400 15px/23px var(--font-sans); }
+  .label { font: 500 13px/18px var(--font-sans); }
+  .caption { font: 400 13px/18px var(--font-sans); }
+  .tag { font: 500 12px/16px var(--font-sans); }
+  .meta { font: 400 12px/16px var(--font-sans); }
+  .callout-text { font: 400 14px/20px var(--font-sans); }
+  /* Wi's answers read like a short document, not a chat bubble. */
+  .answer { font: 400 16px/26px var(--font-sans); }
+  @media (max-width: 640px) {
+    .hero { font-size: 32px; line-height: 38px; }
+    .answer { font-size: 15px; line-height: 23px; }
+  }
+
+  /* Status glyphs: empty = new, half = in progress, clock = waiting on you, tick = done. */
+  .g { width: 14px; height: 14px; flex-shrink: 0; box-sizing: border-box; border-radius: 999px; display: inline-block; position: relative; }
+  .g-new { border: 1.5px solid #8e8c86; }
+  .g-prog { border: 1.5px solid var(--brand-blue); background: linear-gradient(90deg, var(--brand-blue) 50%, transparent 50%); }
+  .g-wait { border: 1.5px solid #8a5a00; }
+  .g-wait::after { content: ""; position: absolute; left: 5px; top: 2.5px; width: 3px; height: 4px; border-left: 1.5px solid #8a5a00; border-bottom: 1.5px solid #8a5a00; }
+  .g-done { background: var(--success); }
+  .g-done::after { content: ""; position: absolute; left: 4.5px; top: 2.5px; width: 3px; height: 6px; border-right: 1.7px solid #fff; border-bottom: 1.7px solid #fff; transform: rotate(40deg); }
 }

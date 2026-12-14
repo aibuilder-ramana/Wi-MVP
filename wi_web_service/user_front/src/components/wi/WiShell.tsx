@@ -8,7 +8,7 @@ import { useState, useSyncExternalStore, type ReactNode } from "react";
 import {
   CloseIcon,
   HamburgerIcon,
-  Logo,
+  Wordmark,
   LogInIcon,
   LogOutIcon,
   MessageCircleIcon,
@@ -24,8 +24,9 @@ import { GOOGLE_SIGN_IN, signOut, type ChatMe } from "@/lib/api/wi";
 import { ChatterProvider, isMember, useChatter } from "./ChatterContext";
 import { useWaiting, WaitingProvider } from "./WaitingContext";
 
+const CHAT = { href: "/", label: "Chat with Wi", Icon: MessageCircleIcon } as const;
+// The rest of the app, at the bottom of the menu (they need an account).
 const NAV = [
-  { href: "/", label: "Chat", Icon: MessageCircleIcon },
   { href: "/circle", label: "Circle Intelligence", Icon: UsersIcon },
   { href: "/connectors", label: "Connectors", Icon: PlugIcon },
   { href: "/channels", label: "Channels", Icon: SmartphoneIcon },
@@ -76,7 +77,48 @@ function setCollapsedEverywhere(collapsed: boolean): void {
 }
 
 const toggleClass =
-  "flex size-9 shrink-0 items-center justify-center rounded-md text-text-secondary hover:bg-surface-page hover:text-ink";
+  "flex size-8 shrink-0 items-center justify-center rounded-md text-text-secondary hover:bg-surface-sunk hover:text-ink";
+
+function NavRow({
+  href,
+  label,
+  Icon,
+  collapsed,
+  onNavigate,
+  badge,
+}: {
+  href: string;
+  label: string;
+  Icon: (props: { size?: number }) => ReactNode;
+  collapsed: boolean;
+  onNavigate?: () => void;
+  badge?: number;
+}) {
+  const pathname = usePathname();
+  const active = isActive(pathname, href);
+  return (
+    <li>
+      <Link
+        href={href}
+        onClick={onNavigate}
+        aria-current={active ? "page" : undefined}
+        aria-label={collapsed ? label : undefined}
+        title={collapsed ? label : undefined}
+        className={cn(
+          "relative flex items-center rounded-md text-sm no-underline",
+          collapsed ? "size-10 justify-center" : "h-10 gap-2.5 px-2 lg:h-9",
+          active ? "bg-tint-selected font-medium text-ink" : "text-text-secondary hover:bg-surface-sunk hover:text-ink",
+        )}
+      >
+        <Icon size={16} />
+        {!collapsed && <span className="min-w-0 flex-1 truncate">{label}</span>}
+        {!!badge && collapsed && (
+          <span className="absolute right-1.5 top-1.5 size-2 rounded-pill bg-brand-blue" aria-label={`${badge} waiting on you`} />
+        )}
+      </Link>
+    </li>
+  );
+}
 
 function Menu({
   me,
@@ -89,78 +131,79 @@ function Menu({
   collapsed?: boolean;
   onToggle?: () => void;
 }) {
-  const pathname = usePathname();
   const { items } = useWaiting();
   const member = isMember(me);
-  // Before signing in only the chat is there; the other pages need an account.
-  const nav = member ? NAV : NAV.filter((item) => item.href === "/");
   return (
-    <nav aria-label="Main" className={cn("flex h-full flex-col gap-5 py-5", collapsed ? "items-center px-2" : "px-4")}>
+    <nav aria-label="Main" className={cn("flex h-full flex-col gap-5 py-3", collapsed ? "items-center px-2" : "px-3")}>
       {collapsed ? (
         <button type="button" aria-label="Expand menu" title="Expand menu" onClick={onToggle} className={toggleClass}>
-          <PanelLeftOpenIcon />
+          <PanelLeftOpenIcon size={16} />
         </button>
       ) : (
-        <div className="flex items-center gap-2.5 px-1">
-          <Logo size={30} alt="" />
-          <span className="flex-1 font-display text-xl font-bold text-ink">Wi</span>
+        <div className="flex h-8 items-center gap-0.5 pl-2">
+          <Link href="/" onClick={onNavigate} aria-label="Wi home" className="no-underline">
+            <Wordmark />
+          </Link>
+          <span className="flex-1" />
           {onToggle && (
             <button type="button" aria-label="Collapse menu" title="Collapse menu" onClick={onToggle} className={toggleClass}>
-              <PanelLeftCloseIcon />
+              <PanelLeftCloseIcon size={16} />
             </button>
           )}
         </div>
       )}
-      <ul className={cn("flex flex-col gap-0.5", collapsed && "items-center")}>
-        {nav.map(({ href, label, Icon }) => {
-          const active = isActive(pathname, href);
-          return (
-            <li key={href}>
-              <Link
-                href={href}
-                onClick={onNavigate}
-                aria-current={active ? "page" : undefined}
-                aria-label={collapsed ? label : undefined}
-                title={collapsed ? label : undefined}
-                className={cn(
-                  "relative flex min-h-touch items-center rounded-md text-[15px] no-underline",
-                  collapsed ? "min-w-touch justify-center" : "gap-3 px-3",
-                  active ? "bg-tint-selected font-semibold text-ink" : "font-medium text-text-secondary hover:bg-surface-page hover:text-ink",
-                )}
-              >
-                <Icon />
-                {!collapsed && <span className="flex-1">{label}</span>}
-                {collapsed && href === "/" && items.length > 0 && (
-                  <span
-                    className="absolute right-1.5 top-1.5 size-2.5 rounded-pill bg-brand-blue"
-                    aria-label={`${items.length} waiting on you`}
-                  />
-                )}
-                {!collapsed && href === "/" && items.length > 0 && (
-                  <span
-                    className="flex h-[22px] min-w-[22px] items-center justify-center rounded-pill bg-brand-blue px-1.5 text-xs font-bold text-white"
-                    aria-label={`${items.length} waiting on you`}
-                  >
-                    {items.length}
-                  </span>
-                )}
-              </Link>
-            </li>
-          );
-        })}
+
+      <ul className={cn("m-0 flex list-none flex-col gap-px p-0", collapsed && "items-center")}>
+        <NavRow {...CHAT} collapsed={collapsed} onNavigate={onNavigate} badge={member ? items.length : 0} />
       </ul>
+
+      {member && !collapsed && items.length > 0 && (
+        <section aria-label="Waiting on you" className="flex flex-col gap-px">
+          <h2 className="label m-0 px-2 pb-1.5 text-text-muted">Waiting on you</h2>
+          <ul className="m-0 flex list-none flex-col gap-px p-0">
+            {items.slice(0, 6).map((item) => (
+              <li key={item.ref}>
+                <Link
+                  href="/"
+                  onClick={onNavigate}
+                  className="flex h-10 items-center gap-2.5 rounded-md px-2 text-sm text-text-secondary no-underline hover:bg-surface-sunk hover:text-ink lg:h-9"
+                >
+                  <span className="g g-wait" aria-hidden="true" />
+                  <span className="min-w-0 flex-1 truncate">{item.title}</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+          {items.length > 6 && <p className="caption m-0 px-2 text-text-muted">+{items.length - 6} more in the chat</p>}
+        </section>
+      )}
+
       <div className="flex-1" />
+
+      {member && (
+        <ul className={cn("m-0 flex list-none flex-col gap-px p-0", collapsed && "items-center")}>
+          {NAV.map((item) => (
+            <NavRow key={item.href} {...item} collapsed={collapsed} onNavigate={onNavigate} />
+          ))}
+        </ul>
+      )}
+
       {me && !member ? (
         <SignInBox collapsed={collapsed} freeLeft={me.free_left} />
       ) : (
-        <div className={cn("flex items-center gap-2.5 rounded-md", collapsed ? "flex-col" : "border border-border-subtle p-2.5")}>
+        <div
+          className={cn(
+            "flex items-center gap-2.5 rounded-md",
+            collapsed ? "flex-col" : "h-11 border border-border-subtle bg-surface-card pl-2 pr-0.5",
+          )}
+        >
           <span
             title={collapsed ? me?.name || "You" : undefined}
-            className="flex size-9 items-center justify-center rounded-pill bg-tint-blue text-sm font-bold text-text-chip"
+            className="flex size-6 shrink-0 items-center justify-center rounded-pill bg-surface-sunk text-[10.5px] font-semibold text-text-secondary"
           >
             {initialsOf(me?.name)}
           </span>
-          {!collapsed && <span className="min-w-0 flex-1 truncate text-sm font-semibold text-ink">{me?.name || "You"}</span>}
+          {!collapsed && <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-ink">{me?.name || "You"}</span>}
           <button
             type="button"
             aria-label="Sign out"
@@ -170,9 +213,9 @@ function Menu({
               // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- a wi_web_service page, not part of this app
               window.location.href = "/login"; // the main site's login, outside this app
             }}
-            className="flex size-9 items-center justify-center rounded-md text-text-secondary hover:bg-surface-page hover:text-ink"
+            className="flex size-9 items-center justify-center rounded-md text-text-secondary hover:bg-surface-sunk hover:text-ink"
           >
-            <LogOutIcon size={18} />
+            <LogOutIcon size={15} />
           </button>
         </div>
       )}
@@ -184,20 +227,20 @@ function SignInBox({ collapsed, freeLeft }: { collapsed: boolean; freeLeft: numb
   if (collapsed) {
     return (
       <a href={GOOGLE_SIGN_IN} aria-label="Sign in with Google" title="Sign in with Google"
-         className="flex size-11 items-center justify-center rounded-md bg-brand-blue text-white no-underline">
-        <LogInIcon size={18} />
+         className="flex size-10 items-center justify-center rounded-md bg-brand-blue text-white no-underline hover:bg-brand-blue-hover hover:text-white">
+        <LogInIcon size={16} />
       </a>
     );
   }
   return (
-    <div className="flex flex-col gap-2.5 rounded-md border border-border-subtle p-3">
+    <div className="flex flex-col gap-2.5 rounded-xl border border-border-subtle bg-surface-card p-3">
       <p className="caption m-0 text-text-secondary">
-        {freeLeft ? `${freeLeft} free ${freeLeft === 1 ? "message" : "messages"} to try Wi. ` : ""}
-        Sign in to keep your chat, connect Gmail and Calendar, and get reminders.
+        {freeLeft ? `${freeLeft} free ${freeLeft === 1 ? "message" : "messages"} left. ` : ""}
+        Sign in to save your chat, connect Gmail and Calendar, and get reminders.
       </p>
       <a href={GOOGLE_SIGN_IN}
-         className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-brand-blue px-4 text-sm font-semibold text-white no-underline hover:text-white">
-        <LogInIcon size={16} /> Sign in with Google
+         className="inline-flex h-9 items-center justify-center gap-2 rounded-md bg-brand-blue px-4 text-sm font-medium text-white no-underline hover:bg-brand-blue-hover hover:text-white">
+        Sign in with Google
       </a>
     </div>
   );
@@ -212,11 +255,11 @@ function Frame({ children }: { children: ReactNode }) {
   const toggle = () => setCollapsedEverywhere(!collapsed);
 
   return (
-    <div className="flex min-h-dvh w-full bg-surface-page text-ink">
+    <div className="flex min-h-dvh w-full bg-surface-card text-ink">
       <aside
         className={cn(
-          "sticky top-0 hidden h-dvh shrink-0 border-r border-border-subtle bg-surface-card transition-[width] duration-150 lg:block",
-          collapsed ? "w-[72px]" : "w-[264px]",
+          "sticky top-0 hidden h-dvh shrink-0 border-r border-border-subtle bg-surface-side transition-[width] duration-150 lg:block",
+          collapsed ? "w-[60px]" : "w-[260px]",
         )}
       >
         <Menu me={me} collapsed={collapsed} onToggle={toggle} />
@@ -224,12 +267,12 @@ function Frame({ children }: { children: ReactNode }) {
 
       {open && (
         <div className="fixed inset-0 z-40 flex lg:hidden" role="dialog" aria-modal="true" aria-label="Menu">
-          <div className="relative w-[300px] max-w-[85vw] bg-surface-card shadow-card">
+          <div className="relative w-[300px] max-w-[85vw] bg-surface-side shadow-card">
             <button
               type="button"
               aria-label="Close menu"
               onClick={() => setOpen(false)}
-              className="absolute right-3 top-4 flex size-11 items-center justify-center text-ink"
+              className="absolute right-2 top-1.5 flex size-11 items-center justify-center text-ink"
             >
               <CloseIcon />
             </button>
@@ -240,17 +283,18 @@ function Frame({ children }: { children: ReactNode }) {
       )}
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b border-border-subtle bg-surface-card px-2 lg:hidden">
+        <header className="sticky top-0 z-30 flex h-[52px] items-center gap-1 border-b border-border-subtle bg-surface-card px-1.5 lg:hidden">
           <button
             type="button"
             aria-label="Open menu"
             onClick={() => setOpen(true)}
             className="flex size-11 items-center justify-center text-ink"
           >
-            <HamburgerIcon size={22} />
+            <HamburgerIcon size={20} />
           </button>
-          <Logo size={26} alt="" />
-          <span className="font-display text-[17px] font-bold">Wi</span>
+          <Link href="/" aria-label="Wi home" className="no-underline">
+            <Wordmark />
+          </Link>
         </header>
         {children}
       </div>
