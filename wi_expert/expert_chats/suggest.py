@@ -1,5 +1,10 @@
 """The expert card under an answer in the website chat (wi_common.security.gate).
 
+A recommendation opens the conversation: the user's chat with that expert is
+created (or, when the same expert was recommended for another problem, reused:
+one chat per user and expert) with the user's question as its message, so the
+expert sees what it is about. The user's Experts list is these chats.
+
     POST /internal/experts/suggest       after Wi answered a member: the one listed expert who fits, or null
     GET  /internal/experts/suggestions   the cards already shown to this member (for the history)
 
@@ -25,7 +30,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from llm_gateway.clients import LLMClient, acomplete, build_client
 from llm_gateway.usage import Feature, LLMUsage
 from wi_common.config import get_settings as get_data_access_settings
-from wi_common.db.models import Expert, ExpertSuggestion, User
+from wi_common.db.models import Expert, ExpertChat, ExpertSuggestion, User
 from wi_common.db.session import db_manager
 from wi_common.security.gate import (
     EXPERT_SUGGEST_PATH,
@@ -38,6 +43,7 @@ from wi_common.security.gate import (
 from wi_expert.config import get_settings
 
 from ..auth import CurrentUser
+from . import hooks, service
 from .directory import directory_ids
 from .expert_profile import profile_of
 from .schemas import ExpertProfileOut
@@ -113,12 +119,12 @@ async def _candidates(session: AsyncSession, user: User) -> list[Candidate]:
     return out
 
 
-def _card(c: Candidate, reason: str, digest: str) -> ExpertCard:
+def _card(c: Candidate, reason: str, digest: str, chat_id: uuid.UUID | None = None) -> ExpertCard:
     first = c.profile.offerings[0] if c.profile.offerings else None
     return ExpertCard(
         expert_id=c.expert.id, name=c.profile.name, first_name=c.profile.first_name, headline=c.profile.headline,
         initials=c.profile.avatar.initials, reason=reason, price=first.price if first else None,
-        duration_minutes=first.duration_minutes if first else None, answer_digest=digest,
+        duration_minutes=first.duration_minutes if first else None, answer_digest=digest, chat_id=chat_id,
     )
 
 
@@ -135,13 +141,28 @@ async def suggest(body: SuggestRequest, user: User = CurrentUser) -> ExpertCard 
         return None
     chosen, digest = candidates[index - 1], answer_digest(body.answer)
     async with db_manager.session() as session:
-        await session.execute(
+        inserted = await session.execute(
             insert(ExpertSuggestion)
             .values(id=uuid.uuid4(), user_id=user.id, expert_id=chosen.expert.id, answer_digest=digest, reason=reason)
             .on_conflict_do_nothing(constraint="uq_expert_suggestions_user_answer")
+            .returning(ExpertSuggestion.id)
         )
+        fresh = inserted.scalar_one_or_none() is not None
+        opened = None
+        if fresh:
+            # The conversation, with the question that led here (the chat is reused for this expert).
+            try:
+                opened = await service.open_chat_with_message(session, user.id, chosen.expert.id, body.question)
+            except service.OpenChatError as error:
+                logger.warning("expert chat not opened", extra={"code": error.code, "expert_id": str(chosen.expert.id)})
+        chat_id = opened.chat.id if opened else (await session.execute(
+            select(ExpertChat.id).where(ExpertChat.user_id == user.id, ExpertChat.expert_id == chosen.expert.id)
+        )).scalar_one_or_none()
+    if opened is not None and opened.followed_up:
+        # A new question in a chat that already got going: answered like any message.
+        await hooks.notify_saved(opened.chat, [opened.message])
     logger.info("expert suggested", extra={"user_id": str(user.id), "expert_id": str(chosen.expert.id)})
-    return _card(chosen, reason, digest)
+    return _card(chosen, reason, digest, chat_id)
 
 
 @router.get(EXPERT_SUGGESTIONS_PATH, response_model=ExpertCards)
@@ -155,5 +176,8 @@ async def suggestions(user: User = CurrentUser) -> ExpertCards:
             .order_by(ExpertSuggestion.created_at.desc()).limit(MAX_CARDS)
         )).scalars().all()
         listed = {c.expert.id: c for c in await _candidates(session, user)}
-    return ExpertCards(cards=[_card(listed[r.expert_id], r.reason, r.answer_digest)
+        chats = {expert_id: chat_id for expert_id, chat_id in (await session.execute(
+            select(ExpertChat.expert_id, ExpertChat.id).where(ExpertChat.user_id == user.id)
+        )).all()}
+    return ExpertCards(cards=[_card(listed[r.expert_id], r.reason, r.answer_digest, chats.get(r.expert_id))
                               for r in rows if r.expert_id in listed])

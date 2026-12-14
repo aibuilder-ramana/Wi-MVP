@@ -82,6 +82,9 @@ class ExpertCard(BaseModel):
     price: str | None
     duration_minutes: int | None
     answer_digest: str
+    # The user's chat with this expert: opened by the recommendation itself
+    # (one chat per user and expert; a second problem joins the same chat).
+    chat_id: uuid.UUID | None = None
 
 
 class ExpertCards(BaseModel):
