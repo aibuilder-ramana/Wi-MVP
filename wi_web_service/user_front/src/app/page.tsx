@@ -73,7 +73,7 @@ export default function WiChat() {
   const { refresh } = useWaiting();      // the menu's Waiting on you, refreshed after each turn
   // Kept by the app frame for the whole visit: back from an expert chat, the conversation is already here.
   // What this chat had when you left it (ChatStore): shown at once, then refreshed.
-  const { wiChat, keepWiChat } = useChatStore();
+  const { wiChat, keepWiChat, refreshWebChat } = useChatStore();
   const cacheKey = "web";
   const cached = wiChat(cacheKey);
   const [messages, setMessages] = useState<ChatMessage[]>(cached?.messages ?? []);
@@ -181,9 +181,10 @@ export default function WiChat() {
         sendingRef.current = false;
         setSending(false);
         void refresh();
+        refreshWebChat();          // the first message names the chat (the menu shows it)
       }
     },
-    [refresh, setFreeLeft, pinOnNextRender],
+    [refresh, setFreeLeft, pinOnNextRender, refreshWebChat],
   );
 
   const tap = (message: ChatMessage, button: WiButton) => {

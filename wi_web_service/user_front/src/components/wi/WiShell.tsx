@@ -24,6 +24,7 @@ import { GOOGLE_SIGN_IN, signOut, type ChatMe } from "@/lib/api/wi";
 import { EXPERT_CHATS_CHANGED, expertChatHref, getExpertChats, type ExpertChatSummary } from "@/lib/api/experts";
 import { ChatterProvider, isMember, useChatter } from "./ChatterContext";
 import { ChatStoreProvider } from "./ChatStore";
+import { WebChatRow } from "./WebChatRow";
 import { TitleContext, type ShellTitle } from "./ShellTitle";
 import { useWaiting, WaitingProvider } from "./WaitingContext";
 
@@ -207,7 +208,11 @@ function Menu({
       )}
 
       <ul className={cn("m-0 flex list-none flex-col gap-px p-0", collapsed && "items-center")}>
-        <NavRow href="/" label="Chat with Wi" Icon={MessageCircleIcon} collapsed={collapsed} onNavigate={onNavigate} badge={member ? items.length : 0} />
+        {member && !collapsed ? (
+          <WebChatRow onNavigate={onNavigate} />
+        ) : (
+          <NavRow href="/" label="Chat with Wi" Icon={MessageCircleIcon} collapsed={collapsed} onNavigate={onNavigate} badge={member ? items.length : 0} />
+        )}
       </ul>
 
       {member && !collapsed && shownItems.length > 0 && (
@@ -417,7 +422,8 @@ function Frame({ children }: { children: ReactNode }) {
 
 /** The chat store, reading the web chats list once the user is a member. */
 function MemberChatStore({ children }: { children: ReactNode }) {
-  return <ChatStoreProvider>{children}</ChatStoreProvider>;
+  const { me } = useChatter();
+  return <ChatStoreProvider enabled={isMember(me)}>{children}</ChatStoreProvider>;
 }
 
 export function WiShell({ children }: { children: ReactNode }) {
