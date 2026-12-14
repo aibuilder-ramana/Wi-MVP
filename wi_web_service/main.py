@@ -569,7 +569,8 @@ async def login_page(request: Request) -> RedirectResponse | str:
     # out even when signed in. Now skips straight past the form instead.
     if await get_signed_in_user_or_none(request) is not None:
         return RedirectResponse("/workspace")
-    return app_ui.render_login_page(google_signin.signin_available())
+    free = get_settings().app.guest_free_messages if guest.guests_on() else 0
+    return app_ui.render_login_page(google_signin.signin_available(), free)
 
 
 @app.get("/settings", response_model=None)

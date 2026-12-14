@@ -41,7 +41,7 @@ function CopyAddress({ address }: { address: string }) {
 }
 
 const inputClass =
-  "h-10 rounded-md border border-border-control bg-surface-card px-3 text-base text-ink outline-none focus:border-brand-blue";
+  "h-11 rounded-md border border-border-control bg-surface-card px-3 text-base text-ink outline-none focus:border-brand-blue sm:h-9 sm:text-sm";
 
 /** Adds a WhatsApp number to this account: a code on WhatsApp, then the code here. */
 function RegisterWhatsapp({ onDone }: { onDone: () => void }) {
@@ -131,15 +131,15 @@ export default function Channels() {
   const connector = origin ? `${origin}/mcp` : "";
 
   return (
-    <WiPage title="Channels" intro="Where you talk to Wi. It's one Wi everywhere - the same memory and the same list of things waiting on you.">
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+    <WiPage intro="Where you talk to Wi. It's one Wi everywhere - the same memory and the same list of things waiting on you.">
+      <div className="grid grid-cols-1 gap-3">
         <Card highlight={!!workspace?.phone_number}>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2.5">
             <IconBox>
-              <MessageCircleIcon size={22} />
+              <MessageCircleIcon size={15} />
             </IconBox>
             <div className="flex flex-1 flex-col">
-              <span className="text-base font-semibold">WhatsApp</span>
+              <span className="text-[13px] font-semibold leading-[18px]">WhatsApp</span>
               <span className="caption text-text-secondary">{masked(workspace?.phone_number ?? null)}</span>
             </div>
             <StatusPill status={workspace?.phone_number ? "connected" : "off"} />
@@ -165,12 +165,12 @@ export default function Channels() {
         </Card>
 
         <Card highlight>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2.5">
             <IconBox>
-              <MonitorIcon size={22} />
+              <MonitorIcon size={15} />
             </IconBox>
             <div className="flex flex-1 flex-col">
-              <span className="text-base font-semibold">Wi on the web</span>
+              <span className="text-[13px] font-semibold leading-[18px]">Wi on the web</span>
               <span className="caption text-text-secondary">This website</span>
             </div>
             <StatusPill status="active" />
@@ -179,12 +179,12 @@ export default function Channels() {
         </Card>
 
         <Card>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2.5">
             <IconBox>
-              <SparkleIcon size={22} />
+              <SparkleIcon size={15} />
             </IconBox>
             <div className="flex flex-1 flex-col">
-              <span className="text-base font-semibold">Claude</span>
+              <span className="text-[13px] font-semibold leading-[18px]">Claude</span>
               <span className="caption text-text-secondary">Connector</span>
             </div>
           </div>
@@ -195,12 +195,12 @@ export default function Channels() {
         </Card>
 
         <Card>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2.5">
             <IconBox>
-              <LinkIcon size={22} />
+              <LinkIcon size={15} />
             </IconBox>
             <div className="flex flex-1 flex-col">
-              <span className="text-base font-semibold">ChatGPT</span>
+              <span className="text-[13px] font-semibold leading-[18px]">ChatGPT</span>
               <span className="caption text-text-secondary">App</span>
             </div>
           </div>
@@ -209,12 +209,12 @@ export default function Channels() {
         </Card>
 
         <Card>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2.5">
             <IconBox>
-              <SmartphoneIcon size={22} />
+              <SmartphoneIcon size={15} />
             </IconBox>
             <div className="flex flex-1 flex-col">
-              <span className="text-base font-semibold">Wi app</span>
+              <span className="text-[13px] font-semibold leading-[18px]">Wi app</span>
               <span className="caption text-text-secondary">iPhone and Android</span>
             </div>
             <StatusPill status="soon" />

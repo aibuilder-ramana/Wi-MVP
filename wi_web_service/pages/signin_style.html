@@ -1,0 +1,24 @@
+<style>
+  /* The sign-in page in the user app's calm look: warm paper, one blue for
+     links, Inter, a hairline card. Scoped to .signin so the welcome and
+     connect-Google pages that share login_style.html are unchanged. */
+  body:has(.signin) { background: #fafaf8; font-family: Inter, system-ui, -apple-system, 'Segoe UI', sans-serif; align-items: center; min-height: 100dvh; }
+  .signin { width: 100%; max-width: 400px; margin: 0 auto; display: flex; flex-direction: column; align-items: center; gap: 20px; color: #1c1b19; -webkit-font-smoothing: antialiased; }
+  .signin-mark { display: inline-flex; align-items: baseline; font-weight: 600; font-size: 24px; letter-spacing: -0.04em; color: #1c1b19; text-decoration: none; }
+  .signin-mark:hover { color: #1c1b19; }
+  .signin-mark i { display: inline-block; width: 7px; height: 7px; margin-left: 2px; border-radius: 999px; background: #6db33f; }
+  .signin-card { width: 100%; box-sizing: border-box; padding: 28px 24px 22px; background: #fff; border: 1px solid rgba(0,0,0,.08); border-radius: 12px; text-align: center; }
+  .signin-card h1 { margin: 0 0 6px; font-size: 20px; line-height: 26px; font-weight: 600; letter-spacing: -0.02em; color: #1c1b19; font-family: inherit; }
+  .signin-sub { margin: 0 0 20px; font-size: 13.5px; line-height: 20px; color: #55534e; }
+  .signin .google-btn { margin: 0; height: 44px; padding: 0 16px; gap: 10px; border: 1px solid rgba(0,0,0,.14); border-radius: 999px; box-shadow: none; font-size: 14px; font-weight: 500; color: #1c1b19; }
+  .signin .google-btn:hover { background: #f3f2ee; border-color: rgba(0,0,0,.14); box-shadow: none; color: #1c1b19; }
+  .signin .google-btn:focus-visible { outline: 2px solid #1f5fd1; outline-offset: 2px; }
+  .signin-note { margin: 14px 0 0; font-size: 12px; line-height: 17px; color: #6e6c66; }
+  .signin-error { margin: 0 0 14px; padding: 10px 12px; border-radius: 8px; background: #fbecea; color: #b3261e; font-size: 13px; line-height: 18px; }
+  .signin-try { margin: 0; font-size: 13px; line-height: 19px; color: #55534e; text-align: center; }
+  .signin-try a, .signin-legal a { color: #1f5fd1; font-weight: 500; }
+  .signin-try a:hover, .signin-legal a:hover { color: #1a51b3; text-decoration: underline; }
+  .signin .nowrap { white-space: nowrap; }
+  .signin-legal { margin: 0; font-size: 11.5px; line-height: 16px; color: #6e6c66; text-align: center; }
+  .signin-legal a { font-weight: 400; text-decoration: underline; }
+</style>

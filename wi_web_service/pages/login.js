@@ -2,8 +2,8 @@
 // callback comes back here with ?error= when it didn't work.
 (function () {
   var messages = {
-    failed: "That didn't work - please try again.",
-    full: "Wi is full right now - check back soon."
+    failed: "That didn't work. Please try again.",
+    full: "Wi is full right now. Please check back soon."
   };
   var error = new URLSearchParams(window.location.search).get('error');
   if (error) {

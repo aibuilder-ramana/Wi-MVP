@@ -12,7 +12,8 @@ from fastapi.testclient import TestClient
 
 from wi_web_service import main, user_front
 
-PAGES = {"/": "HOME", "/circle": "CIRCLE", "/connectors": "CONNECTORS", "/channels": "CHANNELS", "/settings": "SETTINGS"}
+PAGES = {"/": "HOME", "/circle": "CIRCLE", "/connectors": "CONNECTORS", "/channels": "CHANNELS", "/settings": "SETTINGS",
+         "/expert-chat": "EXPERTCHAT"}
 
 
 def _page(text: str) -> str:
@@ -22,7 +23,7 @@ def _page(text: str) -> str:
 @pytest.fixture
 def build(tmp_path: Path, monkeypatch):
     for name, text in {"index": "HOME", "circle": "CIRCLE", "connectors": "CONNECTORS", "channels": "CHANNELS",
-                       "settings": "SETTINGS", "404": "NOTFOUND"}.items():
+                       "settings": "SETTINGS", "expert-chat": "EXPERTCHAT", "404": "NOTFOUND"}.items():
         (tmp_path / f"{name}.html").write_text(_page(text))
     (tmp_path / "circle.txt").write_text("rsc payload")
     (tmp_path / "circle").mkdir()
@@ -65,7 +66,7 @@ def test_the_old_workspace_sends_a_signed_in_user_home(user):
     assert user.get("/workspace", follow_redirects=False).headers["location"] == "/"
 
 
-@pytest.mark.parametrize("path", ["/circle", "/connectors", "/channels", "/settings", "/workspace"])
+@pytest.mark.parametrize("path", ["/circle", "/connectors", "/channels", "/settings", "/expert-chat", "/workspace"])
 def test_a_visitor_is_sent_to_login(visitor, path):
     response = visitor.get(path, follow_redirects=False)
     assert response.status_code in (302, 303, 307) and response.headers["location"] == "/login"
