@@ -6,6 +6,8 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { ArrowDownIcon, ArrowUpIcon, ChatMarkdown, CheckIcon, CopyIcon, GoogleMark, Spinner, cn } from "@/components/ui";
 import { useChatScroll } from "@/components/wi/useChatScroll";
+import { nextKey, useChatStore, type WiChatMessage } from "@/components/wi/ChatStore";
+import Link from "next/link";
 import { buttonSecondary } from "@/components/wi/parts";
 import { useWaiting } from "@/components/wi/WaitingContext";
 import { ApiError } from "@/lib/api/client";
@@ -48,10 +50,7 @@ function writePending(text: string): void {
   }
 }
 
-type ChatMessage = { key: string; role: "user" | "wi"; text: string; buttons?: WiButton[]; used?: boolean; error?: boolean; expert?: ExpertCard };
-
-let counter = 0;
-const nextKey = () => `m${++counter}`;
+type ChatMessage = WiChatMessage;
 
 function greeting(): string {
   const hour = new Date().getHours();
@@ -69,8 +68,8 @@ function mergeHistory(server: { role: "user" | "wi"; text: string; expert?: Expe
 
 export default function WiChat() {
   const { items, refresh } = useWaiting();
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [loaded, setLoaded] = useState(false);
+  // Kept by the app frame for the whole visit: back from an expert chat, the conversation is already here.
+  const { wiMessages: messages, setWiMessages: setMessages, wiLoaded: loaded, setWiLoaded: setLoaded, wiScrollTop } = useChatStore();
   const [sending, setSending] = useState(false);
   const [draft, setDraft] = useState("");
   const { me, setFreeLeft } = useChatter();
@@ -78,7 +77,7 @@ export default function WiChat() {
   // A guest (or a visitor) who used the free messages: sign in to go on.
   const signInNeeded = !!me && !isMember(me) && me.free_left === 0;
   const [failed, setFailed] = useState(false);   // the earlier messages couldn't be read
-  const { scrollRef, pinRef, atBottom, viewHeight, toBottom, pinOnNextRender, afterMessages, followIfAtBottom } = useChatScroll();
+  const { scrollRef, pinRef, atBottom, viewHeight, toBottom, pinOnNextRender, afterMessages, followIfAtBottom, restore } = useChatScroll();
   // Set by your first message in this visit: from then on your latest turn is at least one screen tall.
   const [turnPinned, setTurnPinned] = useState(false);
   const sendingRef = useRef(false);
@@ -112,7 +111,7 @@ export default function WiChat() {
     } finally {
       setLoaded(true);
     }
-  }, [followIfAtBottom]);
+  }, [followIfAtBottom, setLoaded, setMessages]);
 
   useEffect(() => {
     const first = window.setTimeout(() => void load(), 0);
@@ -124,6 +123,16 @@ export default function WiChat() {
       window.clearInterval(timer);
     };
   }, [load]);
+
+  // Back on the chat: where you were (the scroll is kept when you leave for another page).
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (wiScrollTop.current !== null && messages.length > 0) restore(wiScrollTop.current);
+    return () => {
+      if (el) wiScrollTop.current = el.scrollTop;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per visit to the page
+  }, []);
 
   // Opening the chat lands on the latest message; sending pins yours near the top.
   useLayoutEffect(() => {
@@ -160,7 +169,7 @@ export default function WiChat() {
         void refresh();
       }
     },
-    [refresh, setFreeLeft, pinOnNextRender],
+    [refresh, setFreeLeft, pinOnNextRender, setMessages],
   );
 
   const tap = (message: ChatMessage, button: WiButton) => {
@@ -605,12 +614,12 @@ function ExpertMatch({ card }: { card: ExpertCard }) {
         </div>
       )}
       <div className="flex gap-2 pt-0.5">
-        <a href={href} className="inline-flex h-10 items-center rounded-md border border-border-control bg-surface-card px-3.5 text-sm font-medium text-ink no-underline hover:bg-surface-subtle hover:text-ink sm:h-9">
+        <Link href={href} className="inline-flex h-10 items-center rounded-md border border-border-control bg-surface-card px-3.5 text-sm font-medium text-ink no-underline hover:bg-surface-subtle hover:text-ink sm:h-9">
           Chat free
-        </a>
-        <a href={`${href}&book=1`} className="inline-flex h-10 items-center rounded-pill bg-brand-blue px-4 text-sm font-medium text-white no-underline hover:bg-brand-blue-hover hover:text-white sm:h-9">
+        </Link>
+        <Link href={`${href}&book=1`} className="inline-flex h-10 items-center rounded-pill bg-brand-blue px-4 text-sm font-medium text-white no-underline hover:bg-brand-blue-hover hover:text-white sm:h-9">
           Book a call
-        </a>
+        </Link>
       </div>
     </div>
   );
