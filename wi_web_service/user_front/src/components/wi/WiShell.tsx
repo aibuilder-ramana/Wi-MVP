@@ -265,7 +265,7 @@ function Menu({
             onClick={async () => {
               await signOut();
               // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- a wi_web_service page, not part of this app
-              window.location.href = "/login"; // the main site's login, outside this app
+              window.location.href = "/"; // back to the chat page, signed out (Sign in at the top)
             }}
             className="flex size-9 items-center justify-center rounded-md text-text-secondary hover:bg-surface-sunk hover:text-ink"
           >
@@ -290,7 +290,7 @@ function SignInBox({ collapsed, freeLeft }: { collapsed: boolean; freeLeft: numb
     <div className="flex flex-col gap-2.5 rounded-xl border border-border-subtle bg-surface-card p-3">
       <p className="caption m-0 text-text-secondary">
         {freeLeft ? `${freeLeft} free ${freeLeft === 1 ? "message" : "messages"} left. ` : ""}
-        Sign in to save your chat, connect Gmail and Calendar, get reminders and connect with experts.
+        Sign in or sign up to chat with Wi, connect Gmail and Calendar, get reminders and talk to experts.
       </p>
       <a href={GOOGLE_SIGN_IN}
          className="inline-flex h-9 items-center justify-center gap-2 rounded-md bg-brand-blue px-4 text-sm font-medium text-white no-underline hover:bg-brand-blue-hover hover:text-white">

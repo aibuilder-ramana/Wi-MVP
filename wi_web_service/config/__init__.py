@@ -96,7 +96,8 @@ class AppConfig(BaseSettings):
     # to sign in with Google. One address may start GUEST_ACCOUNTS_PER_IP a
     # day, and GUESTS_PER_DAY guests may start in a day in all (the LLM daily
     # budget caps the spend in any case).
-    guest_free_messages: int = Field(default=3, alias="GUEST_FREE_MESSAGES")
+    # Owner, 2026-12-15: no free messages - a visitor sees the chat and signs in with Google to send.
+    guest_free_messages: int = Field(default=0, alias="GUEST_FREE_MESSAGES")
     guest_accounts_per_ip: int = Field(default=3, alias="GUEST_ACCOUNTS_PER_IP")
     guests_per_day: int = Field(default=300, alias="GUESTS_PER_DAY")
 
