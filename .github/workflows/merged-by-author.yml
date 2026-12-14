@@ -1,0 +1,49 @@
+# Team rule: only a PR's author merges it, after an approving review.
+# GitHub can't enforce "only the author merges" on this repo, so this
+# flags it instead: when a PR is merged by someone else, or without an
+# approval, it comments on the PR (everyone watching it is notified) and
+# this run fails, so it shows red in Actions.
+#
+# pull_request_target runs this file from main, never from the PR, and it
+# checks out no code - it only reads the PR's metadata and comments.
+name: merged-by-author
+
+on:
+  pull_request_target:
+    types: [closed]
+
+permissions:
+  pull-requests: write
+
+jobs:
+  check:
+    if: github.event.pull_request.merged == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Merged by its author, after an approval?
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+          MERGER: ${{ github.event.pull_request.merged_by.login }}
+        run: |
+          problems=""
+          if [ "$MERGER" != "$AUTHOR" ]; then
+            problems="- merged by @$MERGER, but the author is @$AUTHOR"$'\n'
+          fi
+          approvals="$(gh api "repos/$GH_REPO/pulls/$PR/reviews" --paginate \
+            --jq "[.[] | select(.state == \"APPROVED\" and .user.login != \"$AUTHOR\")] | length" \
+            | awk '{s += $1} END {print s + 0}')"
+          if [ "$approvals" -eq 0 ]; then
+            problems="${problems}- merged without an approving review"$'\n'
+          fi
+          if [ -z "$problems" ]; then
+            echo "Merged by its author @$AUTHOR after $approvals approval(s)."
+            exit 0
+          fi
+          body="$(printf '**Merge rule not followed** - only the author merges their own PR, after an approval:\n\n%s\nIf this was a mistake, revert it (`git revert -m 1 <merge commit>`) and reopen the change as a new PR for its author.' "$problems")"
+          gh pr comment "$PR" --body "$body"
+          printf '%s' "$problems"
+          exit 1
