@@ -20,7 +20,13 @@ from fastapi.routing import APIRoute
 from starlette.routing import Match
 
 from wi_common.config import get_settings as common_settings
-from wi_common.security.gate import EXPERT_SUMMARY_PATH, RESOLVE_LINK_PATH, USER_ID_HEADER
+from wi_common.security.gate import (
+    EXPERT_SUGGEST_PATH,
+    EXPERT_SUGGESTIONS_PATH,
+    EXPERT_SUMMARY_PATH,
+    RESOLVE_LINK_PATH,
+    USER_ID_HEADER,
+)
 from wi_common.tests.test_web_live_db import client, live_db, requires_db, run, session_cookie  # noqa: F401 - fixtures
 from wi_web_service import main
 from wi_web_service.auth import session as web_session
@@ -31,7 +37,8 @@ from wi_web_service.expert_gate.table import ROUTES, SSE, UPLOAD, Auth
 TOKEN = "gate-test-service-token"  # noqa: S105 - a test value
 STAYS_IN_THE_GATE = {("GET", "/c/{token}")}
 # What the gate itself calls on wi-expert (never forwarded from a browser).
-CALLED_BY_THE_GATE = {("POST", RESOLVE_LINK_PATH), ("GET", EXPERT_SUMMARY_PATH)}
+CALLED_BY_THE_GATE = {("POST", RESOLVE_LINK_PATH), ("GET", EXPERT_SUMMARY_PATH),
+                      ("POST", EXPERT_SUGGEST_PATH), ("GET", EXPERT_SUGGESTIONS_PATH)}
 
 
 class FakeExpert:

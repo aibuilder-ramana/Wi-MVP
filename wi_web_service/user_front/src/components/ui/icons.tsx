@@ -8,6 +8,7 @@ import {
   ArrowLeft,
   ArrowUp,
   ArrowDown,
+  Search,
   Copy,
   Award,
   Bot,
@@ -115,6 +116,7 @@ export const SettingsIcon = wi(Settings);
 // The Wi web app (src/app/wi): menu, channels and connectors
 export const ArrowUpIcon = wi(ArrowUp);
 export const ArrowDownIcon = wi(ArrowDown);
+export const SearchIcon = wi(Search);
 export const CopyIcon = wi(Copy);
 export const HamburgerIcon = wi(Menu);
 export const LogInIcon = wi(LogIn);

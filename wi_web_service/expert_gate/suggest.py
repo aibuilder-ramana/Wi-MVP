@@ -1,0 +1,67 @@
+"""The web chat's expert card, asked of wi-expert (wi_common.security.gate):
+after Wi answers a member, which listed expert fits (or none); for the
+history, the cards already shown. Like summary.py, it must never take the
+chat down with it: wi-expert down, slow or answering anything unexpected is
+logged and simply means no card."""
+import logging
+import uuid
+from typing import Any
+
+import httpx
+from pydantic import ValidationError
+
+from llm_gateway.telemetry import current_trace_id
+from wi_common.security.gate import (
+    EXPERT_SUGGEST_PATH,
+    EXPERT_SUGGESTIONS_PATH,
+    REQUEST_ID_HEADER,
+    USER_ID_HEADER,
+    ExpertCard,
+    ExpertCards,
+    answer_digest,
+)
+from wi_common.security.service_auth import service_headers
+
+from .proxy import CONNECT_SECONDS, get_client
+
+logger = logging.getLogger("wi_web_service.expert_gate.suggest")
+
+# One small model call on wi-expert; the answer is already written, so the card waits at most this long.
+_SUGGEST_TIMEOUT = httpx.Timeout(connect=CONNECT_SECONDS, read=12.0, write=10.0, pool=CONNECT_SECONDS)
+_READ_TIMEOUT = httpx.Timeout(connect=CONNECT_SECONDS, read=8.0, write=8.0, pool=CONNECT_SECONDS)
+
+
+def _headers(user_id: uuid.UUID) -> dict[str, str]:
+    return {**service_headers(), USER_ID_HEADER: str(user_id), REQUEST_ID_HEADER: current_trace_id() or uuid.uuid4().hex}
+
+
+async def suggest(user_id: uuid.UUID, question: str, answer: str) -> ExpertCard | None:
+    try:
+        response = await get_client().post(EXPERT_SUGGEST_PATH, headers=_headers(user_id), timeout=_SUGGEST_TIMEOUT,
+                                           json={"question": question[:4000], "answer": answer[:20000]})
+        if response.status_code != 200:
+            logger.warning("expert card refused", extra={"status": response.status_code})
+            return None
+        body = response.json()
+        return None if body is None else ExpertCard.model_validate(body)
+    except (httpx.HTTPError, ValueError, ValidationError) as error:
+        logger.warning("expert card unavailable", extra={"error": type(error).__name__})
+        return None
+
+
+async def cards_by_digest(user_id: uuid.UUID) -> dict[str, ExpertCard]:
+    try:
+        response = await get_client().get(EXPERT_SUGGESTIONS_PATH, headers=_headers(user_id), timeout=_READ_TIMEOUT)
+        if response.status_code != 200:
+            return {}
+        return {c.answer_digest: c for c in ExpertCards.model_validate(response.json()).cards}
+    except (httpx.HTTPError, ValueError, ValidationError) as error:
+        logger.warning("expert cards unavailable", extra={"error": type(error).__name__})
+        return {}
+
+
+def card_json(card: ExpertCard) -> dict[str, Any]:
+    return card.model_dump(mode="json")
+
+
+__all__ = ["answer_digest", "card_json", "cards_by_digest", "suggest"]

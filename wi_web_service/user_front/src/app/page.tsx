@@ -9,7 +9,8 @@ import { useChatScroll } from "@/components/wi/useChatScroll";
 import { buttonSecondary } from "@/components/wi/parts";
 import { useWaiting } from "@/components/wi/WaitingContext";
 import { ApiError } from "@/lib/api/client";
-import { GOOGLE_SIGN_IN, getWiHistory, sendToWi, type WiButton, type WiWaitingItem } from "@/lib/api/wi";
+import { GOOGLE_SIGN_IN, getWiHistory, sendToWi, type ExpertCard, type WiButton, type WiWaitingItem } from "@/lib/api/wi";
+import { expertHref } from "@/lib/api/experts";
 import { isMember, useChatter } from "@/components/wi/ChatterContext";
 
 const POLL_MS = 20_000;
@@ -47,7 +48,7 @@ function writePending(text: string): void {
   }
 }
 
-type ChatMessage = { key: string; role: "user" | "wi"; text: string; buttons?: WiButton[]; used?: boolean; error?: boolean };
+type ChatMessage = { key: string; role: "user" | "wi"; text: string; buttons?: WiButton[]; used?: boolean; error?: boolean; expert?: ExpertCard };
 
 let counter = 0;
 const nextKey = () => `m${++counter}`;
@@ -58,11 +59,11 @@ function greeting(): string {
 }
 
 /** The server's messages, keeping the buttons (and whether they were used) of messages already on screen. */
-function mergeHistory(server: { role: "user" | "wi"; text: string }[], local: ChatMessage[]): ChatMessage[] {
+function mergeHistory(server: { role: "user" | "wi"; text: string; expert?: ExpertCard }[], local: ChatMessage[]): ChatMessage[] {
   const kept = new Map(local.filter((m) => m.buttons?.length).map((m) => [`${m.role}:${m.text}`, m]));
   return server.map((m) => {
     const same = kept.get(`${m.role}:${m.text}`);
-    return { key: same?.key ?? nextKey(), role: m.role, text: m.text, buttons: same?.buttons, used: same?.used };
+    return { key: same?.key ?? nextKey(), role: m.role, text: m.text, buttons: same?.buttons, used: same?.used, expert: m.expert };
   });
 }
 
@@ -139,7 +140,7 @@ export default function WiChat() {
       setMessages((m) => [...m, { key: nextKey(), role: "user", text: shown }]);
       try {
         const reply = await sendToWi(text);
-        setMessages((m) => [...m, ...reply.messages.map((r) => ({ key: nextKey(), role: "wi" as const, text: r.text, buttons: r.buttons }))]);
+        setMessages((m) => [...m, ...reply.messages.map((r) => ({ key: nextKey(), role: "wi" as const, text: r.text, buttons: r.buttons, expert: r.expert }))]);
         if (typeof reply.free_left === "number") setFreeLeft(reply.free_left);
       } catch (error) {
         if (error instanceof ApiError && error.code === "sign_in_required") {
@@ -217,6 +218,7 @@ export default function WiChat() {
             ))}
           </div>
         )}
+        {m.expert && <ExpertMatch card={m.expert} />}
         {!m.error && <CopyButton text={m.text} />}
       </div>
     );
@@ -571,5 +573,43 @@ function CopyButton({ text }: { text: string }) {
     >
       {copied ? <CheckIcon size={15} /> : <CopyIcon size={15} />}
     </button>
+  );
+}
+
+/** The listed expert who fits this question, under Wi's answer (the mockup's "Best match"). */
+function ExpertMatch({ card }: { card: ExpertCard }) {
+  const href = expertHref(card.expert_id);
+  return (
+    <div className="flex max-w-[560px] flex-col gap-3 rounded-xl border border-border-subtle bg-surface-card px-4 pb-3.5 pt-4">
+      <span className="text-xs font-semibold text-brand-blue">Best match</span>
+      <div className="flex items-center gap-3">
+        <span className="flex size-10 shrink-0 items-center justify-center rounded-pill bg-surface-sunk text-sm font-semibold text-text-secondary">
+          {card.initials}
+        </span>
+        <div className="flex min-w-0 flex-col">
+          <span className="text-[15px] font-semibold leading-[22px]">{card.name}</span>
+          {card.headline && <span className="truncate text-[13px] text-text-secondary">{card.headline}</span>}
+        </div>
+      </div>
+      {card.reason && (
+        <p className="m-0 text-[15px] leading-[22px]">
+          <span className="text-text-muted">Why for you:</span> {card.reason}
+        </p>
+      )}
+      {card.price && (
+        <div className="flex items-center gap-1.5 text-[13px] text-text-secondary">
+          <span className="font-medium text-ink">{card.price}</span>
+          {card.duration_minutes && <span>{card.duration_minutes} min</span>}
+        </div>
+      )}
+      <div className="flex gap-2 pt-0.5">
+        <a href={href} className="inline-flex h-10 items-center rounded-md border border-border-control bg-surface-card px-3.5 text-sm font-medium text-ink no-underline hover:bg-surface-subtle hover:text-ink sm:h-9">
+          Chat free
+        </a>
+        <a href={`${href}&book=1`} className="inline-flex h-10 items-center rounded-pill bg-brand-blue px-4 text-sm font-medium text-white no-underline hover:bg-brand-blue-hover hover:text-white sm:h-9">
+          Book a call
+        </a>
+      </div>
+    </div>
   );
 }

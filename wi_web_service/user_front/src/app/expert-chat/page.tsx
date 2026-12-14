@@ -53,6 +53,8 @@ export default function ExpertChat() {
   const [pick, setPick] = useState<Pick | null>(null);
   const [booked, setBooked] = useState<ChatMessage | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // Came from "Book a call" on Wi's card: open the booking step once there is a chat to book in.
+  const [wantsBooking, setWantsBooking] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
   const readSeq = useRef(0);
 
@@ -62,7 +64,11 @@ export default function ExpertChat() {
 
   // The id is read after mount: the static export has no query string at build time.
   useEffect(() => {
-    const timer = window.setTimeout(() => setExpertId(new URLSearchParams(window.location.search).get("expert") ?? ""), 0);
+    const timer = window.setTimeout(() => {
+      const params = new URLSearchParams(window.location.search);
+      setExpertId(params.get("expert") ?? "");
+      setWantsBooking(params.get("book") === "1");
+    }, 0);
     return () => window.clearTimeout(timer);
   }, []);
 
@@ -178,6 +184,11 @@ export default function ExpertChat() {
       setNotice(e instanceof ApiError ? e.message : "Couldn't ask for times. Please try again.");
     }
   };
+
+  if (wantsBooking && chatId && entry?.profile.offerings.length) {
+    setWantsBooking(false);
+    setView("length");
+  }
 
   if (failed) {
     return (

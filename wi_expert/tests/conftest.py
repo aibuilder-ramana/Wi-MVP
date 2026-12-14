@@ -69,3 +69,16 @@ def twin_test_runs(monkeypatch):
     spawned: list = []
     monkeypatch.setattr(testset, "spawn", lambda expert_id: spawned.append(expert_id))
     return spawned
+
+
+@pytest.fixture(autouse=True)
+def _no_expert_pick_model_calls(monkeypatch):
+    """The web chat's expert card (expert_chats/suggest.py) asks a model which
+    expert fits; a real key in a local .env must never be used by tests. A
+    test that wants a pick sets `suggest.pick` itself."""
+    from wi_expert.expert_chats import suggest
+
+    async def none(*_args, **_kwargs):
+        return 0, ""
+
+    monkeypatch.setattr(suggest, "pick", none)
