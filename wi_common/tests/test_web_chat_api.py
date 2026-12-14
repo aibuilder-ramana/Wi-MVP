@@ -153,6 +153,8 @@ def test_the_card_is_kept_under_the_answer_as_the_history_shows_it(signed_in, as
     _, replies = super_root
     replies["body"] = {"messages": [{"text": "The long answer", "buttons": []}, {"text": "score 0.8", "buttons": []}],
                        "recommend_expert": True, "question": "q", "answer": "The long answer"}
+    from wi_common.security.gate import answer_digest
+
     body = signed_in.post("/api/chat/messages", json={"text": "x"}).json()
     assert body["messages"][-1]["expert"]["answer_digest"] == answer_digest("The long answer")
     assert "answer" not in body
