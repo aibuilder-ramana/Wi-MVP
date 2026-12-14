@@ -196,7 +196,7 @@ async def landing_page(request: Request) -> Response:
     sign-up form (app_ui.render_welcome_page)."""
     if await get_signed_in_user_or_none(request) is not None:
         return await user_front.page(request, "") or RedirectResponse("/workspace")
-    if guest.guests_on() and (chat := user_front.home_for_visitor()) is not None:
+    if google_signin.signin_available() and (chat := user_front.home_for_visitor()) is not None:
         return chat
     settings = get_settings()
     return HTMLResponse(app_ui.render_welcome_page(

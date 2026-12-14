@@ -30,6 +30,7 @@ from wi_common.db.models import User
 from wi_common.security.service_auth import service_headers
 
 from ..auth import guest, rate_limit
+from ..auth.google_signin import signin_available
 from ..auth.session import get_signed_in_user_or_none
 from ..config import get_settings
 from ..expert_gate import suggest as expert_cards
@@ -74,7 +75,12 @@ async def _call(method: str, path: str, timeout: float, payload: dict[str, Any] 
 
 
 SIGN_IN_REQUIRED = {"code": "sign_in_required",
-                    "message": "Sign in with Google to keep chatting with Wi - it's free."}
+                    "message": "Sign in or sign up with Google to chat with Wi - it's free."}
+
+
+def _visitors_see_the_chat() -> bool:
+    """A visitor gets the chat page (empty) whenever Google sign-in is on; sending needs an account."""
+    return signin_available()
 
 
 def _client_ip(request: Request) -> str:
@@ -95,9 +101,9 @@ async def _chatter(request: Request) -> tuple[User | None, bool]:
 async def who(request: Request) -> dict[str, Any]:
     user, is_guest = await _chatter(request)
     if user is None:
-        if not guest.guests_on():
+        if not _visitors_see_the_chat():
             raise HTTPException(status_code=401, detail="Not signed in")
-        return {"kind": "visitor", "name": None, "free_left": get_settings().app.guest_free_messages,
+        return {"kind": "visitor", "name": None, "free_left": guest.free_messages(),
                 "has_whatsapp": False}
     return {"kind": "guest" if is_guest else "member", "name": None if is_guest else user.name,
             "free_left": guest.free_left(user) if is_guest else None,
@@ -109,7 +115,9 @@ async def send_message(body: SendRequest, request: Request, response: Response) 
     user, is_guest = await _chatter(request)
     if user is None:
         if not guest.guests_on():
-            raise HTTPException(status_code=401, detail="Not signed in")
+            # No free messages: sign in (or sign up) with Google first - the page asks.
+            raise HTTPException(status_code=403 if _visitors_see_the_chat() else 401,
+                                detail=SIGN_IN_REQUIRED if _visitors_see_the_chat() else "Not signed in")
         try:
             user = await guest.start_guest(_client_ip(request))
         except guest.GuestsFull as error:
@@ -155,7 +163,7 @@ async def _attach_card(reply: dict[str, Any], user: User, question: str) -> None
 async def get_messages(request: Request, conversation: uuid.UUID | None = None) -> dict[str, Any]:
     user, _ = await _chatter(request)
     if user is None:
-        if not guest.guests_on():
+        if not _visitors_see_the_chat():
             raise HTTPException(status_code=401, detail="Not signed in")
         return {"messages": []}
     # The user's one web chat (super-root picks it), unless a chat is named.
@@ -174,7 +182,7 @@ async def get_messages(request: Request, conversation: uuid.UUID | None = None) 
 async def get_waiting(request: Request) -> dict[str, Any]:
     user, _ = await _chatter(request)
     if user is None:
-        if not guest.guests_on():
+        if not _visitors_see_the_chat():
             raise HTTPException(status_code=401, detail="Not signed in")
         return {"items": []}
     return await _call("GET", f"waiting/{user.id}", READ_TIMEOUT_SECONDS)
@@ -185,7 +193,7 @@ async def get_conversations(request: Request) -> dict[str, Any]:
     """The user's web chats, most recently active first (the menu's Problems)."""
     user, _ = await _chatter(request)
     if user is None:
-        if not guest.guests_on():
+        if not _visitors_see_the_chat():
             raise HTTPException(status_code=401, detail="Not signed in")
         return {"chats": []}
     return await _call("GET", f"chats/{user.id}", READ_TIMEOUT_SECONDS)

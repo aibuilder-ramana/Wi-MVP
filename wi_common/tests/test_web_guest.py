@@ -73,6 +73,26 @@ def test_without_google_sign_in_a_visitor_is_not_a_guest(live_db, client, super_
 
 
 @requires_db
+def test_with_no_free_messages_a_visitor_sees_the_chat_and_signs_in_to_send(live_db, client, super_root, monkeypatch):  # noqa: F811
+    """Owner, 2026-12-15: no free messages - the chat page, and Google sign-in (or sign-up) before the first message."""
+    app = get_settings().app
+    monkeypatch.setattr(app, "google_signin_mode", "mock")
+    monkeypatch.setattr(app, "env", "development")
+    monkeypatch.setattr(app, "guest_free_messages", 0)
+    assert client.get("/api/chat/me").json() == {"kind": "visitor", "name": None, "free_left": 0, "has_whatsapp": False}
+    assert client.get("/api/chat/messages").json() == {"messages": []}
+    sent = _send(client)
+    assert sent.status_code == 403 and sent.json()["detail"]["code"] == "sign_in_required"
+    assert super_root == []                                  # nothing reached Wi, no guest account made
+
+
+def test_free_messages_are_off_by_default():
+    from wi_web_service.config import AppConfig
+
+    assert AppConfig.model_fields["guest_free_messages"].default == 0
+
+
+@requires_db
 def test_a_visitor_gets_the_free_messages_then_must_sign_in(live_db, client, super_root, guests_on):  # noqa: F811
     assert client.get("/api/chat/me").json() == {"kind": "visitor", "name": None, "free_left": 3, "has_whatsapp": False}
     assert client.get("/api/chat/messages").json() == {"messages": []}

@@ -29,7 +29,7 @@ const GUEST_SUGGESTIONS = [
   "My child struggles with maths",
   "Switching careers at 35",
 ];
-// A message typed when the free messages ran out waits here through Google sign-in,
+// A message typed before signing in waits here through Google sign-in,
 // and is back in the box afterwards (this tab only).
 const PENDING_KEY = "wi.pending";
 
@@ -86,15 +86,16 @@ export default function WiChat() {
   const [draft, setDraft] = useState("");
   const { me, setFreeLeft } = useChatter();
   const name = isMember(me) ? me?.name ?? null : null;
-  // A guest (or a visitor) who used the free messages: sign in to go on.
-  const signInNeeded = !!me && !isMember(me) && me.free_left === 0;
+  // Not signed in: no free messages (owner, 2026-12-15) - sending asks to sign in or sign up first.
+  const signInNeeded = !!me && !isMember(me) && !me.free_left;
+  const [askSignIn, setAskSignIn] = useState(false);
   const [failed, setFailed] = useState(false);   // the earlier messages couldn't be read
   const { scrollRef, pinRef, atBottom, viewHeight, toBottom, pinOnNextRender, afterMessages, followIfAtBottom, restore } = useChatScroll();
   // Set by your first message in this visit: from then on your latest turn is at least one screen tall.
   const [turnPinned, setTurnPinned] = useState(false);
   const sendingRef = useRef(false);
 
-  // Signed in again after the free messages: the waiting message is back in the box.
+  // Signed in: the message typed before is back in the box.
   const member = isMember(me);
   useEffect(() => {
     if (!member) return;
@@ -154,6 +155,12 @@ export default function WiChat() {
   const send = useCallback(
     async (text: string, shown: string = text) => {
       if (sendingRef.current || !text.trim()) return;
+      if (signInNeeded) {
+        setDraft(shown);           // kept through sign-in (this tab)
+        writePending(shown);
+        setAskSignIn(true);
+        return;
+      }
       sendingRef.current = true;
       setSending(true);
       pinOnNextRender();
@@ -172,6 +179,7 @@ export default function WiChat() {
           setDraft(shown);
           writePending(shown);
           setFreeLeft(0);
+          setAskSignIn(true);
           return;
         }
         const text = error instanceof ApiError ? error.message : "Wi couldn't answer just now. Please try again in a moment.";
@@ -183,7 +191,7 @@ export default function WiChat() {
         refreshWebChat();          // the first message names the chat (the menu shows it)
       }
     },
-    [refresh, setFreeLeft, pinOnNextRender, refreshWebChat],
+    [refresh, setFreeLeft, pinOnNextRender, refreshWebChat, signInNeeded],
   );
 
   const tap = (message: ChatMessage, button: WiButton) => {
@@ -195,7 +203,7 @@ export default function WiChat() {
   const submit = (event?: FormEvent) => {
     event?.preventDefault();
     const text = draft.trim();
-    if (!text || sending || signInNeeded) return;
+    if (!text || sending) return;
     setDraft("");
     void send(text);
   };
@@ -258,13 +266,13 @@ export default function WiChat() {
       }}
       onSubmit={submit}
       onKeyDown={onKeyDown}
-      disabled={sending || signInNeeded}
+      disabled={sending}
       big={empty}
       placeholder={empty ? (guest ? "Explain your problem. The more you say, the better Wi helps." : "What do you need help with?") : "Reply to Wi"}
       hint={
         guest ? (
           signInNeeded ? (
-            "Sign in with Google to send this."
+            "Sign in or sign up with Google to chat with Wi"
           ) : (
             <>
               {me?.free_left} free {me?.free_left === 1 ? "message" : "messages"} · no sign-up
@@ -303,6 +311,7 @@ export default function WiChat() {
             </div>
             <div className="flex w-full max-w-[640px] flex-col gap-3">
               {composer}
+              {askSignIn && <SignInCard />}
               <div className="flex flex-wrap justify-center gap-1.5">
                 {(member ? SUGGESTIONS : GUEST_SUGGESTIONS).map((s) => (
                   <button
@@ -353,12 +362,12 @@ export default function WiChat() {
                   // Your latest turn: pinned near the top after you send, with room below for the answer.
                   <div className="flex flex-col gap-6" style={turnPinned && viewHeight ? { minHeight: viewHeight - 56 } : undefined}>
                     {messages.slice(lastUser).map((m, i) => renderMessage(m, i === 0))}
-                    {signInNeeded && <SignInCard />}
+                    {askSignIn && <SignInCard />}
                     {sending && <Thinking />}
                   </div>
                 ) : (
                   <>
-                    {signInNeeded && <SignInCard />}
+                    {askSignIn && <SignInCard />}
                     {sending && <Thinking />}
                   </>
                 )}
@@ -462,13 +471,13 @@ function SendButton({ disabled }: { disabled: boolean }) {
   );
 }
 
-/** After the free messages: sign in with Google to go on (the chat so far comes along). */
+/** Before the first message: sign in or sign up with Google (one button); the message waits in the box. */
 function SignInCard() {
   return (
     <div className="flex flex-col gap-3.5 rounded-xl border border-border-subtle bg-surface-card p-5">
-      <h2 className="h3 m-0 text-[15px]">Save this chat and keep going</h2>
+      <h2 className="h3 m-0 text-[15px]">Sign in to chat with Wi</h2>
       <p className="caption m-0 text-text-secondary">
-        You&apos;ve used your free messages. Sign in to keep going. It&apos;s free, and this chat comes with you.
+        New or returning, it&apos;s the same Google button. It&apos;s free, and your message will be waiting.
       </p>
       <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
         {["Wi keeps everything you've told it", "Connect Gmail and Calendar only if you want", "Add WhatsApp later for reminders"].map((t) => (

@@ -26,7 +26,7 @@ def test_login_page_loads(http):
 
 
 def test_a_visitor_gets_the_chat_or_the_welcome_page(http):
-    # With Google sign-in on, a visitor chats at / (free guest messages, #336);
+    # With Google sign-in on, a visitor sees the chat at / and signs in to send (no free messages);
     # without it, the welcome page. The chat page picks its chat from the
     # address in the browser (?c=, #364), so the served HTML is the app's frame
     # ("New problem") rather than the message box.

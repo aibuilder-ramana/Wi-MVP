@@ -53,6 +53,11 @@ def guests_on() -> bool:
     return signin_available() and get_settings().app.guest_free_messages > 0
 
 
+def free_messages() -> int:
+    """How many a visitor may send before signing in (0: none, sign in first)."""
+    return get_settings().app.guest_free_messages if guests_on() else 0
+
+
 def is_guest(user: User) -> bool:
     return bool((user.preferences or {}).get("guest"))
 
