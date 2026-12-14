@@ -285,6 +285,17 @@ def _chat_out(p: Problem) -> dict[str, object]:
             "solved_at": p.solved_at.isoformat() if p.solved_at else None}
 
 
+async def _the_web_chat(user_id: uuid.UUID) -> uuid.UUID | None:
+    """The user's one web chat (owner, 2026-12-15: one chat on the website, one
+    on WhatsApp): the most recently active, if they have one yet."""
+    async with db_manager.session() as session:
+        found: uuid.UUID | None = (await session.execute(
+            select(Problem.id).where(Problem.user_id == user_id, Problem.channel == "web")
+            .order_by(Problem.last_message_at.desc()).limit(1)
+        )).scalar_one_or_none()
+    return found
+
+
 async def _own_web_chat(user_id: uuid.UUID, chat_id: uuid.UUID) -> Problem:
     async with db_manager.session() as session:
         chat = await session.get(Problem, chat_id)
@@ -307,13 +318,14 @@ def _web_messages(reply: AgentReply) -> list[dict[str, object]]:
 
 @router.post("/web/messages", response_model=dict)
 async def web_message(body: WebMessageRequest) -> dict[str, object]:
-    """A message typed (or a button tapped) on the website, in one of the
-    user's web chats - or, with no chat, a new one (a new problem) named from
-    this message. Answered by the agent in that chat's own conversation and
-    returned; nothing is sent on WhatsApp (turns.answer_on_web)."""
+    """A message typed (or a button tapped) on the website, in the user's one
+    web chat (created with their first message). Answered by the agent in that
+    chat's own conversation - separate from WhatsApp's - and returned; nothing
+    is sent on WhatsApp (turns.answer_on_web)."""
     user = await _web_user(body.user_id)
     text_ = body.text.strip()
-    if body.chat_id is None:
+    existing = body.chat_id or await _the_web_chat(user.id)
+    if existing is None:
         async with db_manager.session() as session:
             chat = Problem(user_id=user.id, channel="web", title=first_title(text_), title_by_user=False,
                            status="understood", plan=[], last_message_at=datetime.now(UTC))
@@ -321,7 +333,7 @@ async def web_message(body: WebMessageRequest) -> dict[str, object]:
             await session.flush()
             chat_id = chat.id
     else:
-        chat_id = (await _own_web_chat(user.id, body.chat_id)).id
+        chat_id = (await _own_web_chat(user.id, existing)).id
     logger.info("web message", extra={"user_id": str(user.id), "tap": open_items.parse_tap(text_) is not None})
     reply = await answer_on_web(user, text_, chat_id)
     chat_info: dict[str, object] = {"id": str(chat_id)}
@@ -362,10 +374,11 @@ async def rename_web_chat(user_id: uuid.UUID, chat_id: uuid.UUID, body: WebChatR
 
 @router.get("/web/messages/{user_id}", response_model=dict)
 async def web_history(user_id: uuid.UUID, chat: uuid.UUID | None = None) -> dict[str, object]:
-    """One web chat's latest messages, the user's and Wi's words only (tool
-    calls, results and button ids left out), oldest first. No chat: none (a
-    new chat starts empty)."""
+    """The web chat's latest messages (the user's one chat, unless `chat`
+    names one of theirs), the user's and Wi's words only (tool calls, results
+    and button ids left out), oldest first. None yet: empty."""
     await _web_user(user_id)
+    chat = chat or await _the_web_chat(user_id)
     if chat is None:
         return {"messages": []}
     await _own_web_chat(user_id, chat)

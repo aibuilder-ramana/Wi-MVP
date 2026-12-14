@@ -66,13 +66,11 @@ def test_a_message_goes_to_super_root_as_the_signed_in_user(signed_in, asha, sup
 def test_history_and_waiting_are_read_for_the_signed_in_user(signed_in, asha, super_root):
     calls, replies = super_root
     replies["body"] = {"messages": []}
-    assert signed_in.get("/api/chat/messages").json() == {"messages": []}      # a new chat: nothing to ask
-    chat = "0b9a3f3e-2c1d-4c8f-9a7b-1e2d3c4b5a69"
-    assert signed_in.get(f"/api/chat/messages?conversation={chat}").status_code == 200
+    assert signed_in.get("/api/chat/messages").json() == {"messages": []}      # the user's one web chat
     replies["body"] = {"items": []}
     assert signed_in.get("/api/chat/waiting").json() == {"items": []}
     assert [c.url.path for c in calls] == [f"/internal/web/messages/{asha.id}", f"/internal/web/waiting/{asha.id}"]
-    assert calls[0].url.params["chat"] == chat
+    assert "chat" not in calls[0].url.params      # super-root picks the one web chat
 
 
 @requires_db

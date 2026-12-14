@@ -158,9 +158,9 @@ async def get_messages(request: Request, conversation: uuid.UUID | None = None) 
         if not guest.guests_on():
             raise HTTPException(status_code=401, detail="Not signed in")
         return {"messages": []}
-    if conversation is None:
-        return {"messages": []}          # a new chat starts empty
-    history = await _call("GET", f"messages/{user.id}?chat={conversation}", READ_TIMEOUT_SECONDS)
+    # The user's one web chat (super-root picks it), unless a chat is named.
+    path = f"messages/{user.id}" + (f"?chat={conversation}" if conversation else "")
+    history = await _call("GET", path, READ_TIMEOUT_SECONDS)
     if not guest.is_guest(user):
         cards = await expert_cards.cards_by_digest(user.id)
         if cards:
