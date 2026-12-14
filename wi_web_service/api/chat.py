@@ -131,19 +131,21 @@ async def send_message(body: SendRequest, request: Request, response: Response) 
     question = str(reply.pop("question", "") or "").strip() or body.text
     if is_guest:
         reply["free_left"] = max(guest.free_left(user) - 1, 0)   # `user` was read before this message counted
-    elif recommend:
-        await _attach_card(reply, user, question)
+    # The answer as the history keeps it (no test note under it), else the last message.
+    stored = str(reply.pop("answer", "") or "").strip()
+    if not is_guest and recommend:
+        await _attach_card(reply, user, question, stored)
     return reply
 
 
-async def _attach_card(reply: dict[str, Any], user: User, question: str) -> None:
+async def _attach_card(reply: dict[str, Any], user: User, question: str, stored: str = "") -> None:
     """A member's answer may come with one listed expert who fits (wi-expert
     decides, expert_gate/suggest.py), shown under the last message. Never
     for guests: talking to an expert needs an account."""
     messages = [m for m in reply.get("messages") or [] if isinstance(m, dict)]
-    # Keyed by the last message's text: the card sits under it, and the history
-    # finds it again by that message alone.
-    answer = str(messages[-1].get("text") or "").strip() if messages else ""
+    # Keyed by the answer's text as the history shows it, so the history finds
+    # the card again after a reload (a test note sent after it is not kept).
+    answer = stored or (str(messages[-1].get("text") or "").strip() if messages else "")
     if not answer:
         return
     card = await expert_cards.suggest(user.id, question, answer)

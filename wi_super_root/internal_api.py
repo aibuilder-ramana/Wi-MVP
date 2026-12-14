@@ -343,8 +343,17 @@ async def web_message(body: WebMessageRequest) -> dict[str, object]:
             found.last_message_at = datetime.now(UTC)
             chat_info = _chat_out(found)
     # recommend_expert: get_answer decided "research" (after clarification): the web asks for an expert.
+    # answer: Wi's words exactly as the history will show them (no test note): the expert
+    # card is kept under that text, so it is still there after a reload.
     return {"messages": _web_messages(reply), "chat": chat_info, "recommend_expert": reply.researched,
-            "question": reply.question if reply.researched else ""}
+            "question": reply.question if reply.researched else "",
+            "answer": await _last_answer(chat_id) if reply.researched else ""}
+
+
+async def _last_answer(chat_id: uuid.UUID) -> str:
+    """Wi's last message in this web chat's history, or ""."""
+    found = memory_context.exchanges(await memory_context.load_thread(get_agent_graph(), threads.web_thread(chat_id)))
+    return next((e.text for e in reversed(found) if e.role != "user"), "")
 
 
 @router.get("/web/chats/{user_id}", response_model=dict)
