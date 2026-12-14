@@ -33,7 +33,7 @@ Added after a second review (2026-11-25):
 
 | Topic | Earlier plan | Codex plan | Proposed |
 |---|---|---|---|
-| Where it lives | `agent/decision/` | `agent/decision_engine/` | **Separate service** `wi_criticality/`, with a small client in the agent |
+| Where it lives | `agent/decision/` | `agent/decision_engine/` | **Separate service** `wi_super_root/criticality/`, with a small client in the agent |
 | Latency | Says Jev adds none because carousels follow the answer | Notes that recommendations are computed **before** the answer is sent; reorder | **Codex is right.** Reorder first, as its own change |
 | Critical result (0.85 or more) | Skip Circle's relevance classifier | Keep it; Jev is only an outer gate | **Codex.** That step also holds the safety exclusions and switches to the demo template user ([step01:68](../../wi_super_root/demo/circle/steps/step01_classify_relevance.py#L68)) |
 | Conversation context | Last 4 turns | 2 earlier user messages, strictly filtered | **Codex**, plus filtering of system-written text (section 6) |
@@ -110,7 +110,7 @@ The service has no database, no Kafka and no user identifiers. Its only Wi depen
 ### 3.2 Service layout
 
 ```text
-wi_criticality/
+wi_super_root/criticality/
   main.py            FastAPI app: /health, /v1/classify
   contract.py        request and response models
   engine.py          classify(); never raises
@@ -246,7 +246,7 @@ One JSON object per line in `data/examples/`:
 
 ### 7.3 Release loop
 
-1. **Add:** `python -m wi_criticality.tools.add_example` validates the entry, rejects duplicates and detected personal data, and appends it.
+1. **Add:** `python -m wi_super_root.criticality.tools.add_example` validates the entry, rejects duplicates and detected personal data, and appends it.
 2. **Change:** create a new bundle folder with new wording, questions or weights.
 3. **Tune:** `tools.tune` fits thresholds and weights on `dev` only.
 4. **Evaluate:** `tools.evaluate` calls Jev, caches answers by bundle and example, and reports precision and recall per band, **false suppression rate** (critical examples scored below the suppression line), per-category results, calibration and the difference from the active bundle.

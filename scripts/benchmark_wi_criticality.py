@@ -1,5 +1,6 @@
 """Run labeled cases through the local classifier and render an HTML report."""
 import argparse
+import asyncio
 import os
 from collections import Counter
 from datetime import datetime
@@ -10,10 +11,10 @@ from time import monotonic, sleep
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
-from fastapi.testclient import TestClient
-
-from wi_criticality.config import get_settings
-from wi_criticality.main import app
+from llm_gateway.build_info import build_commit
+from wi_super_root.criticality import local
+from wi_super_root.criticality.config import get_settings
+from wi_super_root.criticality.contract import ClassifyRequest
 
 ROOT = Path(__file__).resolve().parents[1]
 PROMPTS = ROOT / "docs/criticality/benchmarks/wi-criticality-benchmark-prompts.txt"
@@ -38,37 +39,39 @@ def load_cases(path, count):
     return cases
 
 
-def classify(cases, token):
-    with TestClient(app) as client:
-        health = client.get("/health").json()
-        deadline = monotonic() + 15
-        while True:
-            ready = client.get("/ready").json()
-            status = ready["checks"]["classification"]
-            if ready["ready"]:
-                break
-            if status in {"provider_error", "invalid_output"} or monotonic() >= deadline:
-                raise SystemExit(f"Benchmark stopped before sending prompts: Jev readiness returned {status}")
-            sleep(0.2)
-        results = []
+async def _classify(cases):
+    """Every case through the criticality engine that runs inside wi-super-root
+    (wi_super_root/criticality/local.py), with the real Jev provider."""
+    engine = local.engine()
+    check = await engine.self_check()
+    if check != "ok":
+        raise SystemExit(f"Benchmark stopped before sending prompts: the Jev check returned {check}")
+    results = []
+    try:
         for _group, _label, _domain, prompt, _rationale, context in cases:
             messages = [{"role": "user", "text": earlier} for earlier in context]
             request_id = str(uuid4())
-            res = client.post("/v1/classify", headers={"X-Service-Token": token}, json={
+            answer = await engine.classify(ClassifyRequest.model_validate({
                 "request_id": request_id,
                 "classifier": "criticality",
                 "prompt": prompt,
                 "context": messages,
                 "conversation": messages,
-            })
-            res.raise_for_status()
-            result = res.json()
+            }))
+            result = answer.model_dump(mode="json")
             if result["request_id"] != request_id:
                 raise ValueError("Classifier returned a mismatched request ID")
             results.append(result)
             if len(results) % 10 == 0:
                 print(f"Received {len(results)}/{len(cases)} responses", flush=True)
-    return health, results
+    finally:
+        await local.aclose()
+    return results
+
+
+def classify(cases):
+    health = {"commit": build_commit(), "config_version": get_settings().bundle}
+    return health, asyncio.run(_classify(cases))
 
 
 def outcome(label, result):
@@ -193,8 +196,8 @@ Critical missed measures suppression among scored expected-critical cases. Accur
 <th>Band</th><th>Score</th><th>Outcome</th></tr></thead><tbody>{details}</tbody></table></div></section>
 <section><h2>Method</h2><p>Unique prompts labeled before execution by one reviewer using the service's definition
 of personal stakes. The sample deliberately includes many consequential cases. It estimates behavior on this benchmark.</p>
-<p>Each case was sent once to the local FastAPI app's authenticated <code>POST /v1/classify</code> through an in-process HTTP test client.
-The service selected its configured bundle and used its real Jev provider. Context cases supplied the same prior user message
+<p>Each case was sent once to the criticality engine that runs inside wi-super-root.
+It used the configured bundle and its real Jev provider. Context cases supplied the same prior user message
 in both supported context fields. Account memory, the WhatsApp gate, and production traffic were outside this test.</p></section>
 </main>
 <script>
@@ -222,14 +225,12 @@ def main():
     parser.add_argument("--output", type=Path, default=REPORT)
     parser.add_argument("--milestones", action="store_true", help="Include the milestone cases and controls")
     args = parser.parse_args()
-    token = token_hex(24)
-    os.environ["INTERNAL_SERVICE_TOKEN"] = token
     if not get_settings().jev_api_key:
         raise SystemExit("Benchmark stopped before sending prompts: JEV_API_KEY is missing")
     cases = load_cases(PROMPTS, 100)
     if args.milestones:
         cases.extend(load_cases(MILESTONE_PROMPTS, 8))
-    health, results = classify(cases, token)
+    health, results = classify(cases)
     args.output.write_text(render(cases, results, health), encoding="utf-8")
     print(f"Report: {args.output}", flush=True)
     return 0 if all(result["status"] == "ok" for result in results) else 2

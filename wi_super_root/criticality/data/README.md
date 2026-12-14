@@ -1,7 +1,7 @@
 # Labelled examples
 
 One JSON object per line in `examples/<category>.jsonl`. Add them with
-`python -m wi_criticality.tools.add_example` (see ../README.md).
+`python -m wi_super_root.criticality.tools.add_example` (see ../README.md).
 
 ## Labels
 
@@ -37,5 +37,5 @@ Scores on them are optimistic. Review the labels, above all the service-search
 cases (plumber, paediatrician, restaurant), which decide whether Circle keeps
 its recommendations in `gate` mode.
 
-Review them blind with `python -m wi_criticality.tools.review` (see
+Review them blind with `python -m wi_super_root.criticality.tools.review` (see
 ../README.md): the reviewer must not see the existing labels.

@@ -1,7 +1,7 @@
 """Fit a bundle's thresholds (and optionally question weights) to the dev
 examples, and save the result as a new bundle. Needs JEV_API_KEY.
 
-    python -m wi_criticality.tools.tune --bundle criticality/v1.0 \\
+    python -m wi_super_root.criticality.tools.tune --bundle criticality/v1.0 \\
         --max-false-suppression 0.05 --write criticality/v1.1
 
 Without --write it only prints the fitted values.

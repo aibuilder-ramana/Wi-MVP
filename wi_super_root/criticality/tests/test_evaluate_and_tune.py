@@ -6,13 +6,13 @@ import shutil
 
 import pytest
 
-from wi_criticality.bundle import BUNDLES_DIR, load_bundle
-from wi_criticality.dataset import Example
-from wi_criticality.evaluation import CallPolicy, metrics, report, score_examples
-from wi_criticality.providers import ProviderError
-from wi_criticality.providers.fake import FakeProvider
-from wi_criticality.tools import _common, evaluate, tune
-from wi_criticality.tuning import critical_line, fit_logistic, fit_thresholds, suppression_line
+from wi_super_root.criticality.bundle import BUNDLES_DIR, load_bundle
+from wi_super_root.criticality.dataset import Example
+from wi_super_root.criticality.evaluation import CallPolicy, metrics, report, score_examples
+from wi_super_root.criticality.providers import ProviderError
+from wi_super_root.criticality.providers.fake import FakeProvider
+from wi_super_root.criticality.tools import _common, evaluate, tune
+from wi_super_root.criticality.tuning import critical_line, fit_logistic, fit_thresholds, suppression_line
 
 BUNDLE = load_bundle("criticality/v1.1")
 NO_CACHE = CallPolicy(cache_dir=None, backoff_seconds=0)

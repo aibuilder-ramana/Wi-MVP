@@ -1,8 +1,9 @@
-"""A made-up question sent to wi-criticality every few minutes, so a broken
+"""A made-up question put to the criticality check every few minutes, so a broken
 path shows up even when no demo user is writing: a wrong URL or service token,
 no route on the private network, a missing or refused Jev key, Jev itself.
 
-Runs whenever CRITICALITY_URL is set, whatever FEATURE_CRITICALITY_MODE says,
+Runs whenever the check is configured (JEV_API_KEY here, or the old
+CRITICALITY_URL), whatever FEATURE_CRITICALITY_MODE says,
 so the path can be checked before any user message is sent. It carries no user
 data. The metric wi.agent.criticality.canary.age (seconds since the last good
 answer, or since start-up) drives the alert.
@@ -18,6 +19,7 @@ from opentelemetry.metrics import CallbackOptions, Observation
 from wi_common.telemetry import get_meter
 from wi_super_root.agent.answers.criticality import client as criticality_client
 from wi_super_root.config import get_settings
+from wi_super_root.criticality import local
 
 logger = logging.getLogger("wi_super_root.agent.answers.criticality.canary")
 
@@ -71,7 +73,7 @@ get_meter("wi.agent").create_observable_gauge(
 async def run(stop: asyncio.Event, first_delay_seconds: float = 30.0) -> None:
     """The background loop wi-super-root starts at boot."""
     config = get_settings().criticality
-    if not config.url.strip():
+    if not config.url.strip() and not local.configured():
         return
     canary.started()
     delay = first_delay_seconds

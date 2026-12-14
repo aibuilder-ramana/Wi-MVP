@@ -1,8 +1,8 @@
 """Score a bundle on the labelled examples and write a report. Needs
 JEV_API_KEY; answers are cached, so a repeat run is free.
 
-    python -m wi_criticality.tools.evaluate --bundle criticality/v1.1 \\
-        --compare criticality/v1.0 --report wi_criticality/bundles/criticality/v1.1/report-dev.md
+    python -m wi_super_root.criticality.tools.evaluate --bundle criticality/v1.1 \\
+        --compare criticality/v1.0 --report wi_super_root/criticality/bundles/criticality/v1.1/report-dev.md
 
 --targets takes a file of pass marks agreed beforehand (see targets.py); they
 are judged on the upper bound of the false suppression rate.

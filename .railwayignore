@@ -23,7 +23,7 @@
 docs/**/*.pdf
 
 # Cached Jev answers from the offline evaluation
-wi_criticality/data/.cache/
+wi_super_root/criticality/data/.cache/
 
 # Real user data used for local RAG testing - never leaves this machine.
 **/real_user_data/

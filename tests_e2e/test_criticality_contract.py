@@ -1,13 +1,17 @@
-"""The agent's criticality client against the real wi-criticality app (Jev
-faked): the two share only a JSON contract, so this is what keeps them in step."""
-from functools import partial
+"""The agent's criticality client against the real criticality engine, which
+now runs inside wi-super-root (wi_super_root/criticality; Jev faked): the
+client builds the request and reads the answer as JSON, so this keeps the two
+in step."""
 from types import SimpleNamespace
 
-import httpx
 import pytest
 
-from wi_criticality.config import Settings
-from wi_criticality.contract import (
+from wi_super_root.agent.answers.criticality import client as criticality_client
+from wi_super_root.agent.answers.criticality import context as criticality_context
+from wi_super_root.criticality import local
+from wi_super_root.criticality.breaker import CircuitBreaker
+from wi_super_root.criticality.bundle import load_bundle
+from wi_super_root.criticality.contract import (
     MAX_ABOUT_USER_CHARS,
     MAX_CONTEXT_CHARS,
     MAX_CONTEXT_MESSAGES,
@@ -16,25 +20,18 @@ from wi_criticality.contract import (
     MAX_PROMPT_CHARS,
     MAX_SUMMARY_CHARS,
 )
-from wi_criticality.main import create_app
-from wi_criticality.providers import ProviderError
-from wi_criticality.providers.fake import FakeProvider
-from wi_super_root.agent.answers.criticality import client as criticality_client
-from wi_super_root.agent.answers.criticality import context as criticality_context
-
-TOKEN = "contract-token"  # noqa: S105 - a made-up value
+from wi_super_root.criticality.engine import Engine
+from wi_super_root.criticality.providers import ProviderError
+from wi_super_root.criticality.providers.fake import FakeProvider
 
 
-def _connect(monkeypatch, provider, token=TOKEN):
-    monkeypatch.setenv("INTERNAL_SERVICE_TOKEN", TOKEN)
-    app = create_app(Settings(_env_file=None), provider)
-    config = SimpleNamespace(url="http://wi-criticality", timeout_ms=2000)
-    monkeypatch.setattr(criticality_client, "_client", None)      # a fresh shared client, built below
+def _connect(monkeypatch, provider):
+    """The check configured in-process (as with JEV_API_KEY set), Jev faked."""
+    engine = Engine(load_bundle("criticality/v1.1"), provider, CircuitBreaker(5, 60), 2.0)
+    monkeypatch.setattr(local, "_engine", engine)
+    monkeypatch.setattr(local, "configured", lambda: True)
+    config = SimpleNamespace(url="", timeout_ms=2000)
     monkeypatch.setattr(criticality_client, "get_settings", lambda: SimpleNamespace(criticality=config))
-    monkeypatch.setattr(criticality_client, "service_headers", lambda: {"X-Service-Token": token})
-    monkeypatch.setattr(
-        criticality_client.httpx, "AsyncClient", partial(httpx.AsyncClient, transport=httpx.ASGITransport(app=app)),
-    )
 
 
 def test_both_sides_agree_on_the_limits():
@@ -45,7 +42,7 @@ def test_both_sides_agree_on_the_limits():
         MAX_CONVERSATION_MESSAGES, MAX_CONVERSATION_CHARS, MAX_SUMMARY_CHARS, MAX_ABOUT_USER_CHARS)
 
 
-async def test_the_agents_full_window_crosses_the_service_at_its_limits(monkeypatch):
+async def test_the_agents_full_window_is_accepted_at_its_limits(monkeypatch):
     provider = FakeProvider(0.7)
     _connect(monkeypatch, provider)
     conversation = [("user" if i % 2 == 0 else "wi", "z" * MAX_CONVERSATION_CHARS) for i in range(MAX_CONVERSATION_MESSAGES)]
@@ -59,7 +56,7 @@ async def test_the_agents_full_window_crosses_the_service_at_its_limits(monkeypa
 @pytest.mark.parametrize(("probability", "band", "suppresses"), [
     (0.05, "non_critical", True), (0.7, "uncertain", False), (0.95, "critical", False),
 ])
-async def test_a_verdict_crosses_the_service(monkeypatch, probability, band, suppresses):
+async def test_a_verdict_comes_back_whole(monkeypatch, probability, band, suppresses):
     provider = FakeProvider(probability)
     _connect(monkeypatch, provider)
     verdict = await criticality_client.classify("x" * MAX_PROMPT_CHARS, ["y" * MAX_CONTEXT_CHARS] * MAX_CONTEXT_MESSAGES)
@@ -73,8 +70,8 @@ async def test_a_provider_failure_crosses_as_unknown(monkeypatch):
     assert (verdict.status, verdict.band) == ("provider_error", "unknown")
 
 
-async def test_a_wrong_token_is_unavailable(monkeypatch):
+async def test_a_request_outside_the_contract_is_unavailable_and_jev_is_not_asked(monkeypatch):
     provider = FakeProvider()
-    _connect(monkeypatch, provider, token="wrong")  # noqa: S106 - a made-up value
-    assert (await criticality_client.classify("hi", [])).status == "unavailable"
+    _connect(monkeypatch, provider)
+    assert (await criticality_client.classify("x" * (MAX_PROMPT_CHARS + 1), [])).status == "unavailable"
     assert provider.calls == []

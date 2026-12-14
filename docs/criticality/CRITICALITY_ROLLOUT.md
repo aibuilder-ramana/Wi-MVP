@@ -20,7 +20,7 @@ each step on production:
    [security/ACCESS_LOG.md](../security/ACCESS_LOG.md); `llm_gateway/secret_policy.py`
    allows this service exactly `JEV_API_KEY`, `CRITICALITY_LOG_HMAC_KEY`,
    `INTERNAL_SERVICE_TOKEN` and `OTEL_EXPORTER_OTLP_HEADERS`):
-   - `RAILWAY_DOCKERFILE_PATH=wi_criticality/Dockerfile` (match how the other
+   - `RAILWAY_DOCKERFILE_PATH=wi_super_root/criticality/Dockerfile` (match how the other
      services choose their Dockerfile);
    - `PORT=8000`;
    - `APP_ENV=production`;
@@ -103,7 +103,7 @@ The current results are a smoke test, not proof: the examples are synthetic,
 unreviewed and written alongside the question wording. Before `gate`:
 
 1. **Independent labels.** At least two people who wrote neither the examples
-   nor the wording label them blind (`wi_criticality.tools.review`), then
+   nor the wording label them blind (`wi_super_root.criticality.tools.review`), then
    adjudicate the disagreements. Record the agreement figures.
 2. **A blind test set** written by someone who has not seen the bundle, kept
    outside the repository until the evaluation (`evaluate --data-dir`).

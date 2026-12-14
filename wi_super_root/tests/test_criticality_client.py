@@ -127,3 +127,39 @@ async def test_failures_do_not_log_the_message(service, caplog):
     service.answer = down
     await client.classify("zebra-diagnosis", [])
     assert not any("zebra" in str(record.__dict__) or record.exc_info for record in caplog.records)
+
+
+async def test_with_the_jev_key_here_the_check_runs_in_process_and_the_old_service_is_not_called(service, monkeypatch):
+    """The switch-over (wi_super_root/criticality/local.py): JEV_API_KEY on
+    wi-super-root wins over CRITICALITY_URL."""
+    seen = []
+
+    async def in_process(payload):
+        seen.append(payload)
+        return {**OK, "request_id": payload["request_id"], "band": "critical", "score": 0.97}
+
+    monkeypatch.setattr(client.local, "configured", lambda: True)
+    monkeypatch.setattr(client.local, "classify", in_process)
+    verdict = await client.classify("hi", [])
+    assert (verdict.status, verdict.band, verdict.score) == ("ok", "critical", 0.97)
+    assert service.requests == [] and seen[0]["prompt"] == "hi"
+
+
+async def test_in_process_needs_no_url(service, monkeypatch):
+    service.config.url = ""
+
+    async def in_process(payload):
+        return {**OK, "request_id": payload["request_id"]}
+
+    monkeypatch.setattr(client.local, "configured", lambda: True)
+    monkeypatch.setattr(client.local, "classify", in_process)
+    assert (await client.classify("hi", [])).status == "ok"
+
+
+async def test_an_in_process_failure_is_unavailable_never_an_exception(service, monkeypatch):
+    async def broken(payload):
+        raise RuntimeError("bundle problem")
+
+    monkeypatch.setattr(client.local, "configured", lambda: True)
+    monkeypatch.setattr(client.local, "classify", broken)
+    assert (await client.classify("hi", [])).status == "unavailable"

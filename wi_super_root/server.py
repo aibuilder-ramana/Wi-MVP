@@ -38,6 +38,7 @@ from wi_super_root.agent.answers.criticality import client as criticality_client
 from wi_super_root.agent.memory.chat import retention as retention
 from wi_super_root.agent.memory.chat.checkpoints import close_checkpointer, init_checkpointer
 from wi_super_root.config import get_settings
+from wi_super_root.criticality import local as criticality_local
 from wi_super_root.internal_api import router as internal_router
 from wi_super_root.whatsapp import recovery as turn_recovery
 from wi_super_root.whatsapp.webhook import router as meta_whatsapp_router
@@ -127,7 +128,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # Chats older than AGENT_CHAT_RETENTION_DAYS become a summary (retention.py).
     chat_retention_task = asyncio.create_task(retention.run(stop_rag_consumer))
     chat_retention_task.add_done_callback(log_task_exception("wi_agent_chat_retention"))
-    # Checks the path to wi-criticality with a made-up question; returns at
+    # A bad criticality bundle or Jev URL fails startup here, as it did the old service.
+    if criticality_local.configured():
+        criticality_local.engine()
+    # Checks the criticality path with a made-up question; returns at
     # once when CRITICALITY_URL is unset.
     canary_task = asyncio.create_task(criticality_canary.run(stop_rag_consumer))
     canary_task.add_done_callback(log_task_exception("wi_agent_criticality_canary"))

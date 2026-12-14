@@ -1,6 +1,7 @@
-"""Calls the wi-criticality service: "how personally critical is this
-request?". Only the JSON contract is shared; this package does not import the
-service.
+"""Asks "how personally critical is this request?": in this process
+(wi_super_root/criticality, when JEV_API_KEY is set here) or, until that
+switch-over is done, over HTTP to the old wi-criticality service at
+CRITICALITY_URL. Both answer the same JSON contract.
 
 classify() never raises. Anything but a well-formed "ok" answer is an unknown
 verdict, and the caller then does what it did before the service existed.
@@ -16,6 +17,7 @@ import httpx
 
 from wi_common.security.service_auth import service_headers
 from wi_super_root.config import get_settings
+from wi_super_root.criticality import local
 
 logger = logging.getLogger("wi_super_root.agent.criticality")
 
@@ -38,11 +40,12 @@ def _shared_client() -> httpx.AsyncClient:
 
 
 async def aclose() -> None:
-    """Closes the shared client, at app shutdown."""
+    """Closes the shared client and the in-process engine, at app shutdown."""
     global _client
     client, _client = _client, None
     if client is not None:
         await client.aclose()
+    await local.aclose()
 
 
 @dataclass(frozen=True)
@@ -94,7 +97,8 @@ async def classify(
     request_id = str(uuid.uuid4())
     config = get_settings().criticality
     url = config.url.strip().rstrip("/")
-    if not url:
+    in_process = local.configured()
+    if not in_process and not url:
         return Verdict(request_id, "unconfigured")
     payload: dict[str, object] = {
         "request_id": request_id,
@@ -108,7 +112,8 @@ async def classify(
     timeout = config.timeout_ms / 1000
     try:
         async with asyncio.timeout(timeout):     # a total limit; httpx's is per network operation
-            return _verdict(request_id, await _post(url, payload, timeout))
+            body = await local.classify(payload) if in_process else await _post(url, payload, timeout)
+            return _verdict(request_id, body)
     except (TimeoutError, httpx.TimeoutException):
         logger.warning("criticality service timed out", extra={"request_id": request_id})
         return Verdict(request_id, "timeout")
