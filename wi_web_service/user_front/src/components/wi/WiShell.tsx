@@ -13,7 +13,7 @@ import {
   LogOutIcon,
   PanelLeftCloseIcon,
   PanelLeftOpenIcon,
-  PlusIcon,
+  MessageCircleIcon,
   SearchIcon,
   PlugIcon,
   SettingsIcon,
@@ -211,42 +211,21 @@ function Menu({
         </div>
       )}
 
-      {collapsed ? (
-        <Link
-          href="/"
-          onClick={onNavigate}
-          aria-label="New problem"
-          title="New problem"
-          className="relative flex size-9 items-center justify-center rounded-md border border-border-control bg-surface-card text-ink no-underline hover:bg-surface-subtle"
-        >
-          <PlusIcon size={16} />
-          {member && items.length > 0 && (
-            <span className="absolute -right-0.5 -top-0.5 size-2 rounded-pill bg-brand-blue" aria-label={`${items.length} waiting on you`} />
-          )}
-        </Link>
-      ) : (
-        <div className="-mt-2.5 flex flex-col gap-2.5">
-          <Link
-            href="/"
-            onClick={onNavigate}
-            aria-current={pathname === "/" ? "page" : undefined}
-            className="flex h-10 items-center gap-2 rounded-md border border-border-control bg-surface-card px-3 text-sm font-medium text-ink no-underline hover:bg-surface-subtle hover:text-ink lg:h-9"
-          >
-            <PlusIcon size={15} /> New problem
-          </Link>
-          {member && (
-            <label className="flex h-9 items-center gap-2 rounded-md px-2 text-text-muted lg:h-8">
-              <SearchIcon size={15} />
-              <span className="sr-only">Search</span>
-              <input
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search"
-                className="min-w-0 flex-1 border-0 bg-transparent text-sm text-ink outline-none placeholder:text-text-muted"
-              />
-            </label>
-          )}
-        </div>
+      {/* "New problem" comes back with Problems, when it can start one; until then the chat with Wi. */}
+      <ul className={cn("m-0 flex list-none flex-col gap-px p-0", collapsed && "items-center")}>
+        <NavRow href="/" label="Chat with Wi" Icon={MessageCircleIcon} collapsed={collapsed} onNavigate={onNavigate} badge={member ? items.length : 0} />
+      </ul>
+      {member && !collapsed && (
+        <label className="-mt-3 flex h-9 items-center gap-2 rounded-md px-2 text-text-muted lg:h-8">
+          <SearchIcon size={15} />
+          <span className="sr-only">Search</span>
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search"
+            className="min-w-0 flex-1 border-0 bg-transparent text-sm text-ink outline-none placeholder:text-text-muted"
+          />
+        </label>
       )}
 
       {member && !collapsed && shownItems.length > 0 && (

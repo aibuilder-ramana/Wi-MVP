@@ -74,7 +74,8 @@ def check(world, monkeypatch):  # noqa: F811 - the imported fixture
     return state
 
 
-BOTH = ["circle", "expert"]
+# The generated-expert carousel is gone (a real listed expert follows a researched answer instead).
+BOTH = ["circle"]
 
 
 def _sources(check):
@@ -100,7 +101,7 @@ async def test_shadow_never_changes_what_the_user_sees(check, verdict):
     check.verdict = verdict
     await check.ask()
     assert check.world.sent == ["the answer"] and _sources(check) == BOTH
-    assert check.recorded == [("shadow", verdict, {"circle", "expert"})]
+    assert check.recorded == [("shadow", verdict, {"circle"})]
 
 
 async def test_shadow_counts_carousels_the_gate_would_have_taken_away(check):
@@ -109,7 +110,8 @@ async def test_shadow_counts_carousels_the_gate_would_have_taken_away(check):
     check.world.flags.criticality_mode = "shadow"
     check.verdict = NON_CRITICAL
     await check.ask()
-    assert testing.metric_value("wi.agent.criticality.shadow_disagreements") == before + 2
+    # One per carousel the gate would have skipped: only Circle's now (no generated-expert carousel).
+    assert testing.metric_value("wi.agent.criticality.shadow_disagreements") == before + 1
 
 
 async def test_gate_skips_both_pipelines_for_a_non_critical_request(check):
@@ -334,7 +336,7 @@ async def test_a_linkedin_replay_classifies_the_replayed_question_and_never_the_
     check.world.checkpoint = _linkedin_turn()
     await check.ask(body="linkedin.com/in/asha")
     assert check.calls == [("what roles suit me?", ["I was laid off last week"])]
-    assert check.cards == [("circle", "what roles suit me?"), ("expert", "what roles suit me?")]
+    assert check.cards == [("circle", "what roles suit me?")]
 
 
 async def test_a_replay_before_the_thread_is_read_still_gets_its_context(check, monkeypatch):
