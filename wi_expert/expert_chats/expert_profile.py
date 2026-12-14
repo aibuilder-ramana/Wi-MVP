@@ -39,6 +39,11 @@ async def load_expert_profile(session: AsyncSession, chat: ExpertChat) -> Expert
     expert = await session.get(Expert, chat.expert_id)
     if expert is None:
         raise LookupError("expert gone")
+    return await profile_of(session, expert)
+
+
+async def profile_of(session: AsyncSession, expert: Expert) -> ExpertProfileOut:
+    """The public profile of one expert (also the user app's expert list, directory.py)."""
     account = await session.get(User, expert.user_id)
     bundle = await state.load(session, expert)
     profile = expert.profile or {}

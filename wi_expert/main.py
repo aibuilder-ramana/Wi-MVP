@@ -31,9 +31,9 @@ from wi_common.utils.logging import configure_logging
 
 from . import request_id
 from .config import get_settings
-from .demo_experts.router import router as demo_experts_router
 from .expert_calendar.google_routes import router as expert_calendar_google_router
 from .expert_calendar.router import router as expert_calendar_router
+from .expert_chats.directory import router as expert_directory_router
 from .expert_chats.internal import router as expert_chats_internal_router
 from .expert_chats.router import router as expert_chats_router
 from .expert_onboarding.google import callback_router as expert_google_callback_router
@@ -101,7 +101,7 @@ app.include_router(links_router)  # POST /internal/expert-chats/links/resolve: t
 app.include_router(summary_router)  # GET /internal/experts/summary: the web's /api/me
 app.include_router(expert_chats_router)
 app.include_router(expert_calendar_router)
-app.include_router(demo_experts_router)  # /api/experts: the dummy expert of the user app (mocked)
+app.include_router(expert_directory_router)  # /api/experts: the user app's experts, then the real chats
 app.include_router(expert_calendar_google_router)
 app.include_router(expert_google_router)
 app.include_router(expert_google_callback_router)

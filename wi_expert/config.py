@@ -67,9 +67,9 @@ class AppConfig(BaseSettings):
     # the Wi app. Off by default: the chat API, the short links and the
     # realtime stream all answer 404, and production behaves exactly as before.
     expert_chats_enabled: bool = Field(default=False, alias="EXPERT_CHATS_ENABLED")
-    # A fictional expert with scripted replies and demo booking for the user app's
-    # expert screens (demo_experts/); off in production until switched on.
-    demo_experts_enabled: bool = Field(default=False, alias="DEMO_EXPERTS_ENABLED")
+    # The experts the user app lists (expert_chats/directory.py), as expert ids,
+    # comma-separated, until the matching engine picks them. Empty: none.
+    expert_directory_ids: str = Field(default="", alias="EXPERT_DIRECTORY_IDS")
     # How the twin writes its replies. "mock" (default): canned text, no LLM
     # call, safe locally. "live": the model below. Anything else counts as mock.
     expert_twin_mode: str = Field(default="mock", alias="EXPERT_TWIN_MODE")
