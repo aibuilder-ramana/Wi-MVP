@@ -51,6 +51,7 @@ from wi_meta import ReplyButton
 from wi_nudges import service as nudges_service
 from wi_rag.answer import get_user_by_phone, not_linked_message
 from wi_super_root import telemetry as agent_telemetry
+from wi_super_root.agent.answers import expert_offer
 from wi_super_root.agent.answers.criticality import context as criticality_context
 from wi_super_root.agent.answers.criticality import gate as criticality_gate
 from wi_super_root.agent.clarify.question import CLARIFY_ARTIFACT_KIND
@@ -448,8 +449,8 @@ async def _compute_carousels(turn: _Turn, user_id: uuid.UUID, query: str, *, dec
     for rec in await compute_demo_recommendation(user_id, query, decided=decided):
         if turn.send_carousel_fn is not None and rec.kind == "circle_people" and len(rec.finalists) >= 2:
             carousels.append(("circle", turn.send_carousel_fn, rec.finalists))
-        elif turn.send_expert_carousel_fn is not None and rec.kind == "expert":
-            carousels.append(("expert", turn.send_expert_carousel_fn, rec.candidates))
+        # The generated-expert carousel is gone: a researched answer is followed by
+        # a real listed expert instead (_offer_expert), as on the website.
         # No text-only fallback - a recommendation that
         # isn't carousel-worthy is just skipped rather
         # than blending demo-sourced text into a real
@@ -642,8 +643,23 @@ async def _answer_and_send(
     agent_reply = await _with_criticality_note(agent_reply, outcome)
     await send_agent_reply(turn.send_fn, send_buttons_fn, from_number, agent_reply, confirm_fn=confirm_fn)
     _INBOX.replied(from_number, turn.body)
+    await _offer_expert(turn, outcome, confirm_fn)
     for message_id in turn.message_ids or (turn.message_id,):
         await _mark_replied(message_id)
+
+
+async def _offer_expert(turn: _Turn, outcome: _Outcome, confirm_fn: ConfirmDelivery | None) -> None:
+    """After a researched answer (get_answer's decision, the same as the
+    website's card): the listed expert who fits, with a link into the user's
+    chat with them (agent/answers/expert_offer.py). Never fails the turn."""
+    if outcome.status != "SUCCESS" or not outcome.researched or outcome.user_id is None:
+        return
+    try:
+        text = await expert_offer.offer(outcome.user_id, outcome.question or turn.body, outcome.answer)
+        if text:
+            await _send_chunked(turn.send_fn, turn.from_number, text, confirm_fn)
+    except Exception:
+        logger.error("expert offer failed", exc_info=True, extra={"from_number": turn.from_number})
 
 
 async def _mark_replied(message_id: str | None) -> None:

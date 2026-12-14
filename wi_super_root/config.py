@@ -160,6 +160,9 @@ class AppConfig(BaseSettings):
     # the wrong environment.
     public_base_url: str = Field(default="", alias="PUBLIC_BASE_URL")
     web_service_url: str = Field(default="", alias="WEB_SERVICE_URL")
+    # wi-expert on the private network: the expert who follows a researched
+    # answer on WhatsApp (agent/answers/expert_offer.py). Empty: none.
+    expert_server_url: str = Field(default="http://wi-expert.railway.internal:8000", alias="EXPERT_SERVER_URL")
 
 
 class Settings(BaseSettings):

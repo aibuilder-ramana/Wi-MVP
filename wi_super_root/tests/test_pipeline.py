@@ -278,7 +278,8 @@ async def test_a_demo_phone_gets_circle_and_expert_carousels_after_the_answer(wo
 
     await answer(world, body="who knows visas?", send_carousel_fn=circle, send_expert_carousel_fn=expert)
     assert world.rec_queries == ["who knows visas?"]
-    assert order == [("circle", 2, "who knows visas?", ["the answer"]), ("expert", [{"token": "t"}], "who knows visas?")]
+    # Only Circle: the generated-expert carousel is gone (a real listed expert follows a researched answer).
+    assert order == [("circle", 2, "who knows visas?", ["the answer"])]
 
 
 async def test_the_expert_gets_the_turns_question(world):
@@ -288,7 +289,7 @@ async def test_the_expert_gets_the_turns_question(world):
     assert world.rec_queries == ["i am looking for a child care specialist"] and world.users_words == [None]
 
 
-async def test_a_failing_carousel_send_does_not_stop_the_next_one(world):
+async def test_a_failing_carousel_send_never_stops_the_turn_and_no_generated_expert_is_sent(world):
     world.flags.demo = True
     world.recs = [RecommendationResult(addendum="x", kind="circle_people", finalists=_people(2)),
                   RecommendationResult(addendum="y", kind="expert", candidates=[{"token": "t"}])]
@@ -301,7 +302,7 @@ async def test_a_failing_carousel_send_does_not_stop_the_next_one(world):
         sent.append("expert")
 
     await answer(world, send_carousel_fn=circle, send_expert_carousel_fn=expert)
-    assert sent == ["expert"] and world.sent == ["the answer"]
+    assert sent == [] and world.sent == ["the answer"]
 
 
 async def test_no_carousel_when_career_context_just_sent_the_linkedin_prompt(world):

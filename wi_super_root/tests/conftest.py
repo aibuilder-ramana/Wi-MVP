@@ -8,6 +8,19 @@ from wi_super_root.criticality import local as criticality_local
 
 
 @pytest.fixture(autouse=True)
+def _no_expert_offer_calls(monkeypatch):
+    """The expert after a researched WhatsApp answer asks wi-expert over the
+    network (agent/answers/expert_offer.py): never from tests. A test that
+    wants an offer sets `expert_offer.offer` itself."""
+    from wi_super_root.agent.answers import expert_offer
+
+    async def none(*_args, **_kwargs):
+        return None
+
+    monkeypatch.setattr(expert_offer, "offer", none)
+
+
+@pytest.fixture(autouse=True)
 def _no_jev_calls(monkeypatch):
     """The criticality check runs in-process once JEV_API_KEY is set; a key in
     a local .env must never send a test's words to Jev. A test that wants the
