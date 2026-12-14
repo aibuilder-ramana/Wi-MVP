@@ -136,7 +136,7 @@ async def test_a_web_message_returns_every_reply_message_with_buttons(endpoint):
     assert await api.web_message(body) == {"messages": [
         {"text": "Sure", "buttons": [{"id": "oi:abcd1234:y", "title": "Yes"}]},
         {"text": "More", "buttons": []},
-    ]}
+    ], "recommend_expert": False, "question": ""}
     assert endpoint.asked == ["remind me to pay rent"]
 
 
@@ -196,3 +196,51 @@ async def test_waiting_list_leaves_out_wi_own_questions_undo_and_queued_emails(m
     ref = open_items.pending.ref(email)
     assert (row.ref, row.kind, row.title) == (ref, "send_email", "Email to asha@x.test")
     assert [b["id"] for b in row.buttons] == [f"oi:{ref}:resume", f"oi:{ref}:drop"]
+
+
+# --- the expert follows get_answer's research decision --------------------------------
+
+async def test_a_turn_records_get_answers_last_decision_and_its_complete_question(monkeypatch):
+    """_run_agent (both channels): what get_answer decided while the agent ran
+    reaches the outcome; no decision (a greeting, a task, a clarifying
+    question still open) means no expert."""
+    from wi_super_root.agent.answers.criticality import gate
+
+    said: list[tuple[bool, str]] = []
+
+    async def agent(user_id, from_number, body, **_kwargs):
+        for deep, question in said:
+            gate.decided(deep, question)
+        return AgentReply([OutboundMessage("answer")])
+
+    monkeypatch.setattr(turns, "ainvoke_agent", agent)
+    flags = SimpleNamespace(criticality_mode_for=lambda phone: "off")
+    user = _user()
+
+    outcome = turns._Outcome()
+    await turns._run_agent(turns._Turn(PHONE, "hi", turns._not_sent), user, flags, outcome)
+    assert (outcome.researched, outcome.question) == (False, "")
+
+    said[:] = [(False, "draft"), (True, "my lower back hurts after sitting; 3 weeks")]
+    outcome = turns._Outcome()
+    await turns._run_agent(turns._Turn(PHONE, "3 weeks", turns._not_sent), user, flags, outcome)
+    assert (outcome.researched, outcome.question) == (True, "my lower back hurts after sitting; 3 weeks")
+
+
+async def test_the_web_reply_carries_the_decision_only_when_the_turn_succeeded(web, monkeypatch):
+    async def researched(turn, user, flags, outcome):
+        outcome.agent_reply = AgentReply([OutboundMessage("answer")])
+        outcome.researched, outcome.question = True, "the complete question"
+
+    monkeypatch.setattr(turns, "_run_agent", researched)
+    reply = await turns.answer_on_web(_user(), "3 weeks")
+    assert (reply.researched, reply.question) == (True, "the complete question")
+
+    web.error = RuntimeError("down")
+
+    async def broken(turn, user, flags, outcome):
+        outcome.researched = True
+        raise RuntimeError("down")
+
+    monkeypatch.setattr(turns, "_run_agent", broken)
+    assert (await turns.answer_on_web(_user(), "x")).researched is False

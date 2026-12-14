@@ -111,12 +111,13 @@ def expert_server():
     from wi_common.security.gate import EXPERT_SUGGEST_PATH, EXPERT_SUGGESTIONS_PATH, answer_digest
     from wi_web_service.expert_gate.proxy import use_client
 
-    state = {"pick": True, "seen": [], "digest": answer_digest("Hi")}
+    state = {"pick": True, "seen": [], "asked": [], "digest": answer_digest("Hi")}
 
     def answer(request: httpx.Request) -> httpx.Response:
         state["seen"].append((request.url.path, request.headers.get("x-wi-user-id")))
         if request.url.path == EXPERT_SUGGEST_PATH:
             body = json.loads(request.content)
+            state["asked"].append(body["question"])
             return httpx.Response(200, json={**CARD, "answer_digest": answer_digest(body["answer"])} if state["pick"] else None)
         if request.url.path == EXPERT_SUGGESTIONS_PATH:
             return httpx.Response(200, json={"cards": [{**CARD, "answer_digest": state["digest"]}]})
@@ -127,15 +128,34 @@ def expert_server():
     use_client(previous)
 
 
+def _researched(replies, question="my lower back hurts after sitting; 3 weeks; better when I walk"):
+    """super-root's answer on a turn where get_answer decided "research"."""
+    replies["body"] = {"messages": [{"text": "Hi", "buttons": []}], "recommend_expert": True, "question": question}
+
+
 @requires_db
-def test_a_fitting_expert_comes_under_the_members_answer(signed_in, asha, super_root, expert_server):
-    body = signed_in.post("/api/chat/messages", json={"text": "my back hurts"}).json()
+def test_after_research_a_fitting_expert_comes_under_the_members_answer(signed_in, asha, super_root, expert_server):
+    _, replies = super_root
+    _researched(replies)
+    body = signed_in.post("/api/chat/messages", json={"text": "3 weeks, better when I walk"}).json()
     assert body["messages"][-1]["expert"]["first_name"] == "Meera"
+    assert "recommend_expert" not in body and "question" not in body
     assert ("/internal/experts/suggest", str(asha.id)) in expert_server["seen"]
+    # Matched on the complete question (asked + clarified), not the last message alone.
+    assert expert_server["asked"][-1] == "my lower back hurts after sitting; 3 weeks; better when I walk"
+
+
+@requires_db
+def test_no_research_no_expert_and_wi_expert_is_not_asked(signed_in, asha, super_root, expert_server):
+    """A greeting, a task, or a clarifying question still open: get_answer did not decide research."""
+    assert signed_in.post("/api/chat/messages", json={"text": "my back hurts"}).json() == {
+        "messages": [{"text": "Hi", "buttons": []}]}
+    assert not any(path == "/internal/experts/suggest" for path, _ in expert_server["seen"])
 
 
 @requires_db
 def test_no_fit_no_card_and_the_answer_is_unchanged(signed_in, asha, super_root, expert_server):
+    _researched(super_root[1])
     expert_server["pick"] = False
     assert signed_in.post("/api/chat/messages", json={"text": "hi"}).json() == {"messages": [{"text": "Hi", "buttons": []}]}
 
@@ -153,4 +173,5 @@ def test_the_history_shows_the_card_again_under_the_same_answer(signed_in, asha,
 @requires_db
 def test_an_unreachable_expert_server_never_breaks_the_chat(signed_in, asha, super_root):
     # The conftest's wi-expert answers 404 to the card routes.
+    _researched(super_root[1])
     assert signed_in.post("/api/chat/messages", json={"text": "x"}).json() == {"messages": [{"text": "Hi", "buttons": []}]}

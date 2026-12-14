@@ -16,7 +16,7 @@ class Score(Step[AnswerContext]):
     async def run(self, ctx: AnswerContext) -> None:
         ctx.verdict = verdict = await criticality_gate.classify_turn(ctx.question, str(ctx.state.get("about_user") or ""))
         ctx.deep = criticality_gate.goes_deep(verdict) or ctx.make_plan or ctx.urgent
-        criticality_gate.decided(ctx.deep)                 # the cards follow this same decision
+        criticality_gate.decided(ctx.deep, ctx.question)   # the cards and the expert follow this same decision
         logger.info("get_answer", extra={
             "route": "research" if ctx.deep else "quick",
             "score": verdict.score if verdict else None,

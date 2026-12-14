@@ -590,9 +590,15 @@ class FeatureFlags(BaseSettings):
     # "off") carry the score. Turn off once testing is over.
     criticality_show_score: bool = Field(default=False)
 
+    # The mode applies to every user, website and WhatsApp alike, instead of
+    # only the demo allowlist (owner, 2026-12-14: "both are same").
+    criticality_all_users: bool = Field(default=False)
+
     def criticality_mode_for(self, phone_number: str | None) -> str:
         mode = self.criticality_mode.strip().lower()
-        return mode if mode in ("shadow", "gate") and self.is_demo_phone(phone_number) else "off"
+        if mode not in ("shadow", "gate"):
+            return "off"
+        return mode if self.criticality_all_users or self.is_demo_phone(phone_number) else "off"
 
     # One switch per ingestion-event consumer (see wi_common.events.log) -
     # each a fully independent on/off, not an allowlist (these gate a
