@@ -53,7 +53,7 @@ export default function Connectors() {
   };
 
   return (
-    <WiPage title="Connectors" intro="What Wi can read and act on for you. Disconnect any of them at any time.">
+    <WiPage intro="What Wi can read and act on for you. Disconnect any of them at any time.">
       {error && <p className="caption m-0 rounded-md bg-warning-tint px-4 py-3 text-warning-ink" role="alert">{error}</p>}
       {!workspace && !error && <Spinner size={24} className="text-brand-blue" />}
 
@@ -64,10 +64,10 @@ export default function Connectors() {
             <Card highlight={google?.connected}>
               <div className="flex flex-wrap items-center gap-4">
                 <IconBox>
-                  <CalendarIcon size={22} />
+                  <CalendarIcon size={15} />
                 </IconBox>
                 <div className="flex min-w-[200px] flex-1 flex-col gap-1">
-                  <span className="text-base font-semibold">{google?.connected ? google.google_email : "Gmail and Calendar"}</span>
+                  <span className="text-[13px] font-semibold leading-[18px]">{google?.connected ? google.google_email : "Gmail and Calendar"}</span>
                   <span className="caption text-text-secondary">
                     {google?.connected ? "Gmail and Calendar" : "Let Wi read your email and manage your calendar."}
                   </span>
@@ -96,10 +96,10 @@ export default function Connectors() {
             <Card highlight={linkedin?.connected}>
               <div className="flex flex-wrap items-center gap-4">
                 <IconBox>
-                  <LinkIcon size={22} />
+                  <LinkIcon size={15} />
                 </IconBox>
                 <div className="flex min-w-[200px] flex-1 flex-col gap-1">
-                  <span className="text-base font-semibold">LinkedIn</span>
+                  <span className="text-[13px] font-semibold leading-[18px]">LinkedIn</span>
                   <span className="caption break-all text-text-secondary">
                     {linkedin?.connected ? linkedin.linkedin_url : "Your public profile, so Wi knows your work."}
                   </span>
@@ -127,7 +127,7 @@ export default function Connectors() {
                     value={linkedinUrl}
                     onChange={(e) => setLinkedinUrl(e.target.value)}
                     placeholder="linkedin.com/in/your-name"
-                    className="h-10 min-w-[220px] flex-1 rounded-md border border-border-control px-3 text-base text-ink outline-none focus:border-brand-blue"
+                    className="h-11 min-w-[220px] flex-1 rounded-md border border-border-control px-3 text-base text-ink outline-none focus:border-brand-blue sm:h-9 sm:text-sm"
                   />
                   <button type="submit" className={buttonPrimary} disabled={!linkedinUrl.trim() || busy === "linkedin"}>
                     {busy === "linkedin" ? "Adding…" : "Add"}
@@ -139,29 +139,27 @@ export default function Connectors() {
 
           <section className="flex flex-col gap-3">
             <SectionLabel>More connectors</SectionLabel>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid grid-cols-1 gap-3">
               {SOON.map(({ name, what, Icon }) => (
                 <Card key={name}>
-                  <div className="flex items-center gap-3">
+                  <div className="flex items-center gap-2.5">
                     <IconBox>
-                      <Icon size={22} />
+                      <Icon size={15} />
                     </IconBox>
-                    <div className="flex flex-col">
-                      <span className="text-[15px] font-semibold">{name}</span>
-                      <span className="caption text-text-secondary">{what}</span>
+                    <div className="flex flex-1 flex-col">
+                      <span className="text-[13px] font-semibold leading-[18px]">{name}</span>
+                      <span className="caption text-text-muted">{what}</span>
                     </div>
-                  </div>
-                  <span className="self-start">
                     <StatusPill status="soon" />
-                  </span>
+                  </div>
                 </Card>
               ))}
             </div>
           </section>
 
-          <div className="flex items-start gap-3 rounded-xl border border-border-info bg-tint-blue-soft px-4 py-4">
-            <LockIcon size={20} className="mt-0.5 shrink-0 text-brand-blue" />
-            <p className="caption m-0 text-ink-strong-blue">
+          <div className="flex items-start gap-2.5 rounded-xl border border-border-subtle bg-surface-page px-4 py-3">
+            <LockIcon size={15} className="mt-0.5 shrink-0 text-text-muted" />
+            <p className="caption m-0 text-text-secondary">
               Wi uses what you connect only to help you. Disconnect at any time and Wi stops reading it.
             </p>
           </div>

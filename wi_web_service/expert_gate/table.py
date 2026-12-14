@@ -137,6 +137,13 @@ _ROWS: tuple[tuple[str, str, str, Auth, tuple[Mark, ...]], ...] = (
     ("POST", "/api/me/expert/twin/train/pick", "twin_training", Auth.USER, ()),
     ("GET", "/api/me/expert/twin/train/questions", "twin_training", Auth.USER, ()),
     ("POST", "/api/me/expert/twin/train/verdict", "twin_training", Auth.USER, ()),
+    # The user app's expert screens; a dummy expert for now (wi_expert/demo_experts).
+    ("GET", "/api/experts", "demo_experts", Auth.USER, ()),
+    ("GET", "/api/experts/{expert_id}", "demo_experts", Auth.USER, ()),
+    ("GET", "/api/experts/{expert_id}/messages", "demo_experts", Auth.USER, ()),
+    ("POST", "/api/experts/{expert_id}/messages", "demo_experts", Auth.USER, ()),
+    ("GET", "/api/experts/{expert_id}/slots", "demo_experts", Auth.USER, ()),
+    ("POST", "/api/experts/{expert_id}/bookings", "demo_experts", Auth.USER, ()),
 )
 
 ROUTES: tuple[GateRoute, ...] = tuple(GateRoute(*row) for row in _ROWS)

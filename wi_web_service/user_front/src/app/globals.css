@@ -227,28 +227,31 @@
   }
 
   body {
+    font-size: 14px;
+    line-height: 20px;
     font-feature-settings: "cv11", "ss01";
   }
 
   /* Type: one family, weight and size carry the hierarchy. */
-  .display { font: 600 32px/38px var(--font-sans); letter-spacing: -0.025em; }
-  .hero { font: 600 44px/48px var(--font-sans); letter-spacing: -0.035em; }
-  .h1 { font: 600 24px/30px var(--font-sans); letter-spacing: -0.02em; }
-  .h2 { font: 600 18px/26px var(--font-sans); letter-spacing: -0.01em; }
+  .display { font: 600 28px/34px var(--font-sans); letter-spacing: -0.025em; }
+  .hero { font: 600 36px/42px var(--font-sans); letter-spacing: -0.03em; }
+  .h1 { font: 600 22px/28px var(--font-sans); letter-spacing: -0.02em; }
+  .h2 { font: 600 16px/24px var(--font-sans); letter-spacing: -0.01em; }
   .h3 { font: 600 15px/22px var(--font-sans); letter-spacing: -0.01em; }
-  .header-title { font: 600 15px/22px var(--font-sans); }
-  .body-lg { font: 400 16px/26px var(--font-sans); }
-  .body { font: 400 15px/23px var(--font-sans); }
-  .label { font: 500 13px/18px var(--font-sans); }
-  .caption { font: 400 13px/18px var(--font-sans); }
+  .header-title { font: 600 14px/20px var(--font-sans); }
+  .body-lg { font: 400 15px/24px var(--font-sans); }
+  .body { font: 400 14px/21px var(--font-sans); }
+  .label { font: 500 12px/16px var(--font-sans); }
+  .caption { font: 400 12.5px/18px var(--font-sans); }
   .tag { font: 500 12px/16px var(--font-sans); }
   .meta { font: 400 12px/16px var(--font-sans); }
-  .callout-text { font: 400 14px/20px var(--font-sans); }
+  .callout-text { font: 400 13px/19px var(--font-sans); }
   /* Wi's answers read like a short document, not a chat bubble. */
-  .answer { font: 400 16px/26px var(--font-sans); }
+  .answer { font: 400 15px/24px var(--font-sans); }
+  .stepline { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; line-height: 18px; color: var(--text-muted); }
   @media (max-width: 640px) {
-    .hero { font-size: 32px; line-height: 38px; }
-    .answer { font-size: 15px; line-height: 23px; }
+    .hero { font-size: 28px; line-height: 34px; }
+    .answer { font-size: 14.5px; line-height: 22px; }
   }
 
   /* Status glyphs: empty = new, half = in progress, clock = waiting on you, tick = done. */

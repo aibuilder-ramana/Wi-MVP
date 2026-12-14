@@ -4,7 +4,7 @@
 // button opens the same menu over the page.
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import {
   CloseIcon,
   HamburgerIcon,
@@ -21,7 +21,9 @@ import {
   cn,
 } from "@/components/ui";
 import { GOOGLE_SIGN_IN, signOut, type ChatMe } from "@/lib/api/wi";
+import { expertHref, getExperts, type Expert } from "@/lib/api/experts";
 import { ChatterProvider, isMember, useChatter } from "./ChatterContext";
+import { TitleContext, type ShellTitle } from "./ShellTitle";
 import { useWaiting, WaitingProvider } from "./WaitingContext";
 
 const CHAT = { href: "/", label: "Chat with Wi", Icon: MessageCircleIcon } as const;
@@ -41,6 +43,45 @@ function isActive(pathname: string, href: string): boolean {
 function initialsOf(name: string | null | undefined): string {
   const parts = (name ?? "").trim().split(/\s+/).filter(Boolean);
   return (parts.length ? parts.slice(0, 2).map((p) => p[0]) : ["W"]).join("").toUpperCase();
+}
+
+const TITLES: Record<string, string> = {
+  "/": "Chat with Wi",
+  "/circle": "Circle Intelligence",
+  "/connectors": "Connectors",
+  "/channels": "Channels",
+  "/settings": "Settings",
+};
+
+function titleOf(pathname: string): string {
+  return TITLES[pathname.replace(/\/$/, "") || "/"] ?? "";
+}
+
+// The experts list is read once per page load and shared by both copies of the menu.
+let expertsOnce: Promise<Expert[]> | null = null;
+
+function useExperts(enabled: boolean): Expert[] {
+  const [experts, setExperts] = useState<Expert[]>([]);
+  useEffect(() => {
+    if (!enabled) return;
+    expertsOnce ??= getExperts().catch(() => []);
+    let live = true;
+    void expertsOnce.then((list) => live && setExperts(list));
+    return () => {
+      live = false;
+    };
+  }, [enabled]);
+  return experts;
+}
+
+function useExpertParam(): string {
+  const pathname = usePathname();
+  const [id, setId] = useState("");
+  useEffect(() => {
+    const timer = window.setTimeout(() => setId(new URLSearchParams(window.location.search).get("id") ?? ""), 0);
+    return () => window.clearTimeout(timer);
+  }, [pathname]);
+  return id;
 }
 
 const COLLAPSED_KEY = "wi.menu.collapsed";
@@ -106,7 +147,7 @@ function NavRow({
         title={collapsed ? label : undefined}
         className={cn(
           "relative flex items-center rounded-md text-sm no-underline",
-          collapsed ? "size-10 justify-center" : "h-10 gap-2.5 px-2 lg:h-9",
+          collapsed ? "size-9 justify-center" : "h-10 gap-2.5 px-2 lg:h-8",
           active ? "bg-tint-selected font-medium text-ink" : "text-text-secondary hover:bg-surface-sunk hover:text-ink",
         )}
       >
@@ -133,6 +174,9 @@ function Menu({
 }) {
   const { items } = useWaiting();
   const member = isMember(me);
+  const experts = useExperts(member);
+  const pathname = usePathname();
+  const search = useExpertParam();
   return (
     <nav aria-label="Main" className={cn("flex h-full flex-col gap-5 py-3", collapsed ? "items-center px-2" : "px-3")}>
       {collapsed ? (
@@ -159,14 +203,14 @@ function Menu({
 
       {member && !collapsed && items.length > 0 && (
         <section aria-label="Waiting on you" className="flex flex-col gap-px">
-          <h2 className="label m-0 px-2 pb-1.5 text-text-muted">Waiting on you</h2>
+          <h2 className="m-0 px-2 pb-1.5 text-xs font-medium text-text-muted">Waiting on you</h2>
           <ul className="m-0 flex list-none flex-col gap-px p-0">
             {items.slice(0, 6).map((item) => (
               <li key={item.ref}>
                 <Link
                   href="/"
                   onClick={onNavigate}
-                  className="flex h-10 items-center gap-2.5 rounded-md px-2 text-sm text-text-secondary no-underline hover:bg-surface-sunk hover:text-ink lg:h-9"
+                  className="flex h-10 items-center gap-2.5 rounded-md px-2 text-sm text-text-secondary no-underline hover:bg-surface-sunk hover:text-ink lg:h-8"
                 >
                   <span className="g g-wait" aria-hidden="true" />
                   <span className="min-w-0 flex-1 truncate">{item.title}</span>
@@ -175,6 +219,35 @@ function Menu({
             ))}
           </ul>
           {items.length > 6 && <p className="caption m-0 px-2 text-text-muted">+{items.length - 6} more in the chat</p>}
+        </section>
+      )}
+
+      {member && !collapsed && experts.length > 0 && (
+        <section aria-label="Experts" className="flex flex-col gap-px">
+          <h2 className="m-0 px-2 pb-1.5 text-xs font-medium text-text-muted">Experts</h2>
+          <ul className="m-0 flex list-none flex-col gap-px p-0">
+            {experts.map((e) => {
+              const active = pathname.startsWith("/expert-chat") && search === e.id;
+              return (
+                <li key={e.id}>
+                  <Link
+                    href={expertHref(e.id)}
+                    onClick={onNavigate}
+                    aria-current={active ? "page" : undefined}
+                    className={cn(
+                      "flex h-10 items-center gap-2.5 rounded-md px-2 text-sm no-underline lg:h-8",
+                      active ? "bg-tint-selected font-medium text-ink" : "text-text-secondary hover:bg-surface-sunk hover:text-ink",
+                    )}
+                  >
+                    <span className="flex size-5 shrink-0 items-center justify-center rounded-pill bg-surface-sunk text-[9.5px] font-semibold text-text-secondary">
+                      {e.initials}
+                    </span>
+                    <span className="min-w-0 flex-1 truncate">{e.name}</span>
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
         </section>
       )}
 
@@ -236,7 +309,7 @@ function SignInBox({ collapsed, freeLeft }: { collapsed: boolean; freeLeft: numb
     <div className="flex flex-col gap-2.5 rounded-xl border border-border-subtle bg-surface-card p-3">
       <p className="caption m-0 text-text-secondary">
         {freeLeft ? `${freeLeft} free ${freeLeft === 1 ? "message" : "messages"} left. ` : ""}
-        Sign in to save your chat, connect Gmail and Calendar, and get reminders.
+        Sign in to save your chat, connect Gmail and Calendar, get reminders and connect with experts.
       </p>
       <a href={GOOGLE_SIGN_IN}
          className="inline-flex h-9 items-center justify-center gap-2 rounded-md bg-brand-blue px-4 text-sm font-medium text-white no-underline hover:bg-brand-blue-hover hover:text-white">
@@ -248,6 +321,8 @@ function SignInBox({ collapsed, freeLeft }: { collapsed: boolean; freeLeft: numb
 
 function Frame({ children }: { children: ReactNode }) {
   const { me } = useChatter();
+  const pathname = usePathname();
+  const [custom, setCustom] = useState<ShellTitle | null>(null);
   const [open, setOpen] = useState(false);
   // The static page is built expanded (server snapshot); the browser's choice applies on hydration.
   const collapsed = useSyncExternalStore(subscribeCollapsed, collapsedSnapshot, () => false);
@@ -283,20 +358,43 @@ function Frame({ children }: { children: ReactNode }) {
       )}
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-[52px] items-center gap-1 border-b border-border-subtle bg-surface-card px-1.5 lg:hidden">
+        <header className="sticky top-0 z-30 flex h-[52px] shrink-0 items-center gap-2 border-b border-border-subtle bg-surface-card px-1.5 lg:px-5">
           <button
             type="button"
             aria-label="Open menu"
             onClick={() => setOpen(true)}
-            className="flex size-11 items-center justify-center text-ink"
+            className="flex size-10 items-center justify-center text-ink lg:hidden"
           >
             <HamburgerIcon size={20} />
           </button>
-          <Link href="/" aria-label="Wi home" className="no-underline">
-            <Wordmark />
-          </Link>
+          {custom ? (
+            <div className="flex min-w-0 flex-1 items-center gap-2.5">
+              {custom.initials && (
+                <span className="flex size-[26px] shrink-0 items-center justify-center rounded-pill bg-surface-sunk text-[11px] font-semibold text-text-secondary">
+                  {custom.initials}
+                </span>
+              )}
+              <h1 className="m-0 min-w-0 truncate text-base font-semibold leading-6 text-ink">{custom.title}</h1>
+              {custom.subtitle && <span className="hidden truncate text-[13px] text-text-muted sm:inline">{custom.subtitle}</span>}
+              {custom.pill && (
+                <span className="tag inline-flex h-[22px] shrink-0 items-center rounded-pill bg-surface-subtle px-2 text-text-secondary">{custom.pill}</span>
+              )}
+            </div>
+          ) : (
+            <h1 className="m-0 min-w-0 flex-1 truncate text-base font-semibold leading-6 text-ink">{titleOf(pathname)}</h1>
+          )}
+          {me && !isMember(me) && (
+            <div className="flex items-center gap-1 pr-1.5 lg:pr-0">
+              <a href={GOOGLE_SIGN_IN} className="hidden h-9 items-center rounded-md px-3 text-sm font-medium text-text-secondary no-underline hover:bg-surface-subtle hover:text-ink sm:inline-flex">
+                Sign in
+              </a>
+              <a href={GOOGLE_SIGN_IN} className="inline-flex h-9 items-center rounded-pill bg-brand-blue px-4 text-sm font-medium text-white no-underline hover:bg-brand-blue-hover hover:text-white">
+                Get started
+              </a>
+            </div>
+          )}
         </header>
-        {children}
+        <TitleContext.Provider value={setCustom}>{children}</TitleContext.Provider>
       </div>
     </div>
   );

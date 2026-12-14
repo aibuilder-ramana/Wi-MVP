@@ -82,7 +82,7 @@ export default function Circle() {
   const colorOf = (key: string) => overview?.circles.find((c) => c.key === key)?.color;
 
   return (
-    <WiPage title="Circle Intelligence" intro="Who in your network knows what. Wi works it out from your conversations, and you can correct it.">
+    <WiPage intro="Who in your network knows what. Wi works it out from your conversations, and you can correct it.">
       {error && <p className="caption m-0 rounded-md bg-warning-tint px-4 py-3 text-warning-ink" role="alert">{error}</p>}
 
       <Card>
@@ -287,7 +287,7 @@ function PersonPanel({ id, onClose, onOpen }: { id: string; onClose: () => void;
           </button>
         </div>
         {error && <p className="caption m-0 text-danger-text">{error}</p>}
-        {!person && !error && <Spinner size={22} className="text-brand-blue" />}
+        {!person && !error && <Spinner size={15} className="text-brand-blue" />}
         {person && (
           <>
             <p className="caption m-0 text-text-muted">{person.circle_source}</p>
@@ -296,7 +296,7 @@ function PersonPanel({ id, onClose, onOpen }: { id: string; onClose: () => void;
             {person.topics.map((t) => (
               <div key={t.topic_id} className={cn("flex flex-col gap-1.5 rounded-xl border p-3.5", t.disputed ? "border-border-subtle opacity-70" : "border-border-subtle")}>
                 <div className="flex items-center gap-2">
-                  <span className="text-[15px] font-semibold">{t.topic}</span>
+                  <span className="text-[13px] font-semibold leading-[18px]">{t.topic}</span>
                   <span className="tag rounded-pill bg-tint-blue px-2 py-0.5 text-text-chip">{t.kind}</span>
                   {t.score !== null && <span className="caption ml-auto text-text-muted">{t.score}</span>}
                 </div>

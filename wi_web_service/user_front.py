@@ -28,7 +28,7 @@ from .config import get_settings
 router = APIRouter(tags=["user-front"])
 
 PAGES = {"": "index.html", "circle": "circle.html", "connectors": "connectors.html",
-         "channels": "channels.html", "settings": "settings.html"}
+         "channels": "channels.html", "settings": "settings.html", "expert-chat": "expert-chat.html"}
 _NEVER = ("api/", "auth/", "internal/", "experts/", "experts", "webhooks/", "mcp")
 
 
@@ -64,6 +64,12 @@ async def connectors_page(request: Request) -> Response:
 @router.api_route("/channels", methods=["GET", "HEAD"], include_in_schema=False)
 async def channels_page(request: Request) -> Response:
     return await page(request, "channels") or RedirectResponse("/workspace")
+
+
+@router.api_route("/expert-chat", methods=["GET", "HEAD"], include_in_schema=False)
+async def expert_chat_page(request: Request) -> Response:
+    """A chat with one expert (?id=...): its data comes from /api/experts, served by wi-expert."""
+    return await page(request, "expert-chat") or RedirectResponse("/workspace")
 
 
 catch_all = APIRouter(tags=["user-front"])

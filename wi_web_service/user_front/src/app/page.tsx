@@ -4,7 +4,7 @@
 // a tap here goes exactly to its item, as on WhatsApp. Messages sent on
 // WhatsApp show up here too (read again every POLL_MS while the tab is open).
 import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { ArrowUpIcon, ChatMarkdown, CheckIcon, GoogleMark, Spinner, WiAvatar, cn } from "@/components/ui";
+import { ArrowUpIcon, ChatMarkdown, CheckIcon, GoogleMark, Spinner, cn } from "@/components/ui";
 import { buttonSecondary } from "@/components/wi/parts";
 import { useWaiting } from "@/components/wi/WaitingContext";
 import { ApiError } from "@/lib/api/client";
@@ -203,7 +203,7 @@ export default function WiChat() {
     <div className="flex min-h-0 flex-1">
       <section aria-label="Conversation" className="flex min-w-0 flex-1 flex-col">
         {empty ? (
-          <div className="flex flex-1 flex-col items-center justify-center gap-7 px-4 py-12 sm:py-16">
+          <div className="flex flex-1 flex-col items-center gap-7 px-4 pb-12 pt-14 sm:pt-20">
             <div className="flex max-w-[640px] flex-col items-center gap-3.5 text-center">
               {guest ? (
                 <>
@@ -212,7 +212,7 @@ export default function WiChat() {
                     <br />
                     Wi sorts it out.
                   </h1>
-                  <p className="m-0 text-[17px] leading-[26px] text-text-secondary">
+                  <p className="m-0 text-base leading-6 text-text-secondary">
                     Wi answers, plans the next steps, and when you need a person, finds an expert you can talk to.
                   </p>
                 </>
@@ -232,7 +232,7 @@ export default function WiChat() {
                     type="button"
                     onClick={() => void send(s)}
                     disabled={sending}
-                    className="inline-flex h-10 items-center rounded-pill bg-surface-subtle px-3.5 text-[13.5px] font-medium text-ink hover:bg-surface-sunk sm:h-8"
+                    className="inline-flex h-10 items-center rounded-pill bg-surface-subtle px-3.5 text-[13px] font-medium text-ink hover:bg-surface-sunk sm:h-8"
                   >
                     {s}
                   </button>
@@ -252,7 +252,7 @@ export default function WiChat() {
         ) : (
           <>
             <div className="flex-1 overflow-y-auto">
-              <div className="mx-auto flex w-full max-w-[720px] flex-col gap-6 px-4 py-6 sm:px-6 sm:py-8">
+              <div className="mx-auto flex w-full max-w-[680px] flex-col gap-6 px-4 pb-4 pt-6 sm:px-6 sm:pt-8">
                 {!loaded && (
                   <div className="flex justify-center py-20">
                     <Spinner size={22} className="text-text-muted" />
@@ -274,24 +274,28 @@ export default function WiChat() {
                   m.role === "user" ? (
                     <div
                       key={m.key}
-                      className="max-w-[80%] self-end whitespace-pre-wrap break-words rounded-xl bg-surface-subtle px-4 py-3 text-[15px] leading-[22px] text-ink"
+                      className="max-w-[80%] self-end whitespace-pre-wrap break-words rounded-xl bg-surface-subtle px-3.5 py-2.5 text-sm leading-[21px] text-ink"
                     >
                       {m.text}
                     </div>
                   ) : (
-                    <div key={m.key} className="flex items-start gap-3">
-                      <WiAvatar className="mt-0.5" />
-                      <div className="flex min-w-0 flex-1 flex-col gap-3">
+                    <div key={m.key} className="flex min-w-0 flex-col gap-3">
+                      <div className="flex min-w-0 flex-col gap-3">
                         <ChatMarkdown text={m.text} className={cn("answer text-ink", m.error && "text-danger-text")} />
                         {!!m.buttons?.length && (
-                          <div className={cn("flex gap-2", m.buttons.length > 3 ? "max-w-[420px] flex-col" : "flex-wrap")}>
+                          <div className={cn("flex gap-2", m.buttons.some((b) => b.description) ? "max-w-[420px] flex-col" : "flex-wrap")}>
                             {m.buttons.map((b) => (
                               <button
                                 key={b.id}
                                 type="button"
                                 disabled={m.used || sending}
                                 onClick={() => tap(m, b)}
-                                className="flex min-h-11 flex-col items-start justify-center rounded-md border border-border-control bg-surface-card px-3.5 py-2 text-left text-sm font-medium text-ink hover:bg-surface-subtle disabled:cursor-default disabled:text-disabled-ink disabled:hover:bg-surface-card sm:min-h-9"
+                                className={cn(
+                                  "flex min-h-10 flex-col justify-center text-left text-[13.5px] font-medium text-ink disabled:cursor-default disabled:text-disabled-ink sm:min-h-8",
+                                  b.description
+                                    ? "items-start rounded-md border border-border-control bg-surface-card px-3.5 py-2 hover:bg-surface-subtle disabled:hover:bg-surface-card"
+                                    : "items-center rounded-pill bg-surface-subtle px-3.5 hover:bg-surface-sunk disabled:hover:bg-surface-subtle",
+                                )}
                               >
                                 {b.title}
                                 {b.description && <span className="caption font-normal text-text-secondary">{b.description}</span>}
@@ -307,10 +311,9 @@ export default function WiChat() {
                 {signInNeeded && <SignInCard />}
 
                 {sending && (
-                  <div className="flex items-center gap-3" aria-live="polite">
-                    <WiAvatar />
-                    <span className="caption flex items-center gap-2 text-text-muted">
-                      <Spinner size={14} /> Working on it…
+                  <div aria-live="polite">
+                    <span className="stepline">
+                      <Spinner size={13} /> Working on it…
                     </span>
                   </div>
                 )}
@@ -319,7 +322,12 @@ export default function WiChat() {
             </div>
 
             <div className="sticky bottom-0 bg-surface-card px-4 pb-4 pt-2 sm:px-6">
-              <div className="mx-auto max-w-[720px]">{composer}</div>
+              <div className="mx-auto max-w-[680px]">{composer}</div>
+              {member && (
+                <p className="m-0 mx-auto mt-2 max-w-[680px] text-center text-xs text-text-muted">
+                  Wi asks before it sends, books or pays for anything.
+                </p>
+              )}
             </div>
           </>
         )}
@@ -327,11 +335,11 @@ export default function WiChat() {
 
       <aside
         aria-label="Waiting on you"
-        className={cn(!member && "!hidden", "hidden w-[300px] shrink-0 border-l border-border-subtle bg-surface-page xl:block")}
+        className={cn(!member && "!hidden", "hidden w-[320px] shrink-0 border-l border-border-subtle bg-surface-page xl:block")}
       >
         <div className="sticky top-0 flex max-h-dvh flex-col gap-3 overflow-y-auto p-5">
           <div className="flex items-center gap-2">
-            <h2 className="h3 m-0 flex-1">Waiting on you</h2>
+            <h2 className="m-0 flex-1 text-[15px] font-semibold leading-[22px]">Waiting on you</h2>
             {items.length > 0 && <span className="tag inline-flex h-[22px] items-center rounded-pill bg-surface-sunk px-2 text-text-secondary">{items.length}</span>}
           </div>
           {items.length === 0 ? (
@@ -371,7 +379,7 @@ function Composer({
       onSubmit={onSubmit}
       className={cn(
         "flex flex-col gap-2 rounded-[20px] border border-border-control bg-surface-card focus-within:border-text-muted",
-        big ? "px-4 pb-3 pt-3.5 shadow-card sm:pl-[18px]" : "py-2 pl-4 pr-2",
+        big ? "px-4 pb-3 pt-3.5 shadow-card sm:pl-[18px]" : "py-2 pl-4 pr-2.5",
       )}
     >
       <label htmlFor="wi-message" className="sr-only">
@@ -387,7 +395,7 @@ function Composer({
           placeholder={placeholder}
           maxLength={4000}
           className={cn(
-            "max-h-48 flex-1 resize-none bg-transparent py-1.5 text-base leading-[22px] text-ink outline-none [field-sizing:content] placeholder:text-text-muted",
+            "max-h-48 flex-1 resize-none bg-transparent py-1.5 text-base leading-[22px] text-ink outline-none sm:text-[15px] [field-sizing:content] placeholder:text-text-muted",
             big ? "min-h-14" : "min-h-9",
           )}
         />
@@ -420,7 +428,7 @@ function SendButton({ disabled }: { disabled: boolean }) {
 function SignInCard() {
   return (
     <div className="flex flex-col gap-3.5 rounded-xl border border-border-subtle bg-surface-card p-5">
-      <h2 className="h3 m-0 text-[17px]">Save this chat and keep going</h2>
+      <h2 className="h3 m-0 text-[15px]">Save this chat and keep going</h2>
       <p className="caption m-0 text-text-secondary">
         You&apos;ve used your free messages. Sign in to keep going. It&apos;s free, and this chat comes with you.
       </p>
@@ -435,7 +443,7 @@ function SignInCard() {
       <div className="flex flex-wrap items-center gap-3">
         <a
           href={GOOGLE_SIGN_IN}
-          className="inline-flex h-11 items-center gap-2.5 rounded-pill border border-border-control bg-surface-card px-5 text-[15px] font-medium text-ink no-underline hover:bg-surface-subtle hover:text-ink"
+          className="inline-flex h-11 items-center gap-2.5 rounded-pill border border-border-control bg-surface-card px-5 text-sm font-medium text-ink no-underline hover:bg-surface-subtle hover:text-ink"
         >
           <GoogleMark />
           Continue with Google

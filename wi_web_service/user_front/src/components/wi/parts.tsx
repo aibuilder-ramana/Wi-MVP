@@ -1,40 +1,40 @@
 // Small building blocks of the Wi web app's pages (connectors, channels, settings).
 import type { ReactNode } from "react";
-import { CheckIcon, cn } from "@/components/ui";
+import { cn } from "@/components/ui";
 
-export function WiPage({ title, intro, children }: { title: string; intro?: string; children: ReactNode }) {
+/** A page's content under the title bar (WiShell): a left-aligned 680px column, as in the design. */
+export function WiPage({ intro, children }: { intro?: string; children: ReactNode }) {
   return (
-    <div className="mx-auto flex w-full max-w-[760px] flex-col gap-8 px-4 py-8 sm:px-8 sm:py-10">
-      <div className="flex flex-col gap-2">
-        <h1 className="h1 m-0">{title}</h1>
-        {intro && <p className="body m-0 text-text-secondary">{intro}</p>}
-      </div>
+    <div className="flex w-full max-w-[680px] flex-col gap-6 px-4 py-6 sm:px-8 sm:py-7">
+      {intro && <p className="m-0 text-[13px] leading-[18px] text-text-secondary">{intro}</p>}
       {children}
     </div>
   );
 }
 
 export function SectionLabel({ children }: { children: ReactNode }) {
-  return <h2 className="type-overline m-0 text-text-muted">{children}</h2>;
+  return <h2 className="m-0 text-base font-semibold leading-6 text-ink">{children}</h2>;
 }
 
-export function Card({ children, className, highlight }: { children: ReactNode; className?: string; highlight?: boolean }) {
-  return (
-    <div
-      className={cn(
-        "flex flex-col gap-3 rounded-xl border bg-surface-card p-4",
-        highlight ? "border-success-border" : "border-border-subtle",
-        className,
-      )}
-    >
-      {children}
-    </div>
-  );
+// `highlight` is kept for callers; the design keeps every card neutral and lets the status pill speak.
+export function Card({ children, className }: { children: ReactNode; className?: string; highlight?: boolean }) {
+  return <div className={cn("flex flex-col gap-2.5 rounded-xl border border-border-subtle bg-surface-card p-4", className)}>{children}</div>;
 }
 
 export function IconBox({ children }: { children: ReactNode }) {
   return (
-    <span className="flex size-10 shrink-0 items-center justify-center rounded-md bg-surface-subtle text-text-secondary">{children}</span>
+    <span className="flex size-7 shrink-0 items-center justify-center rounded-[7px] bg-surface-sunk text-text-secondary">{children}</span>
+  );
+}
+
+/** A settings row: label | value | action, on a hairline. */
+export function Row({ label, children, action }: { label: ReactNode; children?: ReactNode; action?: ReactNode }) {
+  return (
+    <div className="flex min-h-14 flex-wrap items-center gap-x-4 gap-y-1.5 border-b border-border-subtle py-2.5">
+      <span className="w-[150px] shrink-0 text-[13px] leading-[18px] text-text-secondary">{label}</span>
+      <span className="flex min-w-0 flex-1 flex-col text-[13px] leading-[18px] text-ink">{children}</span>
+      {action}
+    </div>
   );
 }
 
@@ -43,14 +43,14 @@ type Status = "connected" | "active" | "soon" | "off";
 export function StatusPill({ status }: { status: Status }) {
   if (status === "connected" || status === "active") {
     return (
-      <span className="tag inline-flex h-[22px] items-center gap-1 rounded-pill bg-success-tint px-2 text-success">
-        <CheckIcon size={12} strokeWidth={2.5} />
+      <span className="tag inline-flex h-[22px] items-center gap-1.5 rounded-pill bg-success-tint px-2 text-success">
+        <span className="size-1.5 rounded-pill bg-success" aria-hidden="true" />
         {status === "connected" ? "Connected" : "Active"}
       </span>
     );
   }
   return (
-    <span className="tag inline-flex h-[22px] items-center rounded-pill bg-surface-subtle px-2 text-text-secondary">{status === "soon" ? "Coming soon" : "Not connected"}</span>
+    <span className="tag inline-flex h-[22px] items-center rounded-pill bg-surface-subtle px-2 text-text-secondary">{status === "soon" ? "Coming soon" : "Off"}</span>
   );
 }
 
