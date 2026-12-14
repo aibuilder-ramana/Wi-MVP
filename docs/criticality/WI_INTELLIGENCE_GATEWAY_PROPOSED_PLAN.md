@@ -35,7 +35,7 @@ Added after a second review (2026-11-25):
 |---|---|---|---|
 | Where it lives | `agent/decision/` | `agent/decision_engine/` | **Separate service** `wi_criticality/`, with a small client in the agent |
 | Latency | Says Jev adds none because carousels follow the answer | Notes that recommendations are computed **before** the answer is sent; reorder | **Codex is right.** Reorder first, as its own change |
-| Critical result (0.85 or more) | Skip Circle's relevance classifier | Keep it; Jev is only an outer gate | **Codex.** That step also holds the safety exclusions and switches to the demo template user ([step01:68](../wi_super_root/demo/circle/steps/step01_classify_relevance.py#L68)) |
+| Critical result (0.85 or more) | Skip Circle's relevance classifier | Keep it; Jev is only an outer gate | **Codex.** That step also holds the safety exclusions and switches to the demo template user ([step01:68](../../wi_super_root/demo/circle/steps/step01_classify_relevance.py#L68)) |
 | Conversation context | Last 4 turns | 2 earlier user messages, strictly filtered | **Codex**, plus filtering of system-written text (section 6) |
 | `off` mode | Today's behavior | Today's behavior, but also reorders sending | `off` equals the behavior **after** the reorder change |
 | Thresholds | Environment config | Environment config | Stored **with the versioned classifier configuration** in the service, so wording and thresholds are released together |
@@ -151,7 +151,7 @@ A **bundle** is one released version of the classifier: Jev model ID, questions,
 
 ### 5.1 First change: send the answer before computing recommendations
 
-Today `_answer_signed_in` ([pipeline.py:318](../wi_super_root/whatsapp/turns.py#L318)) calls `_queue_demo_carousels`, which computes recommendations, before `_answer_via_agent` sends the reply. Demo users therefore wait for Circle and Expert work before seeing their answer. This change stands on its own and ships without Jev.
+Today `_answer_signed_in` ([pipeline.py:318](../../wi_super_root/whatsapp/turns.py#L318)) calls `_queue_demo_carousels`, which computes recommendations, before `_answer_via_agent` sends the reply. Demo users therefore wait for Circle and Expert work before seeing their answer. This change stands on its own and ships without Jev.
 
 - Split `_recommendation_query` from recommendation computation. The LinkedIn replay **must stay before sending**, because it replaces the answer.
 - Move computation and carousel sending after `send_agent_reply`, with their own error handling, so a failure there never produces the apology message or a failed status.

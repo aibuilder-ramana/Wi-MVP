@@ -1,6 +1,6 @@
 """remember / forget: the user's own control over their preferences
 (preferences.md) and what Wi remembers about their life (memory.md) -
-docs/MEMORY_DESIGN.md, phase P1. Learning without being asked is the
+docs/agent/MEMORY_DESIGN.md, phase P1. Learning without being asked is the
 nightly job (P3).
 
 remember saves straight away, to the right place, worded and checked by

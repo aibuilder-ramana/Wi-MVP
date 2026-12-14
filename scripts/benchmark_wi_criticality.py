@@ -16,9 +16,9 @@ from wi_criticality.config import get_settings
 from wi_criticality.main import app
 
 ROOT = Path(__file__).resolve().parents[1]
-PROMPTS = ROOT / "docs/wi-criticality-benchmark-prompts.txt"
-MILESTONE_PROMPTS = ROOT / "docs/wi-criticality-milestone-prompts.txt"
-REPORT = ROOT / "docs/wi-criticality-local-benchmark.html"
+PROMPTS = ROOT / "docs/criticality/benchmarks/wi-criticality-benchmark-prompts.txt"
+MILESTONE_PROMPTS = ROOT / "docs/criticality/benchmarks/wi-criticality-milestone-prompts.txt"
+REPORT = ROOT / "docs/criticality/benchmarks/wi-criticality-local-benchmark.html"
 GROUPS = {
     "implicit": "Implicit · standalone",
     "context": "Depends on conversation",

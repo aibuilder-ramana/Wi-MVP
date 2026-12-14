@@ -1,4 +1,4 @@
-"""Sure, or ask (agent/reply/handle.py, docs/AGENT_ISSUES.md W-021).
+"""Sure, or ask (agent/reply/handle.py, docs/agent/AGENT_ISSUES.md W-021).
 
 A typed reply is acted on only when the reply router is at least
 SURE_ENOUGH (90) sure of its whole reading. Below that - or when it can't

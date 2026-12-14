@@ -30,8 +30,8 @@ page. Code: `wi_consumers/wi_nudges/deadlines/`.
 ## Railway steps
 
 Production's migrations have been applied by hand (dashboard Data -> Query), so this one is a plain
-SQL file: `docs/nudges-phase2a-migration-up.sql` (re-runnable, no BEGIN/COMMIT). Down:
-`docs/nudges-phase2a-migration-down.sql`.
+SQL file: `docs/nudges/migrations/nudges-phase2a-migration-up.sql` (re-runnable, no BEGIN/COMMIT). Down:
+`docs/nudges/migrations/nudges-phase2a-migration-down.sql`.
 
 1. **Migrate (before or right after the deploy; the deploy is inert without it).** Railway -> `Postgres`
    -> Data -> Query: paste and run the up file. Check:

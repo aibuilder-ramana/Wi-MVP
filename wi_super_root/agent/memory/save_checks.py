@@ -13,7 +13,7 @@ Where it goes:
                                  sometimes - "Daughter Anya is 7"
 
 The safety rules are checked here, before anything is stored
-(docs/MEMORY_DESIGN.md hard rules 1 and 2):
+(docs/agent/MEMORY_DESIGN.md hard rules 1 and 2):
 - Only what the user themselves said in their message. The agent's
   wording is checked against the user's own words: something Wi read in an
   email or a web page can never be saved, even if the agent asks.

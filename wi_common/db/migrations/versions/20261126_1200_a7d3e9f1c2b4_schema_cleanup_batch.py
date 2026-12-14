@@ -1,7 +1,7 @@
 """schema cleanup batch: unused ingestion tables and columns
 
 One migration for every removal decided on 2026-11-26 (see
-docs/DATABASE_TABLES.md section 12):
+docs/architecture/DATABASE_TABLES.md section 12):
 
 - google_connections.earliest_gmail_at / earliest_calendar_at: how far back
   mail had been imported. Wi answers from a live Gmail search and ingests

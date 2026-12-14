@@ -1,5 +1,5 @@
 """agent/memory/chat/window.py: how much of the conversation each part of Wi
-sees (docs/MEMORY_DESIGN.md layer 3, phase P0)."""
+sees (docs/agent/MEMORY_DESIGN.md layer 3, phase P0)."""
 from datetime import UTC, datetime, timedelta
 
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage

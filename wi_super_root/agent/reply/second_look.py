@@ -1,5 +1,5 @@
 """A second, narrow look at a typed reply that would become free text Wi
-writes for someone else - an email's text (docs/AGENT_ISSUES.md W-020).
+writes for someone else - an email's text (docs/agent/AGENT_ISSUES.md W-020).
 
 Live, 10 Dec: Wi asked "What should the email say?" and the user wrote "i
 have a acne problem what should i do with that." The router (one big

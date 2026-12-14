@@ -16,8 +16,8 @@ each step on production:
 2. **Create the Railway service `wi-criticality`** in production. `make deploy`
    and CI now deploy it, and fail if it does not exist.
 3. On that service set (the secrets sealed, as in
-   [security/SECRETS.md](security/SECRETS.md), and recorded in
-   [security/ACCESS_LOG.md](security/ACCESS_LOG.md); `llm_gateway/secret_policy.py`
+   [security/SECRETS.md](../security/SECRETS.md), and recorded in
+   [security/ACCESS_LOG.md](../security/ACCESS_LOG.md); `llm_gateway/secret_policy.py`
    allows this service exactly `JEV_API_KEY`, `CRITICALITY_LOG_HMAC_KEY`,
    `INTERNAL_SERVICE_TOKEN` and `OTEL_EXPORTER_OTLP_HEADERS`):
    - `RAILWAY_DOCKERFILE_PATH=wi_criticality/Dockerfile` (match how the other
@@ -86,7 +86,7 @@ token metrics. For real traffic use the agent's
 
 **First settle the data terms** (plan section 11, decision 1): demo users'
 messages go to TypeSafe AI, in the United States. See the vendor row in
-[security/POLICIES.md](security/POLICIES.md).
+[security/POLICIES.md](../security/POLICIES.md).
 
 Set `FEATURE_CRITICALITY_MODE=shadow`. Send test messages from a demo number,
 then look for:

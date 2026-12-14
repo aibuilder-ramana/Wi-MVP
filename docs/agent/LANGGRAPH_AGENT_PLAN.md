@@ -2,7 +2,7 @@
 
 ## Context
 
-`wi_super_root/main.py` and `docs/ARCHITECTURE.md` already state, verbatim, that the current fetch-and-reply flow is deliberately not the agent: *"Deliberately not the LangGraph agent yet... designed for when the actual agent gets built here later."* This plan is that later. The user wants a central LLM orchestrating discrete tools instead of the current hand-coded `asyncio.gather` branching in `answer_pipeline.py`:
+`wi_super_root/main.py` and `docs/architecture/ARCHITECTURE.md` already state, verbatim, that the current fetch-and-reply flow is deliberately not the agent: *"Deliberately not the LangGraph agent yet... designed for when the actual agent gets built here later."* This plan is that later. The user wants a central LLM orchestrating discrete tools instead of the current hand-coded `asyncio.gather` branching in `answer_pipeline.py`:
 
 1. Personal RAG (the existing `query/` pipeline)
 2. Email/Calendar — live fetch, plus **new** send-email/create-event actions

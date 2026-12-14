@@ -1,5 +1,5 @@
 """How much of the conversation each part of Wi sees - the one place that
-decides it (docs/MEMORY_DESIGN.md, layer 3 "recent conversation", phase P0).
+decides it (docs/agent/MEMORY_DESIGN.md, layer 3 "recent conversation", phase P0).
 
 The thread in Postgres keeps everything (agent/memory/chat/checkpoints.py, 30 days,
 then a summary - retention.py). What goes into a prompt is decided here:

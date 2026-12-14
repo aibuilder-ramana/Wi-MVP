@@ -638,7 +638,7 @@
     {
       "type": "timeseries",
       "title": "Time to yes (p50 / p10)",
-      "description": "How long people take to answer a draft, by kind. A p10 of a couple of seconds on every kind means yes is being rubber-stamped - see docs/WI_AGENT_WEAKNESSES_AND_IMPROVEMENTS.md.",
+      "description": "How long people take to answer a draft, by kind. A p10 of a couple of seconds on every kind means yes is being rubber-stamped - see docs/agent/WI_AGENT_WEAKNESSES_AND_IMPROVEMENTS.md.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"

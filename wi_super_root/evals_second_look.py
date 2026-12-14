@@ -1,5 +1,5 @@
 """Evals for the second look at free-text answers (agent/reply/second_look.py,
-docs/AGENT_ISSUES.md W-020): after Wi asks "What should the email say?",
+docs/agent/AGENT_ISSUES.md W-020): after Wi asks "What should the email say?",
 is the reply the email's text, a question for Wi, or either? NOT run in CI
 or on PRs (no live evals); run by hand when its prompt or the fast model
 changes:

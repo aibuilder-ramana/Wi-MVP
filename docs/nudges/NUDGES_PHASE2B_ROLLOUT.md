@@ -2,7 +2,7 @@
 
 Wi reads a just-ingested **sent** Gmail message, and if the user made one clear promise with a stated time
 ("I'll send the proposal by Friday") asks "want a reminder?". A yes creates a one-time reminder the day
-before at 9 AM (or that evening if that slot has passed). Design: `docs/NUDGES_PHASE2.b_DESIGN.md`.
+before at 9 AM (or that evening if that slot has passed). Design: `docs/nudges/NUDGES_PHASE2.b_DESIGN.md`.
 Code: `wi_consumers/wi_nudges/commitments/` (detection, date resolver, recipients, wording, queries); the
 queue, sender, answers and expiry are shared with 2.a (`deadlines/`) through a `category` column.
 
@@ -53,8 +53,8 @@ These apply to deadline questions too, as the design specifies:
 ## Railway steps
 
 Same procedure as 2.a (migrations are applied by hand in the dashboard Query box):
-`docs/nudges-phase2b-migration-up.sql` (re-runnable, no BEGIN/COMMIT) and
-`docs/nudges-phase2b-migration-down.sql`.
+`docs/nudges/migrations/nudges-phase2b-migration-up.sql` (re-runnable, no BEGIN/COMMIT) and
+`docs/nudges/migrations/nudges-phase2b-migration-down.sql`.
 
 1. **Migrate.** Railway -> `Postgres` -> Data -> Query: paste and run the up file. Check
    `SELECT version_num FROM alembic_version;` -> `d4e8a1c6b2f9` and

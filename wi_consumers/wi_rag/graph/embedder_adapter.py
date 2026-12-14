@@ -1,4 +1,4 @@
-"""See /docs/ARCHITECTURE.md for design rationale."""
+"""See /docs/architecture/ARCHITECTURE.md for design rationale."""
 from typing import Iterable
 
 from graphiti_core.embedder.client import EmbedderClient

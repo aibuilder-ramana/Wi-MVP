@@ -1,5 +1,5 @@
 """Messages a person sends close together are answered as one turn
-(docs/AGENT_ISSUES.md W-008).
+(docs/agent/AGENT_ISSUES.md W-008).
 
 People split one thought over several WhatsApp messages ("send this
 invite again for tomorrow 8:30" + "ist time."). Each arrives as its own

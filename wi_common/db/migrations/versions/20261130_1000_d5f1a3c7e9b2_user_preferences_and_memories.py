@@ -1,6 +1,6 @@
 """user_preferences and user_memories: how Wi should treat each user
 (preferences.md) and the long-term facts it remembers (memory.md) -
-docs/MEMORY_DESIGN.md, phase P1. Additive: new tables only, nothing reads
+docs/agent/MEMORY_DESIGN.md, phase P1. Additive: new tables only, nothing reads
 them until the code that uses them is deployed.
 
 Revision ID: d5f1a3c7e9b2

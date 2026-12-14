@@ -20,7 +20,7 @@
 **/.ruff_cache/
 .coverage
 **/node_modules/
-docs/*.pdf
+docs/**/*.pdf
 
 # Cached Jev answers from the offline evaluation
 wi_criticality/data/.cache/

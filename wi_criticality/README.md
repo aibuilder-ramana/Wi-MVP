@@ -6,8 +6,8 @@ user's request?** It asks Jev, TypeSafe AI's decision model, a yes/no
 
 The WhatsApp agent uses it, for demo numbers only, to decide whether the
 Circle and Wi Expert carousels are worth computing. Design:
-[docs/WI_INTELLIGENCE_GATEWAY_PROPOSED_PLAN.md](../docs/WI_INTELLIGENCE_GATEWAY_PROPOSED_PLAN.md).
-Turning it on: [docs/CRITICALITY_ROLLOUT.md](../docs/CRITICALITY_ROLLOUT.md).
+[docs/criticality/WI_INTELLIGENCE_GATEWAY_PROPOSED_PLAN.md](../docs/criticality/WI_INTELLIGENCE_GATEWAY_PROPOSED_PLAN.md).
+Turning it on: [docs/criticality/CRITICALITY_ROLLOUT.md](../docs/criticality/CRITICALITY_ROLLOUT.md).
 
 ## API
 
@@ -82,7 +82,7 @@ Jev reads literally, so put boundary cases in the criteria; name the part of
 Select the milestone bundle with `CRITICALITY_BUNDLE=criticality/v1.3`. It uses
 the same model, earlier-message context and thresholds as v1.1. The local
 benchmark can include the milestone cases with
-`python -m scripts.benchmark_wi_criticality --milestones --output docs/wi-criticality-v1.3-benchmark.html`.
+`python -m scripts.benchmark_wi_criticality --milestones --output docs/criticality/benchmarks/wi-criticality-v1.3-benchmark.html`.
 
 ## How much to trust the scores
 
@@ -90,7 +90,7 @@ Not much yet. The checked-in examples are synthetic, unreviewed, and written by
 the author of the wording: treat their results as a smoke test, not as
 validation. Reports show the bounds each count allows: no misses in 31 critical
 examples still allows a true miss rate near 9%. Showing under 2% takes 149 with
-none missed. See [the gate steps](../docs/CRITICALITY_ROLLOUT.md#gate).
+none missed. See [the gate steps](../docs/criticality/CRITICALITY_ROLLOUT.md#gate).
 
 **Pass marks** go in a file committed before the results are seen, and apply to
 the upper bound of the false suppression rate:

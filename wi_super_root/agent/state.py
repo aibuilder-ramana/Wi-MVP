@@ -1,4 +1,4 @@
-"""Graph state for the LangGraph agent - see docs/LANGGRAPH_AGENT_PLAN.md."""
+"""Graph state for the LangGraph agent - see docs/agent/LANGGRAPH_AGENT_PLAN.md."""
 import uuid
 from typing import Annotated, Optional
 

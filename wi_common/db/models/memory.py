@@ -1,4 +1,4 @@
-"""What Wi keeps about a user beyond their account (docs/MEMORY_DESIGN.md):
+"""What Wi keeps about a user beyond their account (docs/agent/MEMORY_DESIGN.md):
 
     user_preferences  preferences.md - how Wi should treat them: "Reply in
                       Hindi", "Keep answers short", "Vegetarian". Few, and
