@@ -36,6 +36,7 @@ from wi_common.db.models import User
 from wi_common.db.session import db_manager
 from wi_super_root.agent.graph import append_to_thread
 from wi_super_root.agent.memory.chat import messages as thread_messages
+from wi_super_root.agent.memory.chat import threads
 from wi_super_root.agent.memory.chat import window as memory_context
 
 logger = logging.getLogger("wi_super_root.accounts")
@@ -67,9 +68,10 @@ def _quoted(name: str) -> str:
 
 
 async def _thread_words(from_id: uuid.UUID) -> list[BaseMessage]:
+    """The words of `from`'s WhatsApp conversation (outside a turn: threads.py)."""
     from wi_super_root.agent.graph import get_agent_graph  # noqa: PLC0415 - the graph only when merging
 
-    found = memory_context.exchanges(await memory_context.load_thread(get_agent_graph(), str(from_id)))
+    found = memory_context.exchanges(await memory_context.load_thread(get_agent_graph(), threads.thread_id_for(from_id)))
     words: list[BaseMessage] = []
     for e in found:
         message = thread_messages.user_message(e.text) if e.role == "user" else thread_messages.assistant_message(e.text)
@@ -149,6 +151,8 @@ async def merge(from_id: uuid.UUID, into_id: uuid.UUID) -> dict[str, Any]:
     if source is None or target is None:
         raise MergeRefused("no such account")
 
+    # The WhatsApp conversation folds into the target's; web chats (keyed by
+    # chat, threads.py) move with their problems rows in _move_rows.
     words = await _thread_words(from_id)
     if words:
         await append_to_thread(into_id, target.phone_number or "", words)

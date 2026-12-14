@@ -16,7 +16,7 @@ from langchain_core.messages import HumanMessage, ToolMessage
 from langgraph.checkpoint.base import empty_checkpoint
 from sqlalchemy import select
 
-from wi_common.db.models import GoogleConnection, User
+from wi_common.db.models import GoogleConnection, Problem, User
 from wi_super_root import internal_api as api
 from wi_super_root.agent.memory.chat import checkpoints as cp
 from wi_super_root.tests._pg import TEST_URL, add_user, bound_database, needs_db
@@ -141,7 +141,7 @@ def test_a_malformed_user_id_is_a_400(client):
 
 @pytest_asyncio.fixture
 async def world(monkeypatch):
-    async with bound_database(GoogleConnection) as db:
+    async with bound_database(GoogleConnection, Problem) as db:   # Problem: web chats, deleted with the account
         monkeypatch.setattr(cp, "_psycopg_dsn", lambda: TEST_URL.replace("postgresql+asyncpg://", "postgresql://", 1))
         saver = await cp.init_checkpointer()
         deleted_graphs = []
@@ -250,6 +250,7 @@ def test_every_internal_route_in_the_app_needs_the_service_token():
         "/internal/agent/run", "/internal/google-connected", "/internal/expert-booked",
         "/internal/users/{user_id}", "/internal/users/by-phone/{phone_number}", "/internal/accounts/merge",
         "/internal/web/messages", "/internal/web/messages/{user_id}", "/internal/web/waiting/{user_id}",
+        "/internal/web/chats/{user_id}", "/internal/web/chats/{user_id}/{chat_id}",
         "/internal/claude/find-expert", "/internal/claude/profile", "/internal/claude/save-profile",
     }
     routers = [getattr(r, "original_router", None) for r in server.app.routes]

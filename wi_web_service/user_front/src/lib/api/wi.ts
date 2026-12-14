@@ -63,10 +63,33 @@ export function getChatMe(): Promise<ChatMe> {
   return apiFetch<ChatMe>("/api/chat/me");
 }
 
-/** Sends a typed message, or a tapped button's id, and waits for Wi's answer (up to a few minutes).
- * For a guest, free_left is how many free messages remain. */
-export function sendToWi(text: string): Promise<{ messages: WiReplyMessage[]; free_left?: number }> {
-  return apiJson<{ messages: WiReplyMessage[]; free_left?: number }>("/api/chat/messages", "POST", { text });
+/** One web chat: a problem with its own conversation (the menu's Problems). */
+export type WebChat = {
+  id: string;
+  title: string;
+  title_by_user: boolean;
+  status: "understood" | "plan" | "in_progress" | "solved";
+  plan: { text: string; done: boolean }[];
+  last_message_at: string;
+  solved_at: string | null;
+};
+
+/** Sends a typed message, or a tapped button's id, into `conversation` (none: a
+ * new chat, which the answer names) and waits for Wi's answer (up to a few
+ * minutes). For a guest, free_left is how many free messages remain. */
+export function sendToWi(
+  text: string,
+  conversation?: string | null,
+): Promise<{ messages: WiReplyMessage[]; free_left?: number; chat?: WebChat }> {
+  return apiJson("/api/chat/messages", "POST", { text, conversation: conversation ?? null });
+}
+
+export async function getConversations(): Promise<WebChat[]> {
+  return (await apiFetch<{ chats: WebChat[] }>("/api/chat/conversations")).chats;
+}
+
+export function renameConversation(id: string, title: string): Promise<WebChat> {
+  return apiJson<WebChat>(`/api/chat/conversations/${encodeURIComponent(id)}`, "PATCH", { title });
 }
 
 /** Registering a WhatsApp number (wi_web_service/api/whatsapp_number.py). */
@@ -78,8 +101,8 @@ export function verifyWhatsappCode(phoneNumber: string, code: string): Promise<{
   return apiJson<{ status: string; merged: boolean }>("/api/me/whatsapp/verify", "POST", { phone_number: phoneNumber, code });
 }
 
-export async function getWiHistory(): Promise<WiHistoryMessage[]> {
-  const data = await apiFetch<{ messages: WiHistoryMessage[] }>("/api/chat/messages");
+export async function getWiHistory(conversation: string): Promise<WiHistoryMessage[]> {
+  const data = await apiFetch<{ messages: WiHistoryMessage[] }>(`/api/chat/messages?conversation=${encodeURIComponent(conversation)}`);
   return data.messages;
 }
 

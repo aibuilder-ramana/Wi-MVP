@@ -40,6 +40,7 @@ from wi_common.db.session import db_manager
 from wi_super_root import telemetry
 from wi_super_root.agent.llm import fast_client
 from wi_super_root.agent.memory.chat import messages as thread_messages
+from wi_super_root.agent.memory.chat import threads
 from wi_super_root.agent.memory.chat.checkpoints import get_checkpointer
 from wi_super_root.config import get_settings
 
@@ -109,7 +110,7 @@ def _turn_times(messages: list[BaseMessage], times: dict[str, datetime]) -> dict
     return result
 
 
-async def compact_thread(user_id: uuid.UUID, now: datetime) -> str:
+async def compact_thread(user_id: uuid.UUID, now: datetime, thread_id: str | None = None) -> str:
     """Applies the window to one account's thread. Returns what happened:
     "compacted", "kept" (nothing older than the window), "deleted"
     (everything was older and there was no summary to keep) or "empty"."""
@@ -118,7 +119,8 @@ async def compact_thread(user_id: uuid.UUID, now: datetime) -> str:
     days = get_settings().agent.chat_retention_days
     cutoff = now - timedelta(days=days)
     graph = get_agent_graph(False)       # both graphs share one state schema and checkpointer
-    config: RunnableConfig = {"configurable": {"thread_id": str(user_id)}}
+    thread_id = thread_id or str(user_id)       # the WhatsApp thread unless told (threads.py)
+    config: RunnableConfig = {"configurable": {"thread_id": thread_id}}
     snapshot = await graph.aget_state(config)
     messages: list[BaseMessage] = list((snapshot.values or {}).get("messages", []))
     if not messages:
@@ -140,24 +142,28 @@ async def compact_thread(user_id: uuid.UUID, now: datetime) -> str:
         # nothing remains, so the whole thread goes. (Writing an empty
         # message list crashed LangGraph's routing - "list index out of
         # range" - on 2026-11-28.)
-        await get_checkpointer().adelete_thread(str(user_id))
+        await get_checkpointer().adelete_thread(thread_id)
         logger.info("chat thread deleted: nothing left within the window", extra={"user_id": str(user_id), "dropped": len(older)})
         return "deleted"
     await graph.aupdate_state(
         config, {"messages": [RemoveMessage(id=REMOVE_ALL_MESSAGES), *new_messages]}, as_node="agent",
     )
     # The earlier checkpoints still hold every dropped message and tool result.
-    await get_checkpointer().aprune([str(user_id)], strategy="keep_latest")
+    await get_checkpointer().aprune([thread_id], strategy="keep_latest")
     logger.info("chat thread compacted", extra={"user_id": str(user_id), "dropped": len(older), "kept": len(kept)})
     return "compacted"
 
 
 def _is_account_thread(thread_id: str) -> bool:
-    try:
-        uuid.UUID(thread_id)
-    except ValueError:
-        return False
-    return True
+    """An account's WhatsApp thread or one of its web chats (threads.py)."""
+    return threads.whatsapp_account_of(thread_id) is not None or threads.web_chat_of(thread_id) is not None
+
+
+async def _web_chat_owner(chat_id: uuid.UUID) -> uuid.UUID | None:
+    async with db_manager.session() as session:
+        owner: uuid.UUID | None = (await session.execute(
+            text("SELECT user_id FROM problems WHERE id = :id"), {"id": chat_id})).scalar_one_or_none()
+    return owner
 
 
 async def _threads() -> list[tuple[str, datetime]]:
@@ -181,7 +187,15 @@ async def _sweep_threads(now: datetime) -> dict[str, int]:
             elif last_active > now - _IDLE:
                 outcome = "active"
             else:
-                outcome = await compact_thread(uuid.UUID(thread_id), now)
+                account = threads.whatsapp_account_of(thread_id)
+                chat = threads.web_chat_of(thread_id)
+                if account is not None:
+                    outcome = await compact_thread(account, now)                       # WhatsApp
+                elif chat is not None and (owner := await _web_chat_owner(chat)) is not None:
+                    outcome = await compact_thread(owner, now, thread_id)              # a web chat
+                else:
+                    await get_checkpointer().adelete_thread(thread_id)                 # a web chat that is gone
+                    outcome = "deleted"
         except Exception:
             # Not "thread": LogRecord reserves it, and logging raised inside
             # this handler, which stopped the whole sweep (2026-11-28).

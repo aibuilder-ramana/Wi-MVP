@@ -1,9 +1,13 @@
-"""The website's chat with Wi (the site root, wi_web_service/user_front/): the same
-conversation as WhatsApp, run by wi-super-root.
+"""The website's chats with Wi (the site root, wi_web_service/user_front/), run by
+wi-super-root. Each web chat is one problem with its own conversation; WhatsApp
+is a separate conversation, and what Wi knows about the person is shared.
 
-    GET  /api/chat/me         who is chatting: member, guest or visitor, and free messages left
-    POST /api/chat/messages   a typed message or a tapped button's id - waits for Wi's answer
-    GET  /api/chat/messages   the conversation's latest messages
+    GET   /api/chat/me                    who is chatting: member, guest or visitor, and free messages left
+    POST  /api/chat/messages              a typed message or a tapped button's id, in `conversation`
+                                          (none: a new chat) - waits for Wi's answer
+    GET   /api/chat/messages              one chat's latest messages (?conversation=)
+    GET   /api/chat/conversations         the user's web chats (their problems)
+    PATCH /api/chat/conversations/{id}    rename a chat
     GET  /api/chat/waiting    what Wi is waiting on the user for ("Waiting on you")
 
 A signed-in member chats as before. A visitor (no session) may chat too: the
@@ -15,6 +19,7 @@ Each call is passed to wi-super-root's /internal/web/* with the service
 token. Nothing here reads or keeps message text.
 """
 import logging
+import uuid
 from typing import Any
 
 import httpx
@@ -43,6 +48,12 @@ UNAVAILABLE = "Wi couldn't answer just now. Please try again in a moment."
 
 class SendRequest(BaseModel):
     text: str = Field(min_length=1, max_length=4000)
+    # The web chat it goes into; none: a new chat (a new problem).
+    conversation: uuid.UUID | None = None
+
+
+class RenameRequest(BaseModel):
+    title: str = Field(min_length=1, max_length=120)
 
 
 async def _call(method: str, path: str, timeout: float, payload: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -53,6 +64,8 @@ async def _call(method: str, path: str, timeout: float, payload: dict[str, Any] 
     except httpx.HTTPError as error:
         logger.warning("chat call failed", extra={"path": path.split("/")[0]}, exc_info=True)
         raise HTTPException(status_code=503, detail=UNAVAILABLE) from error
+    if response.status_code == 404:
+        raise HTTPException(status_code=404, detail="Not found")
     if response.status_code >= 400:
         logger.warning("chat call refused", extra={"path": path.split("/")[0], "status": response.status_code})
         raise HTTPException(status_code=503, detail=UNAVAILABLE)
@@ -107,7 +120,10 @@ async def send_message(body: SendRequest, request: Request, response: Response) 
         raise HTTPException(status_code=429, detail="Too many messages. Please wait a minute.")
     if is_guest and not await guest.count_message(user):
         raise HTTPException(status_code=403, detail=SIGN_IN_REQUIRED)
-    reply = await _call("POST", "messages", SEND_TIMEOUT_SECONDS, {"user_id": str(user.id), "text": body.text})
+    reply = await _call("POST", "messages", SEND_TIMEOUT_SECONDS, {
+        "user_id": str(user.id), "text": body.text,
+        "chat_id": str(body.conversation) if body.conversation else None,
+    })
     # Only after get_answer decided "research" (clarification done, the criticality
     # score at the threshold, a plan or a possible emergency) does an expert follow.
     recommend = bool(reply.pop("recommend_expert", False))
@@ -136,13 +152,15 @@ async def _attach_card(reply: dict[str, Any], user: User, question: str) -> None
 
 
 @router.get("/messages", response_model=dict)
-async def get_messages(request: Request) -> dict[str, Any]:
+async def get_messages(request: Request, conversation: uuid.UUID | None = None) -> dict[str, Any]:
     user, _ = await _chatter(request)
     if user is None:
         if not guest.guests_on():
             raise HTTPException(status_code=401, detail="Not signed in")
         return {"messages": []}
-    history = await _call("GET", f"messages/{user.id}", READ_TIMEOUT_SECONDS)
+    if conversation is None:
+        return {"messages": []}          # a new chat starts empty
+    history = await _call("GET", f"messages/{user.id}?chat={conversation}", READ_TIMEOUT_SECONDS)
     if not guest.is_guest(user):
         cards = await expert_cards.cards_by_digest(user.id)
         if cards:
@@ -160,3 +178,23 @@ async def get_waiting(request: Request) -> dict[str, Any]:
             raise HTTPException(status_code=401, detail="Not signed in")
         return {"items": []}
     return await _call("GET", f"waiting/{user.id}", READ_TIMEOUT_SECONDS)
+
+
+@router.get("/conversations", response_model=dict)
+async def get_conversations(request: Request) -> dict[str, Any]:
+    """The user's web chats, most recently active first (the menu's Problems)."""
+    user, _ = await _chatter(request)
+    if user is None:
+        if not guest.guests_on():
+            raise HTTPException(status_code=401, detail="Not signed in")
+        return {"chats": []}
+    return await _call("GET", f"chats/{user.id}", READ_TIMEOUT_SECONDS)
+
+
+@router.patch("/conversations/{conversation}", response_model=dict)
+async def rename_conversation(conversation: uuid.UUID, body: RenameRequest, request: Request) -> dict[str, Any]:
+    """The user names a chat themselves."""
+    user, _ = await _chatter(request)
+    if user is None:
+        raise HTTPException(status_code=401, detail="Not signed in")
+    return await _call("PATCH", f"chats/{user.id}/{conversation}", READ_TIMEOUT_SECONDS, {"title": body.title})
