@@ -21,7 +21,7 @@ import {
   cn,
 } from "@/components/ui";
 import { GOOGLE_SIGN_IN, signOut, type ChatMe } from "@/lib/api/wi";
-import { expertHref, getExperts, type Expert } from "@/lib/api/experts";
+import { expertHref, getExperts, type DirectoryExpert } from "@/lib/api/experts";
 import { ChatterProvider, isMember, useChatter } from "./ChatterContext";
 import { TitleContext, type ShellTitle } from "./ShellTitle";
 import { useWaiting, WaitingProvider } from "./WaitingContext";
@@ -58,10 +58,10 @@ function titleOf(pathname: string): string {
 }
 
 // The experts list is read once per page load and shared by both copies of the menu.
-let expertsOnce: Promise<Expert[]> | null = null;
+let expertsOnce: Promise<DirectoryExpert[]> | null = null;
 
-function useExperts(enabled: boolean): Expert[] {
-  const [experts, setExperts] = useState<Expert[]>([]);
+function useExperts(enabled: boolean): DirectoryExpert[] {
+  const [experts, setExperts] = useState<DirectoryExpert[]>([]);
   useEffect(() => {
     if (!enabled) return;
     expertsOnce ??= getExperts().catch(() => []);
@@ -78,7 +78,7 @@ function useExpertParam(): string {
   const pathname = usePathname();
   const [id, setId] = useState("");
   useEffect(() => {
-    const timer = window.setTimeout(() => setId(new URLSearchParams(window.location.search).get("id") ?? ""), 0);
+    const timer = window.setTimeout(() => setId(new URLSearchParams(window.location.search).get("expert") ?? ""), 0);
     return () => window.clearTimeout(timer);
   }, [pathname]);
   return id;
@@ -240,9 +240,9 @@ function Menu({
                     )}
                   >
                     <span className="flex size-5 shrink-0 items-center justify-center rounded-pill bg-surface-sunk text-[9.5px] font-semibold text-text-secondary">
-                      {e.initials}
+                      {e.profile.avatar.initials}
                     </span>
-                    <span className="min-w-0 flex-1 truncate">{e.name}</span>
+                    <span className="min-w-0 flex-1 truncate">{e.profile.name}</span>
                   </Link>
                 </li>
               );

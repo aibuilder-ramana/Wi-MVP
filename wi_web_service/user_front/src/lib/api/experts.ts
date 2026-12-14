@@ -1,78 +1,93 @@
-// The experts a user can chat with and book (wi_expert/demo_experts, through the
-// gate). For now one dummy expert with scripted replies and a demo payment; when
-// the real experts arrive only the server changes, these calls stay the same.
+// The experts a user can talk to, and the real chat with them. Served by
+// wi-expert through the gate: the list and the first question are
+// /api/experts (expert_chats/directory.py); everything after is the expert
+// chat itself, /api/chats/{id} (expert_chats/router.py): stored messages, the
+// expert's own replies or the replies trained on them, and booking through the
+// consultation flow (simulated: nothing is charged).
 import { apiFetch, apiJson } from "./client";
 
-export type ExpertSlot = { id: string; starts_at: string; day: string; time: string };
+export type Avatar = { url: string | null; initials: string };
 
-export type Expert = {
-  id: string;
+export type ExpertOffering = { duration_minutes: number; price: string; price_minor: number; currency: string };
+
+export type ExpertProfile = {
+  first_name: string;
   name: string;
-  initials: string;
-  headline: string;
-  about: string;
-  years: number;
-  city: string;
-  rating: number;
-  reviews: number;
-  price: number;
-  currency: string;
-  call_minutes: number;
-  languages: string[];
-  expertise: string[];
-  link: string;
-  demo: boolean;
-  last_message: string;
-  next_call: ExpertSlot | null;
+  headline: string | null;
+  city: string | null;
+  years_experience: number | null;
+  about: string | null;
+  avatar: Avatar;
+  verified: boolean;
+  expertises: { id: string; name: string }[];
+  offerings: ExpertOffering[];
 };
 
-export type ExpertMessage = {
+export type DirectoryExpert = { id: string; profile: ExpertProfile; chat_id: string | null };
+
+export type SlotOption = { id: string; starts_at: string; label: string };
+
+export type ChatMessage = {
   id: string;
-  role: "user" | "expert" | "event";
-  text: string;
-  kind: "text" | "slots" | "booked";
-  at: string;
-  slots?: ExpertSlot[] | null;
+  seq: number;
+  sender: "user" | "twin" | "expert" | "system";
+  kind: "text" | "system" | "slots";
+  body: string;
+  meta: { options?: SlotOption[]; picked?: string | null; duration?: number; event?: string; [key: string]: unknown };
+  status: "done" | "pending" | "failed";
+  created_at: string;
+  mine: boolean;
+  client_id?: string | null;
 };
 
-export type ExpertBooking = {
-  id: string;
-  slot: ExpertSlot;
-  price: number;
-  minutes: number;
-  payment: { method: string; status: string; charged: number };
-  status: string;
+export type ChatDetail = {
+  chat: { id: string; title: string; unread: number };
+  expert: { first_name: string; name: string; headline: string | null; avatar: Avatar };
+  messages: ChatMessage[];
+  has_more: boolean;
 };
 
-export type PayWith = "upi" | "card" | "netbanking";
-
-const base = (id: string) => `/api/experts/${encodeURIComponent(id)}`;
-
-export async function getExperts(): Promise<Expert[]> {
-  return (await apiFetch<{ experts: Expert[] }>("/api/experts")).experts;
+export async function getExperts(): Promise<DirectoryExpert[]> {
+  return (await apiFetch<{ experts: DirectoryExpert[] }>("/api/experts")).experts;
 }
 
-export function getExpert(id: string): Promise<Expert> {
-  return apiFetch<Expert>(base(id));
+/** The first question opens the chat (or joins the user's chat with this expert). */
+export async function startExpertChat(expertId: string, question: string): Promise<string> {
+  return (await apiJson<{ chat_id: string }>(`/api/experts/${encodeURIComponent(expertId)}/chats`, "POST", { question })).chat_id;
 }
 
-export async function getExpertMessages(id: string): Promise<ExpertMessage[]> {
-  return (await apiFetch<{ messages: ExpertMessage[] }>(`${base(id)}/messages`)).messages;
+const chat = (id: string) => `/api/chats/${encodeURIComponent(id)}`;
+
+export function getChat(chatId: string): Promise<ChatDetail> {
+  return apiFetch<ChatDetail>(chat(chatId));
 }
 
-/** Sends one message; the expert's reply comes back with it. */
-export async function sendToExpert(id: string, text: string): Promise<ExpertMessage[]> {
-  return (await apiJson<{ messages: ExpertMessage[] }>(`${base(id)}/messages`, "POST", { text })).messages;
+/** The user landed in the chat: the first time, the expert's first reply starts. */
+export function arrive(chatId: string): Promise<{ started: boolean; message: ChatMessage | null }> {
+  return apiJson(`${chat(chatId)}/arrive`, "POST");
 }
 
-export async function getExpertSlots(id: string): Promise<ExpertSlot[]> {
-  return (await apiFetch<{ slots: ExpertSlot[] }>(`${base(id)}/slots`)).slots;
+/** Idempotent by clientId: a retry never sends twice. */
+export function sendChatMessage(chatId: string, body: string, clientId: string): Promise<ChatMessage> {
+  return apiJson<ChatMessage>(`${chat(chatId)}/messages`, "POST", { body, client_id: clientId });
 }
 
-export function bookExpert(id: string, slotId: string, note: string, payWith: PayWith): Promise<ExpertBooking> {
-  return apiJson<ExpertBooking>(`${base(id)}/bookings`, "POST", { slot_id: slotId, note, pay_with: payWith });
+export function markRead(chatId: string, throughSeq: number): Promise<unknown> {
+  return apiJson(`${chat(chatId)}/read`, "POST", { through_seq: throughSeq });
 }
 
-export const expertHref = (id: string) => `/expert-chat?id=${encodeURIComponent(id)}`;
+export function getChatExpert(chatId: string): Promise<ExpertProfile> {
+  return apiFetch<ExpertProfile>(`${chat(chatId)}/expert`);
+}
 
-export const rupees = (amount: number) => `₹${amount.toLocaleString("en-IN")}`;
+/** Asks for a call of this length: a moment later the chat gets three times to pick from. */
+export function startConsultation(chatId: string, durationMinutes: number): Promise<{ message: ChatMessage }> {
+  return apiJson(`${chat(chatId)}/consultation`, "POST", { duration_minutes: durationMinutes });
+}
+
+/** Books one of the offered times (409 slot_taken: a fresh set of times follows in the chat). */
+export function pickSlot(chatId: string, messageId: string, optionId: string): Promise<{ slots: ChatMessage; booked: ChatMessage }> {
+  return apiJson(`${chat(chatId)}/slots/${encodeURIComponent(messageId)}`, "POST", { option_id: optionId });
+}
+
+export const expertHref = (expertId: string) => `/expert-chat?expert=${encodeURIComponent(expertId)}`;
