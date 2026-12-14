@@ -109,6 +109,14 @@ def test_sign_in_is_only_continue_with_google():
     assert '<a href="/">Get started</a>' in html
 
 
+def test_sign_in_offers_the_free_messages_while_guests_are_on():
+    html = app_ui.render_login_page(True, 3)
+    assert '<a href="/">Try it first</a>: 3 free messages, <span class="nowrap">no sign-up.</span>' in html
+    assert "Get started" not in html
+    assert "1 free message," in app_ui.render_login_page(True, 1)
+    assert "Gmail and Calendar stay off until you connect them" in html   # identity scopes only
+
+
 def test_until_google_sign_in_is_on_the_phone_code_page_stays():
     html = app_ui.render_login_page(False)
     assert 'id="phoneInput"' in html and "Continue with Google" not in html

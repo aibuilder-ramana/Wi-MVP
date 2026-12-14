@@ -105,14 +105,20 @@ def _js_string(value: str) -> str:
     return json.dumps(value).replace("</", "<\\/")
 
 
-def render_login_page(google: bool = True) -> str:
+def render_login_page(google: bool = True, free_messages: int = 0) -> str:
     """Continue with Google (auth/google_signin.py). Until Google sign-in is
     switched on (GOOGLE_SIGNIN_MODE), the phone-code page it replaces, so
-    the website never has no way in."""
+    the website never has no way in. free_messages: what a new visitor gets
+    without signing in (0 when guests are off), offered under the card."""
     if not google:
         return _app_page("Sign in", _fill("login_phone.html"), _file("login_phone.js"), extra_head=_file("login_style.html"))
-    return _app_page("Sign in", _fill("login.html"), _file("login.js"),
-                     extra_head=_file("login_style.html") + _file("welcome_style.html"))
+    if free_messages > 0:
+        plural = "message" if free_messages == 1 else "messages"
+        try_line = f'New to Wi? <a href="/">Try it first</a>: {free_messages} free {plural}, <span class="nowrap">no sign-up.</span>'
+    else:
+        try_line = 'New to Wi? <a href="/">Get started</a>'
+    return _app_page("Sign in", _fill("login.html", try_line=try_line), _file("login.js"),
+                     extra_head=_file("login_style.html") + _file("welcome_style.html") + _file("signin_style.html"))
 
 
 def render_settings_page() -> str:

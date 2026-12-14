@@ -1,16 +1,15 @@
-<div class="welcome-wrap">
-  <div class="welcome-head">
-    <img class="login-logo" src="/static/wi-logo.png" alt="Wi" width="56" height="54">
+<main class="signin">
+  <a class="signin-mark" href="/" aria-label="Wi home">Wi<i></i></a>
+  <div class="signin-card">
     <h1>Sign in to Wi</h1>
-    <p class="login-sub">For your settings, connected accounts and expert bookings.</p>
+    <p class="signin-sub">Pick up your chats, reminders and plans where you left off.</p>
+    <p class="signin-error" id="signinError" role="alert" style="display:none"></p>
+    <a class="google-btn" href="/auth/google">
+      <img src="/static/brands/google.svg" alt="" width="18" height="18">
+      <span>Continue with Google</span>
+    </a>
+    <p class="signin-note">New or returning, it’s the same button. Wi gets only your name, email and photo. Gmail and Calendar stay off until you connect them.</p>
   </div>
-  <p class="login-error" id="signinError" style="display:none"></p>
-  <a class="google-btn" href="/auth/google">
-    <img src="/static/brands/google.svg" alt="" width="20" height="20">
-    <span>Continue with Google</span>
-  </a>
-  <div class="welcome-foot">
-    <p class="login-links">New to Wi? <a href="/">Get started</a></p>
-    <p class="login-legal">By continuing, you agree to Wi's <a href="https://getwi.app/terms">Terms</a> and <a href="https://getwi.app/privacy">Privacy Policy</a>.</p>
-  </div>
-</div>
+  <p class="signin-try">@@try_line@@</p>
+  <p class="signin-legal">By continuing, you agree to Wi’s <a href="https://getwi.app/terms">Terms</a> and <a href="https://getwi.app/privacy">Privacy Policy</a>.</p>
+</main>
