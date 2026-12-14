@@ -4,8 +4,19 @@
 import { apiFetch, apiJson } from "./client";
 
 export type WiButton = { id: string; title: string; description?: string };
-export type WiReplyMessage = { text: string; buttons: WiButton[] };
-export type WiHistoryMessage = { role: "user" | "wi"; text: string; at: string | null };
+/** One listed expert who fits the question, shown under Wi's answer (wi-expert decides). */
+export type ExpertCard = {
+  expert_id: string;
+  name: string;
+  first_name: string;
+  headline: string | null;
+  initials: string;
+  reason: string;
+  price: string | null;
+  duration_minutes: number | null;
+};
+export type WiReplyMessage = { text: string; buttons: WiButton[]; expert?: ExpertCard };
+export type WiHistoryMessage = { role: "user" | "wi"; text: string; at: string | null; expert?: ExpertCard };
 export type WiWaitingItem = { ref: string; kind: string; title: string; text: string; buttons: WiButton[] };
 
 export type WiMe = {

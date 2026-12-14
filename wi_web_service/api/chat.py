@@ -27,6 +27,7 @@ from wi_common.security.service_auth import service_headers
 from ..auth import guest, rate_limit
 from ..auth.session import get_signed_in_user_or_none
 from ..config import get_settings
+from ..expert_gate import suggest as expert_cards
 
 router = APIRouter(prefix="/api/chat", tags=["chat"])
 logger = logging.getLogger("wi_web_service.api.chat")
@@ -109,7 +110,24 @@ async def send_message(body: SendRequest, request: Request, response: Response) 
     reply = await _call("POST", "messages", SEND_TIMEOUT_SECONDS, {"user_id": str(user.id), "text": body.text})
     if is_guest:
         reply["free_left"] = max(guest.free_left(user) - 1, 0)   # `user` was read before this message counted
+    else:
+        await _attach_card(reply, user, body.text)
     return reply
+
+
+async def _attach_card(reply: dict[str, Any], user: User, question: str) -> None:
+    """A member's answer may come with one listed expert who fits (wi-expert
+    decides, expert_gate/suggest.py), shown under the last message. Never
+    for guests: talking to an expert needs an account."""
+    messages = [m for m in reply.get("messages") or [] if isinstance(m, dict)]
+    # Keyed by the last message's text: the card sits under it, and the history
+    # finds it again by that message alone.
+    answer = str(messages[-1].get("text") or "").strip() if messages else ""
+    if not answer:
+        return
+    card = await expert_cards.suggest(user.id, question, answer)
+    if card is not None:
+        messages[-1]["expert"] = expert_cards.card_json(card)
 
 
 @router.get("/messages", response_model=dict)
@@ -119,7 +137,14 @@ async def get_messages(request: Request) -> dict[str, Any]:
         if not guest.guests_on():
             raise HTTPException(status_code=401, detail="Not signed in")
         return {"messages": []}
-    return await _call("GET", f"messages/{user.id}", READ_TIMEOUT_SECONDS)
+    history = await _call("GET", f"messages/{user.id}", READ_TIMEOUT_SECONDS)
+    if not guest.is_guest(user):
+        cards = await expert_cards.cards_by_digest(user.id)
+        if cards:
+            for message in history.get("messages") or []:
+                if message.get("role") == "wi" and (card := cards.get(expert_cards.answer_digest(str(message.get("text") or "")))):
+                    message["expert"] = expert_cards.card_json(card)
+    return history
 
 
 @router.get("/waiting", response_model=dict)

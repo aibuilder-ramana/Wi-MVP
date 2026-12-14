@@ -36,6 +36,7 @@ from .expert_calendar.router import router as expert_calendar_router
 from .expert_chats.directory import router as expert_directory_router
 from .expert_chats.internal import router as expert_chats_internal_router
 from .expert_chats.router import router as expert_chats_router
+from .expert_chats.suggest import router as expert_suggest_router
 from .expert_onboarding.google import callback_router as expert_google_callback_router
 from .expert_onboarding.google import router as expert_google_router
 from .expert_onboarding.internal import router as expert_onboarding_internal_router
@@ -101,6 +102,7 @@ app.include_router(links_router)  # POST /internal/expert-chats/links/resolve: t
 app.include_router(summary_router)  # GET /internal/experts/summary: the web's /api/me
 app.include_router(expert_chats_router)
 app.include_router(expert_calendar_router)
+app.include_router(expert_suggest_router)  # /internal/experts/suggest(ions): the web chat's expert card
 app.include_router(expert_directory_router)  # /api/experts: the user app's experts, then the real chats
 app.include_router(expert_calendar_google_router)
 app.include_router(expert_google_router)

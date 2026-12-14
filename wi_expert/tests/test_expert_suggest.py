@@ -1,0 +1,99 @@
+"""The web chat's expert card (wi_expert/expert_chats/suggest.py): only listed
+experts, only when the pick says one fits, kept by the answer's digest so the
+history shows it again; any failure is no card."""
+import uuid
+
+import pytest
+from sqlalchemy import select
+
+from wi_common.db.models import ExpertSuggestion
+from wi_common.security.gate import EXPERT_SUGGEST_PATH, EXPERT_SUGGESTIONS_PATH, answer_digest
+from wi_expert.config import get_settings
+from wi_expert.expert_chats import suggest
+from wi_expert.tests.support import client, live_db, requires_db, sign_in  # noqa: F401 - fixtures
+from wi_expert.tests.test_expert_chats_open import _seed, seed_script
+from wi_expert.tests.test_expert_directory import _consumer
+
+# The real pick, kept before the conftest's autouse stub replaces it per test.
+REAL_PICK = suggest.pick
+ASKED = {"question": "My dog stopped eating since yesterday", "answer": "Here is what to watch for:\n\n1. Water..."}
+
+
+@pytest.fixture
+def listed(live_db, client, monkeypatch):
+    expert_id = _seed(live_db)
+    monkeypatch.setattr(get_settings().app, "expert_chats_enabled", True)
+    monkeypatch.setattr(get_settings().app, "expert_directory_ids", str(expert_id))
+    sign_in(client, _consumer(live_db).id)
+    return expert_id
+
+
+def _picks(monkeypatch, index, reason="Small-animal vet: knows why dogs go off food."):
+    seen = []
+
+    async def fake(question, answer, candidates, *, user_id):
+        seen.append((question, [c.profile.name for c in candidates]))
+        return index, reason
+
+    monkeypatch.setattr(suggest, "pick", fake)
+    return seen
+
+
+@requires_db
+def test_a_fitting_expert_becomes_a_card_and_stays_for_the_history(live_db, client, listed, monkeypatch):
+    seen = _picks(monkeypatch, 1)
+    card = client.post(EXPERT_SUGGEST_PATH, json=ASKED).json()
+    assert card["expert_id"] == str(listed) and card["first_name"] == "Pedro"
+    assert card["reason"].startswith("Small-animal vet") and card["answer_digest"] == answer_digest(ASKED["answer"])
+    assert seen[0][1] == ["Pedro Expert"]
+    cards = client.get(EXPERT_SUGGESTIONS_PATH).json()["cards"]
+    assert [c["answer_digest"] for c in cards] == [answer_digest(ASKED["answer"])]
+    # The same answer again: one row, not two.
+    client.post(EXPERT_SUGGEST_PATH, json=ASKED)
+    assert len(live_db.scalars(select(ExpertSuggestion))) == 1
+
+
+@requires_db
+def test_no_fit_no_card_and_nothing_kept(live_db, client, listed, monkeypatch):
+    _picks(monkeypatch, 0, "")
+    assert client.post(EXPERT_SUGGEST_PATH, json=ASKED).json() is None
+    assert live_db.scalars(select(ExpertSuggestion)) == []
+
+
+@requires_db
+def test_an_out_of_range_pick_is_no_card(live_db, client, listed, monkeypatch):
+    async def bad(*_a, **_k):
+        return 0, ""
+    monkeypatch.setattr(suggest, "pick", bad)
+    assert client.post(EXPERT_SUGGEST_PATH, json=ASKED).json() is None
+
+
+@requires_db
+def test_nobody_listed_or_chats_off_means_no_model_call(live_db, client, listed, monkeypatch):
+    seen = _picks(monkeypatch, 1)
+    monkeypatch.setattr(get_settings().app, "expert_directory_ids", "")
+    assert client.post(EXPERT_SUGGEST_PATH, json=ASKED).json() is None
+    monkeypatch.setattr(get_settings().app, "expert_chats_enabled", False)
+    assert client.post(EXPERT_SUGGEST_PATH, json=ASKED).json() is None
+    assert client.get(EXPERT_SUGGESTIONS_PATH).json() == {"cards": []}
+    assert seen == []
+
+
+@requires_db
+def test_an_expert_no_longer_listed_drops_out_of_the_history(live_db, client, listed, monkeypatch):
+    _picks(monkeypatch, 1)
+    client.post(EXPERT_SUGGEST_PATH, json=ASKED)
+    monkeypatch.setattr(get_settings().app, "expert_directory_ids", "")
+    assert client.get(EXPERT_SUGGESTIONS_PATH).json() == {"cards": []}
+
+
+async def test_a_failing_model_is_no_card(monkeypatch):
+    def broken(_user_id):
+        raise RuntimeError("no key")
+    monkeypatch.setattr(suggest, "_client", broken)
+    assert await REAL_PICK("q", "a", [], user_id=uuid.uuid4()) == (0, "")
+
+
+def test_the_digest_ignores_spacing_and_the_tail():
+    assert answer_digest("Hello   world\n\nmore") == answer_digest("Hello world more")
+    assert answer_digest("x" * 600 + "A") == answer_digest("x" * 600 + "B")

@@ -93,3 +93,64 @@ def test_too_many_messages_in_a_minute_are_refused(signed_in, super_root, monkey
     monkeypatch.setattr(chat, "MESSAGES_PER_MINUTE", 2)
     codes = [signed_in.post("/api/chat/messages", json={"text": "hi"}).status_code for _ in range(3)]
     assert codes == [200, 200, 429]
+
+
+# --- the expert card (expert_gate/suggest.py) ------------------------------------------------
+
+# The real class, kept before the super_root fixture replaces httpx.AsyncClient for the test.
+RealAsyncClient = httpx.AsyncClient
+
+CARD = {"expert_id": "8a898f80-f1e7-4c9a-bdf1-21ed0b621996", "name": "Meera Iyer", "first_name": "Meera",
+        "headline": "Demo expert", "initials": "MI", "reason": "Desk back pain is her focus.", "price": "₹800",
+        "duration_minutes": 30}
+
+
+@pytest.fixture
+def expert_server():
+    """wi-expert answering the card routes; `seen` records what it was asked."""
+    from wi_common.security.gate import EXPERT_SUGGEST_PATH, EXPERT_SUGGESTIONS_PATH, answer_digest
+    from wi_web_service.expert_gate.proxy import use_client
+
+    state = {"pick": True, "seen": [], "digest": answer_digest("Hi")}
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        state["seen"].append((request.url.path, request.headers.get("x-wi-user-id")))
+        if request.url.path == EXPERT_SUGGEST_PATH:
+            body = json.loads(request.content)
+            return httpx.Response(200, json={**CARD, "answer_digest": answer_digest(body["answer"])} if state["pick"] else None)
+        if request.url.path == EXPERT_SUGGESTIONS_PATH:
+            return httpx.Response(200, json={"cards": [{**CARD, "answer_digest": state["digest"]}]})
+        return httpx.Response(404, json={"detail": "Not Found"})
+
+    previous = use_client(RealAsyncClient(transport=httpx.MockTransport(answer), base_url="http://wi-expert"))
+    yield state
+    use_client(previous)
+
+
+@requires_db
+def test_a_fitting_expert_comes_under_the_members_answer(signed_in, asha, super_root, expert_server):
+    body = signed_in.post("/api/chat/messages", json={"text": "my back hurts"}).json()
+    assert body["messages"][-1]["expert"]["first_name"] == "Meera"
+    assert ("/internal/experts/suggest", str(asha.id)) in expert_server["seen"]
+
+
+@requires_db
+def test_no_fit_no_card_and_the_answer_is_unchanged(signed_in, asha, super_root, expert_server):
+    expert_server["pick"] = False
+    assert signed_in.post("/api/chat/messages", json={"text": "hi"}).json() == {"messages": [{"text": "Hi", "buttons": []}]}
+
+
+@requires_db
+def test_the_history_shows_the_card_again_under_the_same_answer(signed_in, asha, super_root, expert_server):
+    _, replies = super_root
+    replies["body"] = {"messages": [{"role": "user", "text": "my back hurts", "at": None},
+                                    {"role": "wi", "text": "Hi", "at": None},
+                                    {"role": "wi", "text": "Something else", "at": None}]}
+    messages = signed_in.get("/api/chat/messages").json()["messages"]
+    assert [("expert" in m) for m in messages] == [False, True, False]
+
+
+@requires_db
+def test_an_unreachable_expert_server_never_breaks_the_chat(signed_in, asha, super_root):
+    # The conftest's wi-expert answers 404 to the card routes.
+    assert signed_in.post("/api/chat/messages", json={"text": "x"}).json() == {"messages": [{"text": "Hi", "buttons": []}]}

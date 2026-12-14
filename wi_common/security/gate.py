@@ -8,7 +8,7 @@ drift apart.
 """
 import uuid
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 USER_ID_HEADER = "X-Wi-User-Id"
 REQUEST_ID_HEADER = "X-Request-Id"
@@ -47,3 +47,42 @@ class ExpertSummary(BaseModel):
     lifecycle: str
     bookable: bool
     next_action: str
+
+
+# The web chat's expert card (wi-web-service api/chat.py asks, wi-expert
+# expert_chats/suggest.py answers). After Wi answers a member on the website,
+# wi-expert picks the one listed expert who fits (or none) and keeps the pick
+# against the answer's digest, so the card is still there after a reload.
+EXPERT_SUGGEST_PATH = "/internal/experts/suggest"
+EXPERT_SUGGESTIONS_PATH = "/internal/experts/suggestions"
+
+
+def answer_digest(answer: str) -> str:
+    """The key a card is kept under: the answer's first 600 characters with
+    whitespace collapsed, hashed - the same text whether it comes from the
+    reply or, later, from the conversation's history."""
+    import hashlib  # noqa: PLC0415 - only this helper needs it
+
+    return hashlib.sha256(" ".join(answer.split())[:600].encode()).hexdigest()
+
+
+class SuggestRequest(BaseModel):
+    question: str = Field(max_length=4000)
+    answer: str = Field(max_length=20000)
+
+
+class ExpertCard(BaseModel):
+    """What the chat shows under an answer: who, why for you, the price."""
+    expert_id: uuid.UUID
+    name: str
+    first_name: str
+    headline: str | None
+    initials: str
+    reason: str
+    price: str | None
+    duration_minutes: int | None
+    answer_digest: str
+
+
+class ExpertCards(BaseModel):
+    cards: list[ExpertCard]

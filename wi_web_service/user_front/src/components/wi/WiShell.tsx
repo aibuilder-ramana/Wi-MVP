@@ -11,9 +11,10 @@ import {
   Wordmark,
   LogInIcon,
   LogOutIcon,
-  MessageCircleIcon,
   PanelLeftCloseIcon,
   PanelLeftOpenIcon,
+  PlusIcon,
+  SearchIcon,
   PlugIcon,
   SettingsIcon,
   SmartphoneIcon,
@@ -26,7 +27,6 @@ import { ChatterProvider, isMember, useChatter } from "./ChatterContext";
 import { TitleContext, type ShellTitle } from "./ShellTitle";
 import { useWaiting, WaitingProvider } from "./WaitingContext";
 
-const CHAT = { href: "/", label: "Chat with Wi", Icon: MessageCircleIcon } as const;
 // The rest of the app, at the bottom of the menu (they need an account).
 const NAV = [
   { href: "/circle", label: "Circle Intelligence", Icon: UsersIcon },
@@ -177,6 +177,13 @@ function Menu({
   const experts = useExperts(member);
   const pathname = usePathname();
   const search = useExpertParam();
+  // The menu's Search: filters what the menu lists.
+  const [query, setQuery] = useState("");
+  const q = query.trim().toLowerCase();
+  const shownItems = q ? items.filter((i) => i.title.toLowerCase().includes(q)) : items;
+  const shownExperts = q
+    ? experts.filter((e) => `${e.profile.name} ${e.profile.headline ?? ""}`.toLowerCase().includes(q))
+    : experts;
   return (
     <nav aria-label="Main" className={cn("flex h-full flex-col gap-5 py-3", collapsed ? "items-center px-2" : "px-3")}>
       {collapsed ? (
@@ -197,15 +204,49 @@ function Menu({
         </div>
       )}
 
-      <ul className={cn("m-0 flex list-none flex-col gap-px p-0", collapsed && "items-center")}>
-        <NavRow {...CHAT} collapsed={collapsed} onNavigate={onNavigate} badge={member ? items.length : 0} />
-      </ul>
+      {collapsed ? (
+        <Link
+          href="/"
+          onClick={onNavigate}
+          aria-label="New problem"
+          title="New problem"
+          className="relative flex size-9 items-center justify-center rounded-md border border-border-control bg-surface-card text-ink no-underline hover:bg-surface-subtle"
+        >
+          <PlusIcon size={16} />
+          {member && items.length > 0 && (
+            <span className="absolute -right-0.5 -top-0.5 size-2 rounded-pill bg-brand-blue" aria-label={`${items.length} waiting on you`} />
+          )}
+        </Link>
+      ) : (
+        <div className="-mt-2.5 flex flex-col gap-2.5">
+          <Link
+            href="/"
+            onClick={onNavigate}
+            aria-current={pathname === "/" ? "page" : undefined}
+            className="flex h-10 items-center gap-2 rounded-md border border-border-control bg-surface-card px-3 text-sm font-medium text-ink no-underline hover:bg-surface-subtle hover:text-ink lg:h-9"
+          >
+            <PlusIcon size={15} /> New problem
+          </Link>
+          {member && (
+            <label className="flex h-9 items-center gap-2 rounded-md px-2 text-text-muted lg:h-8">
+              <SearchIcon size={15} />
+              <span className="sr-only">Search</span>
+              <input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search"
+                className="min-w-0 flex-1 border-0 bg-transparent text-sm text-ink outline-none placeholder:text-text-muted"
+              />
+            </label>
+          )}
+        </div>
+      )}
 
-      {member && !collapsed && items.length > 0 && (
+      {member && !collapsed && shownItems.length > 0 && (
         <section aria-label="Waiting on you" className="flex flex-col gap-px">
           <h2 className="m-0 px-2 pb-1.5 text-xs font-medium text-text-muted">Waiting on you</h2>
           <ul className="m-0 flex list-none flex-col gap-px p-0">
-            {items.slice(0, 6).map((item) => (
+            {shownItems.slice(0, 6).map((item) => (
               <li key={item.ref}>
                 <Link
                   href="/"
@@ -218,15 +259,23 @@ function Menu({
               </li>
             ))}
           </ul>
-          {items.length > 6 && <p className="caption m-0 px-2 text-text-muted">+{items.length - 6} more in the chat</p>}
+          {shownItems.length > 6 && <p className="caption m-0 px-2 text-text-muted">+{shownItems.length - 6} more in the chat</p>}
         </section>
       )}
 
-      {member && !collapsed && experts.length > 0 && (
+      {member && !collapsed && !query && (
+        // Problems: each thing the user brings to Wi, with its status. Filled once Wi files problems.
+        <section aria-label="Problems" className="flex flex-col gap-px">
+          <h2 className="m-0 px-2 pb-1.5 text-xs font-medium text-text-muted">Problems</h2>
+          <p className="m-0 px-2 py-0.5 text-[13px] leading-[18px] text-text-muted">Nothing yet. Explain a problem and Wi gets to work.</p>
+        </section>
+      )}
+
+      {member && !collapsed && shownExperts.length > 0 && (
         <section aria-label="Experts" className="flex flex-col gap-px">
           <h2 className="m-0 px-2 pb-1.5 text-xs font-medium text-text-muted">Experts</h2>
           <ul className="m-0 flex list-none flex-col gap-px p-0">
-            {experts.map((e) => {
+            {shownExperts.map((e) => {
               const active = pathname.startsWith("/expert-chat") && search === e.id;
               return (
                 <li key={e.id}>

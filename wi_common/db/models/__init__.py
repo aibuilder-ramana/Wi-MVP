@@ -42,6 +42,7 @@ from .expert_chat import (
     ExpertChatMessage,
     ExpertTwin,
 )
+from .expert_suggestion import ExpertSuggestion
 from .expert_twin import (
     TwinChunk,
     TwinExample,
@@ -98,6 +99,7 @@ from .user import User
 from .waitlist import WaitlistEntry
 
 __all__ = [
+    "ExpertSuggestion",
     "AuthLoginCode",
     "AuthRateLimit",
     "AuthUsedToken",
