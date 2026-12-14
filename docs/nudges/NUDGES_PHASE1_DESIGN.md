@@ -12,7 +12,7 @@ Phase 1 is typed reminders only: create, list, modify, snooze, complete, cancel,
 | Topic | Decision | Why |
 |---|---|---|
 | Shape | Standalone `wi_nudges` package plus one thin `manage_reminders` adapter in `wi_super_root/agent/tools/`, the same pattern as `personfinder_tool.py` | Matches existing structure; keeps nudge logic testable without the agent |
-| Agent output | `ainvoke_agent` returns a structured `AgentReply`, built from **tool artifacts**. `manage_reminders` also uses `return_direct` so the model cannot reword confirmed times | `ainvoke_agent` returns only `result["messages"][-1].content` today ([graph.py](../wi_super_root/agent/graph.py)), and `_send_chunked` sends text only. `return_direct` alone doesn't carry buttons. Spike in M1 (§4.1) |
+| Agent output | `ainvoke_agent` returns a structured `AgentReply`, built from **tool artifacts**. `manage_reminders` also uses `return_direct` so the model cannot reword confirmed times | `ainvoke_agent` returns only `result["messages"][-1].content` today ([graph.py](../../wi_super_root/agent/graph.py)), and `_send_chunked` sends text only. `return_direct` alone doesn't carry buttons. Spike in M1 (§4.1) |
 | Tool contract | **Hybrid envelope**: typed `action` / `scope`, plus the user's own words in `request`, `when_text`, `target_text`. The model never produces timestamps | Avoids a second model hop and an LLM-invented date; the system prompt carries no date or timezone today |
 | Parsing | `reading.py`: one narrow model call turns `when_text` into typed fields (duration, day, clock, part of day, repeat, end, zone, sure) - never a timestamp. `time_rules.py` places them with an injected `now` and verified timezone, applying every rule; a reading the model wasn't sure of is confirmed first. (Replaced the hand-written grammar + fallback, 2026-12-06.) | Every wording understood; the rules stay in code, testable |
 | Timezone | Resolution order: (1) stored preference, (2) Calendar timezone, disclosed in the reply, (3) explicit timezone or place in the request, (4) ask once with buttons. Store the timezone **and its source**. Never infer from the phone number | `users` has no timezone column; non-Google users reach the agent |
@@ -52,7 +52,7 @@ Phase 1 is typed reminders only: create, list, modify, snooze, complete, cancel,
                   └──────────────► Meta Graph API (session buttons / template)
 ```
 
-Demo users branch off before the agent in [pipeline.py](../wi_super_root/whatsapp/turns.py), so Nudges is unreachable from the demo flow. Keep that, and add a test.
+Demo users branch off before the agent in [pipeline.py](../../wi_super_root/whatsapp/turns.py), so Nudges is unreachable from the demo flow. Keep that, and add a test.
 
 ---
 
@@ -251,7 +251,7 @@ Rules: reads `user_id`, `from_number`, `inbound_message_id` from `config["config
 - Lists show at most 5 items, numbered; "cancel 3" resolves against the latest unexpired snapshot and only acts if that occurrence's `version` is unchanged, otherwise re-lists.
 - "Stop messaging me" sets the global opt-out without deleting reminders. "Why?" answers that the user created it (no Gmail/Calendar source in Phase 1).
 - First reminder: if the timezone is unknown, ask once; asking for a reminder is itself the opt-in, so it is recorded and the reminder is set at once, and the confirmation says Wi will message them here and how to stop ("stop messaging me"). Only someone who has turned reminders off is asked (Yes, remind me / No thanks) before a new one is set.
-- Routing evals added to [evals.py](../wi_super_root/evals.py): reminder vs calendar draft vs upcoming events; "what reminders do I have" vs "what's coming up"; bare "yes" and "cancel it" with each combination of pending items; "cancel 3" after a list; opt-out phrasing.
+- Routing evals added to [evals.py](../../wi_super_root/evals.py): reminder vs calendar draft vs upcoming events; "what reminders do I have" vs "what's coming up"; bare "yes" and "cancel it" with each combination of pending items; "cancel 3" after a list; opt-out phrasing.
 
 ---
 

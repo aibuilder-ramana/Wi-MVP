@@ -106,7 +106,7 @@ CASES: list[EvalCase] = [
              expect_any_of=["get_upcoming_events"],
              forbid=["search_emails"]),
     ]),
-    # 2026-12-09 (docs/AGENT_ISSUES.md W-001 to W-006): past meetings, the same people again,
+    # 2026-12-09 (docs/agent/AGENT_ISSUES.md W-001 to W-006): past meetings, the same people again,
     # adding people to a meeting, meetings in Gmail.
     EvalCase("past_meetings_and_people", [
         Turn("Who was in my meeting with the online skin care specialist yesterday?",

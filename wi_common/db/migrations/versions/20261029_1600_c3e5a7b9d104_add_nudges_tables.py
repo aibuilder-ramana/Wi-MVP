@@ -1,6 +1,6 @@
 """add nudges tables and durable inbound dedupe
 
-Nudges Phase 1 (typed reminders) - see docs/NUDGES_PHASE1_DESIGN.md and
+Nudges Phase 1 (typed reminders) - see docs/nudges/NUDGES_PHASE1_DESIGN.md and
 wi_common/db/models/nudge.py. inbound_messages also replaces
 meta_webhook.py's in-memory duplicate-delivery guard.
 

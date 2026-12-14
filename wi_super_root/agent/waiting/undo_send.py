@@ -1,7 +1,7 @@
 """Undo for email: a "yes" to an email draft doesn't send at once. Wi says
 "Sending to X in 20 seconds" with [Undo]; the email goes when the window
 ends - Gmail's Undo Send pattern (5-30 s). No assistant researched offers
-undo after an action (docs/WI_AGENT_WEAKNESSES_AND_IMPROVEMENTS.md, P4).
+undo after an action (docs/agent/WI_AGENT_WEAKNESSES_AND_IMPROVEMENTS.md, P4).
 
     queue()       the yes: the draft gets send_at (and stays waiting, so
                   Undo - a tap, or "wait don't send it" - can reach it)

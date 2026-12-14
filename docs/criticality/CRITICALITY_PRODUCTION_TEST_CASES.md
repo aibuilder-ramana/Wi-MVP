@@ -23,7 +23,7 @@ No database migration is involved.
 - A **second signed-in number that is not** on that list.
 - A production Jev API key that has never been shared in chat or email.
 - Before stage 3: TypeSafe AI's data terms settled (see the vendor row in
-  [security/POLICIES.md](security/POLICIES.md)). The mode applies to **every**
+  [security/POLICIES.md](../security/POLICIES.md)). The mode applies to **every**
   number on `DEMO_PHONE_ALLOWLIST`, so check who is on it and that they agree
   to their messages being sent to TypeSafe AI in the United States.
 

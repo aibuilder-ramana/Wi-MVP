@@ -1,6 +1,6 @@
 """Drafted write actions (send email, create calendar event) awaiting the
 user's explicit confirmation before the real Gmail/Calendar API call
-happens - see docs/LANGGRAPH_AGENT_PLAN.md.
+happens - see docs/agent/LANGGRAPH_AGENT_PLAN.md.
 
 Persisted to Postgres rather than kept in-memory (contrast with
 wi_super_root/meta/webhook.py's _PENDING_GROUPS, a deliberately short-

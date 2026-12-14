@@ -10,7 +10,7 @@ per-folder notes. Organized by package.
 > **Historical (superseded October 2026).** This section describes the
 > first design: Twilio for WhatsApp and a fixed query pipeline. Today
 > wi_super_root is a LangGraph agent with tools, on Meta's WhatsApp Cloud
-> API (`wi_super_root/agent/`, see `docs/LANGGRAPH_AGENT_PLAN.md`), with
+> API (`wi_super_root/agent/`, see `docs/agent/LANGGRAPH_AGENT_PLAN.md`), with
 > conversation memory kept 30 days (`agent/retention.py`). Twilio is no
 > longer used anywhere. Kept for the design reasoning only.
 

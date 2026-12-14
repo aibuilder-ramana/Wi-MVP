@@ -1,6 +1,6 @@
 """Wi Super Root - the WhatsApp agent endpoint.
 
-The LangGraph agent itself (see docs/LANGGRAPH_AGENT_PLAN.md) -
+The LangGraph agent itself (see docs/agent/LANGGRAPH_AGENT_PLAN.md) -
 wi_super_root contains only this agent; the personal-RAG pipeline it
 calls into lives in its own top-level package (wi_rag.answer) and is
 reached as a tool (see tools/), not as sibling code inside this

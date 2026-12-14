@@ -1,4 +1,4 @@
-"""See /docs/ARCHITECTURE.md for design rationale."""
+"""See /docs/architecture/ARCHITECTURE.md for design rationale."""
 import asyncio
 import json
 import re

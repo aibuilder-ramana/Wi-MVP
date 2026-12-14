@@ -1,5 +1,5 @@
 """Messages sent close together are answered as one (whatsapp/inbox.py,
-docs/AGENT_ISSUES.md W-008). Live, 9 Dec: "…tomorrow 8:30 meet this online
+docs/agent/AGENT_ISSUES.md W-008). Live, 9 Dec: "…tomorrow 8:30 meet this online
 skin care specialist" + "ist time." 7 s later got two near-identical
 replies."""
 import asyncio

@@ -1,4 +1,4 @@
-"""Nudges (typed reminders) - see docs/NUDGES_PHASE1_DESIGN.md.
+"""Nudges (typed reminders) - see docs/nudges/NUDGES_PHASE1_DESIGN.md.
 
 A `Nudge` is the series (title, kind, recurrence); each time it is due
 there is one `NudgeOccurrence`, which is what buttons, snoozes and the

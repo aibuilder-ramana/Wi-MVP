@@ -1,4 +1,4 @@
-"""Preferences (preferences.md) and memory (memory.md) - docs/MEMORY_DESIGN.md
+"""Preferences (preferences.md) and memory (memory.md) - docs/agent/MEMORY_DESIGN.md
 phase P1: agent/memory/user_preferences.py, user_memories.py and save_checks.py, the
 remember / forget tools, the prompt and about_me. Short-term memories
 (expires_at) at the end."""

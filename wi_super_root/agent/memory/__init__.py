@@ -1,4 +1,4 @@
-"""What Wi knows about the user - one file per table (docs/MEMORY_DESIGN.md).
+"""What Wi knows about the user - one file per table (docs/agent/MEMORY_DESIGN.md).
 Who Wi is lives elsewhere: agent/system_prompt.py.
 
     user_attributes.py       users: who they are - time zone, area and city,

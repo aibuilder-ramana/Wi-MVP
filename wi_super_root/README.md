@@ -56,7 +56,7 @@ agent/               the one LangGraph agent
   system_prompt.py     who Wi is: the system prompt (personality, rules, tools)
   state.py
   llm.py               the agent's chat model, and fast_client() for small calls
-  reply/               every message first (docs/AGENT_FLOW_DESIGN.md)
+  reply/               every message first (docs/agent/AGENT_FLOW_DESIGN.md)
     router.py               what it is: an answer to something waiting, a change, which one?, thanks,
                             rubbish or a new request - one small model call
     handle.py               what happens next, in code: yes/no carried out, answers to questions
@@ -71,14 +71,14 @@ agent/               the one LangGraph agent
     criticality/            the wi-criticality score of the complete question
     write/                  research.py + exa.py (deep, with sources) or web_search.py (quick)
     plan.py                 buttons around an answer: Just suggest, Make it a plan, weekly check-in
-  clarify/             ask once, only what Wi can't decide - one file per use case (docs/AGENT_FLOW_DESIGN.md)
+  clarify/             ask once, only what Wi can't decide - one file per use case (docs/agent/AGENT_FLOW_DESIGN.md)
     question.py             questions (get_answer): understand, ask only what flips the answer and is
                             costly to guess, assume and say the rest
     email.py calendar.py    an email (who, what it says), an event (what, when): the answer is filled
                             in code and drafted with Yes / No, or asked once more
     food.py                 a food order (what to order): the agent carries the answer on
     missing_details.py      shared: ask, keep the request waiting, fill from the answer, recall
-  memory/              what Wi knows about the user, one file per table (docs/MEMORY_DESIGN.md)
+  memory/              what Wi knows about the user, one file per table (docs/agent/MEMORY_DESIGN.md)
     user_attributes.py      users table: who they are (name, area + city, time zone, work) - and the time zone rules
     user_preferences.py     user_preferences: how to treat them - in every message
     user_memories.py        user_memories: facts about their life (some short-term) - only the ones that match
