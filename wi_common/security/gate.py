@@ -58,7 +58,7 @@ EXPERT_SUGGESTIONS_PATH = "/internal/experts/suggestions"
 
 
 # After a researched answer when no listed expert fits (owner, 2026-12-15) - web and WhatsApp alike.
-NO_EXPERT_YET = "No expert is available for this yet. Stay tuned, we'll notify you when one is."
+NO_EXPERT_YET = "No expert is available for this yet. Stay tuned, more experts are joining Wi."  # no notify promise until one is sent
 
 
 def answer_digest(answer: str) -> str:
