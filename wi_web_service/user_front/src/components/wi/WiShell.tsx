@@ -24,6 +24,7 @@ import {
 import { GOOGLE_SIGN_IN, signOut, type ChatMe } from "@/lib/api/wi";
 import { EXPERT_CHATS_CHANGED, expertChatHref, getExpertChats, type ExpertChatSummary } from "@/lib/api/experts";
 import { ChatterProvider, isMember, useChatter } from "./ChatterContext";
+import { ChatStoreProvider } from "./ChatStore";
 import { TitleContext, type ShellTitle } from "./ShellTitle";
 import { useWaiting, WaitingProvider } from "./WaitingContext";
 
@@ -444,7 +445,9 @@ export function WiShell({ children }: { children: ReactNode }) {
   return (
     <ChatterProvider>
       <WaitingProvider>
-        <Frame>{children}</Frame>
+        <ChatStoreProvider>
+          <Frame>{children}</Frame>
+        </ChatStoreProvider>
       </WaitingProvider>
     </ChatterProvider>
   );

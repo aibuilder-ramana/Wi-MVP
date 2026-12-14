@@ -7,7 +7,9 @@
 // demo step until payments exist: the booking itself is the real (simulated)
 // consultation, so nothing is charged.
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useSearchParams } from "next/navigation";
+import { useChatStore } from "@/components/wi/ChatStore";
+import { Suspense, useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { ArrowUpIcon, CheckIcon, ChevronLeftIcon, Spinner, cn } from "@/components/ui";
 import { buttonGhost, buttonPrimary, buttonSecondary } from "@/components/wi/parts";
 import { useShellTitle } from "@/components/wi/ShellTitle";
@@ -41,10 +43,46 @@ function awaitingReply(messages: ChatMessage[]): boolean {
   return !!last && (last.status === "pending" || last.sender === "user");
 }
 
-export default function ExpertChat() {
-  const [profile, setProfile] = useState<ExpertProfile | null>(null);
-  const [chatId, setChatId] = useState<string | null>(null);
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
+/** The page: which chat is in the address (?chat=), read through the router so
+ * moving between chats never reloads the app. Each chat is its own view (key). */
+export default function ExpertChatPage() {
+  return (
+    <Suspense fallback={<Loading />}>
+      <ChatFromAddress />
+    </Suspense>
+  );
+}
+
+function Loading() {
+  return (
+    <div className="flex justify-center py-20">
+      <Spinner size={22} className="text-text-muted" />
+    </div>
+  );
+}
+
+function ChatFromAddress() {
+  const params = useSearchParams();
+  const chatId = params.get("chat") ?? "";
+  if (!chatId) {
+    return (
+      <div className="flex flex-col items-start gap-3 px-4 py-8 sm:px-8">
+        <p className="m-0 text-sm text-text-secondary">This chat doesn&apos;t exist. Experts appear here when Wi recommends one.</p>
+        <Link href="/" className={buttonSecondary}>
+          Back to Wi
+        </Link>
+      </div>
+    );
+  }
+  return <ExpertChat key={chatId} chatId={chatId} book={params.get("book") === "1"} />;
+}
+
+function ExpertChat({ chatId, book }: { chatId: string; book: boolean }) {
+  // What this chat had when you left it (ChatStore): shown at once, then refreshed.
+  const { expertChat, keepExpertChat } = useChatStore();
+  const cached = expertChat(chatId);
+  const [profile, setProfile] = useState<ExpertProfile | null>(cached?.profile ?? null);
+  const [messages, setMessages] = useState<ChatMessage[]>(cached?.messages ?? []);
   const [failed, setFailed] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
@@ -53,24 +91,17 @@ export default function ExpertChat() {
   const [booked, setBooked] = useState<ChatMessage | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   // Came from "Book a call" on Wi's card: open the booking step once there is a chat to book in.
-  const [wantsBooking, setWantsBooking] = useState(false);
+  const [wantsBooking, setWantsBooking] = useState(book);
   const endRef = useRef<HTMLDivElement>(null);
   const readSeq = useRef(0);
 
   const first = profile?.first_name ?? "";
   useShellTitle(profile?.name ?? "", profile?.headline ?? undefined, profile?.avatar.initials);
 
-  // The id is read after mount: the static export has no query string at build time.
+  // Keep what this chat shows for the next visit to it.
   useEffect(() => {
-    const timer = window.setTimeout(() => {
-      const params = new URLSearchParams(window.location.search);
-      const id = params.get("chat") ?? "";
-      if (id) setChatId(id);
-      else setFailed("This chat doesn't exist. Experts appear here when Wi recommends one.");
-      setWantsBooking(params.get("book") === "1");
-    }, 0);
-    return () => window.clearTimeout(timer);
-  }, []);
+    keepExpertChat(chatId, { messages, profile });
+  }, [chatId, messages, profile, keepExpertChat]);
 
   // The expert's public profile: the header, the side panel and the call prices.
   useEffect(() => {

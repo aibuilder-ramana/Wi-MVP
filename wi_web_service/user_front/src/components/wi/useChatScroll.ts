@@ -69,10 +69,18 @@ export function useChatScroll() {
     [],
   );
 
+  /** Back on a chat you left: where you were, instead of landing at the end. */
+  const restore = useCallback((top: number) => {
+    const el = scrollRef.current;
+    if (!el) return;
+    landed.current = true;
+    el.scrollTop = top;
+  }, []);
+
   /** Messages that arrived by themselves: follow them only from the bottom. */
   const followIfAtBottom = useCallback(() => {
     if (atBottomRef.current) window.requestAnimationFrame(() => toBottom(false));
   }, [toBottom]);
 
-  return { scrollRef, pinRef, atBottom, viewHeight, toBottom, pinOnNextRender, afterMessages, followIfAtBottom };
+  return { scrollRef, pinRef, atBottom, viewHeight, toBottom, pinOnNextRender, afterMessages, followIfAtBottom, restore };
 }
