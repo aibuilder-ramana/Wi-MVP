@@ -14,6 +14,7 @@ from wi_common.db.models import User
 from wi_common.db.session import db_manager
 from wi_connectors.wi_linkedin import LinkedInProfile, lookup_linkedin_profile
 from wi_meta import MetaWhatsAppClient, MetaWhatsAppConfig, Sent
+from wi_super_root.agent.memory.chat.threads import on_web
 
 logger = logging.getLogger("wi_super_root.agent.connections.linkedin")
 
@@ -63,7 +64,11 @@ async def send_linkedin_connect_prompt(user_id: uuid.UUID) -> str | None:
     wi_welcome_v1), or None if the send failed (not yet approved, or a
     real send error) - caller falls back to plain text in that case,
     same pattern as agent/connections/google.py's send_connect_prompt.
+    On the website nothing goes to WhatsApp (None): the fallback text is
+    the reply, in the web chat where the user asked.
     """
+    if on_web():
+        return None
     async with db_manager.session() as session:
         user = await session.get(User, user_id)
     if user is None or not user.phone_number:

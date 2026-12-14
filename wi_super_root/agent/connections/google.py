@@ -22,6 +22,7 @@ from wi_common.db.session import db_manager
 from wi_common.google import GoogleOAuthManager
 from wi_common.security.whatsapp_signing import mint_token
 from wi_meta import MetaWhatsAppClient, MetaWhatsAppConfig
+from wi_super_root.agent.memory.chat.threads import on_web
 from wi_super_root.config import get_settings
 
 logger = logging.getLogger("wi_super_root.agent.connections.google")
@@ -184,7 +185,12 @@ async def send_connect_prompt(user_id: uuid.UUID) -> str | None:
     only append a path suffix to its approved base URL, which put the token
     in the path. This is always sent in reply to the user's own message, so
     it is inside the 24-hour window and needs no template.
+
+    On the website nothing goes to WhatsApp (None): callers' plain-text
+    link is the reply, in the web chat where the user asked.
     """
+    if on_web():
+        return None
     async with db_manager.session() as session:
         user = await session.get(User, user_id)
     if user is None or not user.phone_number:

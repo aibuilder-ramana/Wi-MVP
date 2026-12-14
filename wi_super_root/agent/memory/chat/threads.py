@@ -48,6 +48,12 @@ def thread_id_for(user_id: uuid.UUID) -> str:
     return str(user_id)
 
 
+def on_web() -> bool:
+    """This turn is on the website: its reply goes back to the page, nothing is sent on WhatsApp."""
+    current = _channel.get()
+    return current is not None and current.name == WEB
+
+
 def current_web_chat() -> uuid.UUID | None:
     current = _channel.get()
     return current.chat_id if current is not None and current.name == WEB else None
