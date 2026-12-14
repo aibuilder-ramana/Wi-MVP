@@ -35,7 +35,15 @@ def _headers(user_id: uuid.UUID) -> dict[str, str]:
     return {**service_headers(), USER_ID_HEADER: str(user_id), REQUEST_ID_HEADER: current_trace_id() or uuid.uuid4().hex}
 
 
-async def suggest(user_id: uuid.UUID, question: str, answer: str) -> ExpertCard | None:
+class NoFit:
+    """wi-expert answered: no listed expert fits this question (not a failure)."""
+
+
+NO_FIT = NoFit()
+
+
+async def suggest(user_id: uuid.UUID, question: str, answer: str) -> ExpertCard | NoFit | None:
+    """The card, NO_FIT when wi-expert found nobody, or None when it couldn't be asked."""
     try:
         response = await get_client().post(EXPERT_SUGGEST_PATH, headers=_headers(user_id), timeout=_SUGGEST_TIMEOUT,
                                            json={"question": question[:4000], "answer": answer[:20000]})
@@ -43,7 +51,7 @@ async def suggest(user_id: uuid.UUID, question: str, answer: str) -> ExpertCard 
             logger.warning("expert card refused", extra={"status": response.status_code})
             return None
         body = response.json()
-        return None if body is None else ExpertCard.model_validate(body)
+        return NO_FIT if body is None else ExpertCard.model_validate(body)
     except (httpx.HTTPError, ValueError, ValidationError) as error:
         logger.warning("expert card unavailable", extra={"error": type(error).__name__})
         return None

@@ -17,6 +17,7 @@ export type WiChatMessage = {
   used?: boolean;
   error?: boolean;
   expert?: ExpertCard;
+  noExpert?: string;
 };
 
 let counter = 0;

@@ -6,7 +6,8 @@ criticality score at the threshold, a plan or a possible emergency), wi-expert
 picks the listed expert who fits the complete question, or none, and opens
 (or reuses) the user's one chat with that expert with the question in it. The
 WhatsApp message names them, says why they fit and the price, and links into
-that chat (a short link that signs the user in, /c/{token}).
+that chat (a short link that signs the user in, /c/{token}). When nobody
+listed fits: NO_EXPERT_YET ("stay tuned").
 
 Any failure is no message: the user already has their answer. Never logs
 the question or the answer.
@@ -17,7 +18,7 @@ import uuid
 import httpx
 from pydantic import ValidationError
 
-from wi_common.security.gate import EXPERT_SUGGEST_PATH, USER_ID_HEADER, ExpertCard
+from wi_common.security.gate import EXPERT_SUGGEST_PATH, NO_EXPERT_YET, USER_ID_HEADER, ExpertCard
 from wi_common.security.service_auth import service_headers
 from wi_super_root.config import get_settings
 
@@ -41,7 +42,8 @@ def message(card: ExpertCard, link: str) -> str:
 
 
 async def offer(user_id: uuid.UUID, question: str, answer: str) -> str | None:
-    """The message to send after the answer, or None (no fit, nothing listed, or a failure)."""
+    """The message to send after the answer: the expert, NO_EXPERT_YET when
+    none fits, or None (not configured, or a failure)."""
     base = get_settings().app.expert_server_url.strip().rstrip("/")
     if not base or not question.strip() or not answer.strip():
         return None
@@ -49,8 +51,10 @@ async def offer(user_id: uuid.UUID, question: str, answer: str) -> str | None:
         async with httpx.AsyncClient(base_url=base, timeout=_TIMEOUT) as client:
             picked = await client.post(EXPERT_SUGGEST_PATH, json={"question": question[:4000], "answer": answer[:20000]},
                                        headers={**service_headers(), USER_ID_HEADER: str(user_id)})
-            if picked.status_code != 200 or picked.json() is None:
+            if picked.status_code != 200:
                 return None
+            if picked.json() is None:
+                return NO_EXPERT_YET        # nobody listed fits: say so (owner, 2026-12-15)
             card = ExpertCard.model_validate(picked.json())
             if card.chat_id is None:
                 return None

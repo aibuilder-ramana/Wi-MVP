@@ -27,6 +27,7 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
 from wi_common.db.models import User
+from wi_common.security.gate import NO_EXPERT_YET
 from wi_common.security.service_auth import service_headers
 
 from ..auth import guest, rate_limit
@@ -157,7 +158,10 @@ async def _attach_card(reply: dict[str, Any], user: User, question: str, stored:
     if not answer:
         return
     card = await expert_cards.suggest(user.id, question, answer)
-    if card is not None:
+    if isinstance(card, expert_cards.NoFit):
+        # Important enough for an expert, but none is listed for it yet.
+        messages[-1]["no_expert"] = NO_EXPERT_YET
+    elif card is not None:
         messages[-1]["expert"] = expert_cards.card_json(card)
 
 

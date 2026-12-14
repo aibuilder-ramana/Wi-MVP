@@ -168,7 +168,7 @@ export default function WiChat() {
       setMessages((m) => [...m, { key: nextKey(), role: "user", text: shown }]);
       try {
         const reply = await sendToWi(text);
-        const next = [...messagesRef.current, ...reply.messages.map((r) => ({ key: nextKey(), role: "wi" as const, text: r.text, buttons: r.buttons, expert: r.expert }))];
+        const next = [...messagesRef.current, ...reply.messages.map((r) => ({ key: nextKey(), role: "wi" as const, text: r.text, buttons: r.buttons, expert: r.expert, noExpert: r.no_expert }))];
         setMessages(next);
         // A recommendation opens a chat with that expert: the menu's Experts shows it now.
         if (reply.messages.some((r) => r.expert?.chat_id)) window.dispatchEvent(new Event(EXPERT_CHATS_CHANGED));
@@ -252,6 +252,11 @@ export default function WiChat() {
           </div>
         )}
         {m.expert && <ExpertMatch card={m.expert} />}
+        {m.noExpert && !m.expert && (
+          <p className="caption m-0 max-w-[560px] rounded-xl border border-border-subtle bg-surface-card px-4 py-3 text-text-secondary">
+            {m.noExpert}
+          </p>
+        )}
         {!m.error && <CopyButton text={m.text} />}
       </div>
     );
