@@ -101,8 +101,9 @@ export function verifyWhatsappCode(phoneNumber: string, code: string): Promise<{
   return apiJson<{ status: string; merged: boolean }>("/api/me/whatsapp/verify", "POST", { phone_number: phoneNumber, code });
 }
 
-export async function getWiHistory(conversation: string): Promise<WiHistoryMessage[]> {
-  const data = await apiFetch<{ messages: WiHistoryMessage[] }>(`/api/chat/messages?conversation=${encodeURIComponent(conversation)}`);
+/** The web chat's latest messages: the user's one chat with Wi on the website (WhatsApp is separate). */
+export async function getWiHistory(): Promise<WiHistoryMessage[]> {
+  const data = await apiFetch<{ messages: WiHistoryMessage[] }>("/api/chat/messages");
   return data.messages;
 }
 

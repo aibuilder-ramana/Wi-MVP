@@ -13,8 +13,7 @@ import {
   LogOutIcon,
   PanelLeftCloseIcon,
   PanelLeftOpenIcon,
-  PlusIcon,
-  SearchIcon,
+  MessageCircleIcon,
   PlugIcon,
   SettingsIcon,
   SmartphoneIcon,
@@ -25,7 +24,6 @@ import { GOOGLE_SIGN_IN, signOut, type ChatMe } from "@/lib/api/wi";
 import { EXPERT_CHATS_CHANGED, expertChatHref, getExpertChats, type ExpertChatSummary } from "@/lib/api/experts";
 import { ChatterProvider, isMember, useChatter } from "./ChatterContext";
 import { ChatStoreProvider } from "./ChatStore";
-import { ProblemsList } from "./ProblemsList";
 import { TitleContext, type ShellTitle } from "./ShellTitle";
 import { useWaiting, WaitingProvider } from "./WaitingContext";
 
@@ -186,9 +184,7 @@ function Menu({
   const experts = useExpertChats(member);
   const pathname = usePathname();
   const search = useExpertParam();
-  // Search chats: filters the Problems (by name) and what is waiting.
-  const [query, setQuery] = useState("");
-  const shownItems = query.trim() ? items.filter((i) => i.title.toLowerCase().includes(query.trim().toLowerCase())) : items;
+  const shownItems = items;
   const shownExperts = experts;
   return (
     <nav aria-label="Main" className={cn("flex h-full flex-col gap-5 py-3", collapsed ? "items-center px-2" : "px-3")}>
@@ -210,43 +206,9 @@ function Menu({
         </div>
       )}
 
-      {collapsed ? (
-        <Link
-          href="/"
-          onClick={onNavigate}
-          aria-label="New problem"
-          title="New problem"
-          className="relative flex size-9 items-center justify-center rounded-md border border-border-control bg-surface-card text-ink no-underline hover:bg-surface-subtle"
-        >
-          <PlusIcon size={16} />
-          {member && items.length > 0 && (
-            <span className="absolute -right-0.5 -top-0.5 size-2 rounded-pill bg-brand-blue" aria-label={`${items.length} waiting on you`} />
-          )}
-        </Link>
-      ) : (
-        <div className="-mt-2.5 flex flex-col gap-2.5">
-          {/* A new problem: an empty chat; the first message creates it (and names it). */}
-          <Link
-            href="/"
-            onClick={onNavigate}
-            className="flex h-10 items-center gap-2 rounded-md border border-border-control bg-surface-card px-3 text-sm font-medium text-ink no-underline hover:bg-surface-subtle hover:text-ink lg:h-9"
-          >
-            <PlusIcon size={15} /> New problem
-          </Link>
-          {member && (
-            <label className="flex h-9 items-center gap-2 rounded-md px-2 text-text-muted lg:h-8">
-              <SearchIcon size={15} />
-              <span className="sr-only">Search chats</span>
-              <input
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search chats"
-                className="min-w-0 flex-1 border-0 bg-transparent text-sm text-ink outline-none placeholder:text-text-muted"
-              />
-            </label>
-          )}
-        </div>
-      )}
+      <ul className={cn("m-0 flex list-none flex-col gap-px p-0", collapsed && "items-center")}>
+        <NavRow href="/" label="Chat with Wi" Icon={MessageCircleIcon} collapsed={collapsed} onNavigate={onNavigate} badge={member ? items.length : 0} />
+      </ul>
 
       {member && !collapsed && shownItems.length > 0 && (
         <section aria-label="Waiting on you" className="flex flex-col gap-px">
@@ -269,7 +231,6 @@ function Menu({
         </section>
       )}
 
-      {member && !collapsed && <ProblemsList query={query} onNavigate={onNavigate} />}
 
       {member && !collapsed && shownExperts.length > 0 && (
         <section aria-label="Experts" className="flex flex-col gap-px">
@@ -456,8 +417,7 @@ function Frame({ children }: { children: ReactNode }) {
 
 /** The chat store, reading the web chats list once the user is a member. */
 function MemberChatStore({ children }: { children: ReactNode }) {
-  const { me } = useChatter();
-  return <ChatStoreProvider enabled={isMember(me)}>{children}</ChatStoreProvider>;
+  return <ChatStoreProvider>{children}</ChatStoreProvider>;
 }
 
 export function WiShell({ children }: { children: ReactNode }) {

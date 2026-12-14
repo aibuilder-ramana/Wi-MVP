@@ -32,7 +32,7 @@ def test_a_visitor_gets_the_chat_or_the_welcome_page(http):
     # ("New problem") rather than the message box.
     response = http.get(f"{URLS['web']}/")
     assert response.status_code == 200 and any(
-        marker in response.text for marker in ("New problem", "Message Wi", "Welcome to Wi"))
+        marker in response.text for marker in ("Message Wi", "Chat with Wi", "Welcome to Wi"))
     me = http.get(f"{URLS['web']}/api/chat/me")
     assert me.status_code == 401 or me.json()["kind"] == "visitor"
 

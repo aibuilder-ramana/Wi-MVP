@@ -139,6 +139,11 @@ def endpoint(monkeypatch):
     monkeypatch.setattr(api, "get_agent_graph", lambda: object())
     monkeypatch.setattr(api.memory_context, "load_thread", load_thread)
     monkeypatch.setattr(api.open_items, "waiting_list", waiting)
+
+    async def the_one(user_id):        # the user's one web chat, from the fake rows
+        return next((c.id for c in state.chats.values() if c.user_id == user_id), None)
+
+    monkeypatch.setattr(api, "_the_web_chat", the_one)
     return state
 
 
@@ -154,6 +159,19 @@ async def test_a_first_message_makes_a_new_chat_named_from_it(endpoint):
     assert out["chat"]["id"] == str(chat.id) and chat.channel == "web" and not chat.title_by_user
     assert chat.title == "my lower back hurts after sitting all…"
     assert endpoint.asked == ["my lower back hurts after sitting all day at my desk"] and endpoint.answered_in == chat.id
+
+
+async def test_the_website_has_one_chat_every_message_without_a_chat_goes_into_it(endpoint, monkeypatch):
+    """Owner, 2026-12-15: one chat on the website (WhatsApp is separate)."""
+    async def the_one(user_id):
+        return next((c.id for c in endpoint.chats.values() if c.user_id == user_id), None)
+
+    monkeypatch.setattr(api, "_the_web_chat", the_one)
+    first = await api.web_message(api.WebMessageRequest(user_id=endpoint.user.id, text="my back hurts"))
+    await api.web_message(api.WebMessageRequest(user_id=endpoint.user.id, text="and my neck"))
+    assert len(endpoint.chats) == 1 and endpoint.answered_in == uuid.UUID(first["chat"]["id"])
+    await api.web_history(endpoint.user.id)
+    assert endpoint.threads_read == [f"web-{first['chat']['id']}"]
 
 
 async def test_a_message_in_a_chat_goes_into_that_chat_and_someone_elses_is_404(endpoint):
