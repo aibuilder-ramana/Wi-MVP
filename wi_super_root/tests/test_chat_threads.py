@@ -95,3 +95,57 @@ async def test_merging_reads_the_whatsapp_conversation(monkeypatch):
     monkeypatch.setattr(agent_graph, "get_agent_graph", lambda *a: object())
     await accounts._thread_words(USER)
     assert read == [str(USER)]
+
+
+
+async def test_a_connect_prompt_asked_for_on_the_web_stays_in_the_web_chat(monkeypatch):
+    """LinkedIn / Google not connected: on the website the prompt is the web
+    reply, never a WhatsApp message (owner, 2026-12-15)."""
+    from langchain_core.messages import ToolMessage
+
+    from wi_super_root.agent.connections import google, linkedin, linkedin_tool
+
+    sent = []
+
+    class Client:
+        def send_template(self, *args):
+            sent.append("template")
+
+        def send_cta_url_button(self, *args):
+            sent.append("button")
+            return "wamid"
+
+    class Session:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+        async def get(self, model, key):
+            return SimpleNamespace(phone_number="+14155550100")
+
+    async def nothing_stored(user_id):
+        return None
+
+    async def link(user_id):
+        return "https://beta.getwi.app/connect/x"
+
+    for module in (linkedin, google):
+        monkeypatch.setattr(module, "_whatsapp_client", Client())
+        monkeypatch.setattr(module.db_manager, "session", lambda: Session())
+    monkeypatch.setattr(google, "build_connect_link", link)
+    monkeypatch.setattr(linkedin_tool, "get_stored_linkedin_context", nothing_stored)
+
+    with threads.on_channel(threads.WEB, CHAT):
+        assert await linkedin.send_linkedin_connect_prompt(USER) is None
+        assert await google.send_connect_prompt(USER) is None
+        reply = await linkedin_tool.career_context.ainvoke(
+            {"type": "tool_call", "id": "1", "name": "career_context", "args": {}},
+            config={"configurable": {"user_id": USER}})
+    assert sent == []
+    assert isinstance(reply, ToolMessage) and "linkedin.com/in/me" in reply.content
+    assert reply.artifact == {"kind": linkedin_tool.LINKEDIN_ARTIFACT_KIND, "text": reply.content}
+
+    assert await google.send_connect_prompt(USER) is not None             # outside a turn: WhatsApp
+    assert sent == ["button"]

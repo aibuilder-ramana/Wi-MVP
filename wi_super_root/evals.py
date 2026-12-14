@@ -19,6 +19,7 @@ Run: python3 -m wi_super_root.evals (also runs evals_reply_router.py, the
 answer-phrasing cases for the one yes/no step)
 """
 import asyncio
+import contextlib
 import uuid
 from dataclasses import dataclass, field
 from typing import Any, List, Optional
@@ -33,6 +34,7 @@ from wi_super_root import evals_reply_router
 from wi_super_root.agent import graph as graph_module
 from wi_super_root.agent.graph import get_agent_graph
 from wi_super_root.agent.memory.chat.checkpoints import close_checkpointer, init_checkpointer
+from wi_super_root.agent.memory.chat.threads import WEB, on_channel
 
 USER_ID = uuid.UUID("d15247a2-f4da-468b-b3f0-a7d377653d6a")
 FROM_NUMBER = "+10000000000"
@@ -67,6 +69,9 @@ class Turn:
     # The account's WhatsApp number for this turn; "" = a website account
     # without one (signed in with Google, or a guest).
     from_number: str = FROM_NUMBER
+    # Asked on the website (its own web chat thread): anything a tool would
+    # send on WhatsApp is the web reply instead.
+    web: bool = False
 
 
 @dataclass
@@ -90,6 +95,12 @@ CASES: list[EvalCase] = [
         # was a bad test case, not a bug).
         Turn("What's today's weather forecast in Tokyo?",
              expect_any_of=["get_answer"]),
+    ]),
+    EvalCase("linkedin_prompt_on_the_web_stays_on_the_web", [
+        # Owner, 2026-12-15: asked on the website, "connect LinkedIn" is the web
+        # reply (the profile link), not a WhatsApp template.
+        Turn("Based on my work experience, should I switch to product management?",
+             expect_any_of=["career_context"], expect_in_answer="linkedin.com/in/me", web=True),
     ]),
     EvalCase("advice_goes_to_get_answer", [
         # One answer tool: the criticality score inside it decides research
@@ -243,7 +254,14 @@ async def _run_turn(turn: Turn) -> dict[str, Any]:
     message = turn.message
     if (note := (await graph_module._route(graph, USER_ID, message))[0].note()) is not None:
         message = f"{note} {message}"
-    result = await graph.ainvoke(
+    channel = on_channel(WEB, uuid.uuid4()) if turn.web else contextlib.nullcontext()
+    with channel:
+        result = await _invoke(graph, message, from_number)
+    return _score(turn, result)
+
+
+async def _invoke(graph: Any, message: str, from_number: str) -> dict[str, Any]:
+    return await graph.ainvoke(
         # A known time zone, like every real user (their setting, Google
         # Calendar or their phone's country - user/timezone.py): without one
         # the agent asks "which city are you in?" before any calendar or
@@ -252,6 +270,9 @@ async def _run_turn(turn: Turn) -> dict[str, Any]:
          "timezone": "Asia/Kolkata"},
         config={"configurable": {"user_id": USER_ID, "from_number": from_number, "thread_id": str(uuid.uuid4())}},
     )
+
+
+def _score(turn: Turn, result: dict[str, Any]) -> dict[str, Any]:
     tools_called = [
         tc["name"]
         for msg in result["messages"]
