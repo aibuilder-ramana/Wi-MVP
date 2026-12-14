@@ -23,9 +23,6 @@ from wi_super_root.config import get_settings
 USER = uuid.uuid4()
 PROFILE = "Lives in Pune, India."
 
-# The plan offer's buttons carry its open item's id (waiting/open_items.py; tests get ref 0123abcd).
-OFFER_WITH_IDS = {"text": plan.OFFER_TEXT, "buttons": [{"id": "oi:0123abcd:m", "title": "Make it a plan"},
-                                                       {"id": "oi:0123abcd:n", "title": "No thanks"}]}
 
 
 def _m(fact, changes, cost, ask, assume, options=()):
@@ -298,7 +295,7 @@ async def test_after_the_answers_research_gets_what_to_assume(world):
                                      "family trip")
     text, artifact = await _get_answer("Plan a family holiday to Kerala")
     assert artifact == {"kind": answers_run.RESEARCH_ARTIFACT_KIND, "text": text,
-                        "question": "Plan a family holiday to Kerala", "follow_up": OFFER_WITH_IDS}
+                        "question": "Plan a family holiday to Kerala"}   # no plan offer
     assert world["scored"] == ["Plan a family holiday to Kerala"]   # scored once, on the complete question
     details = world["research"][0][1]
     assert details.startswith("[details they gave: destination: Kerala | not given - assume and say so")
@@ -325,14 +322,19 @@ async def test_a_simple_fact_asks_nothing_and_gets_no_plan_offer(world):
     assert await _get_answer("best time to visit Goa?") == ("Goa", None)
 
 
-async def test_a_low_score_goal_gets_the_quick_answer_and_still_the_plan_offer(world):
+async def test_a_low_score_goal_gets_the_quick_answer_and_no_plan_offer(world):
+    """Owner, 2026-12-15: no [Make it a plan] button after an answer."""
     world["score"] = 0.3                                                # no research
     world["check"] = clarify_question.parse(_raw("interview prep", "goal", answers=True), "x", "", "interview prep")
-    text, artifact = await _get_answer("prepare for system design interviews")
-    assert artifact == {"kind": answers_run.ANSWER_ARTIFACT_KIND, "text": "Goa",
-                        "question": "prepare for system design interviews",
-                        "follow_up": OFFER_WITH_IDS}
+    assert await _get_answer("prepare for system design interviews") == ("Goa", None)
     assert "not given - assume and say so" in world["quick"][0]
+
+
+async def test_a_researched_goal_gets_no_plan_offer_either(world):
+    world["score"] = 0.9
+    world["check"] = clarify_question.parse(_raw("interview prep", "goal", answers=True), "x", "", "interview prep")
+    _, artifact = await _get_answer("prepare for system design interviews")
+    assert artifact["kind"] == answers_run.RESEARCH_ARTIFACT_KIND and "follow_up" not in artifact
 
 
 async def test_make_it_a_plan_researches_whatever_the_score_and_sets_a_weekly_check_in(world):
@@ -407,12 +409,13 @@ def test_different_ready_made_replies_in_a_turn_still_all_go_out():
 
 # --- buttons: the plan offer goes out as its own message, taps come back as words ---
 
-def test_the_plan_offer_is_its_own_message_with_buttons():
+def test_a_follow_up_is_its_own_message_with_buttons():
+    """Offers already sent keep working; a follow_up still goes out as its own message."""
+    offer = {"text": "Want to turn this into a plan Wi tracks with you?", "buttons": [plan.MAKE_PLAN, plan.NO_PLAN]}
     answer = ToolMessage("a", tool_call_id="t", name="get_answer", artifact={
-        "kind": answers_run.ANSWER_ARTIFACT_KIND, "text": "Here's how to prepare...",
-        "follow_up": plan.offer("goal", False, False)})
+        "kind": answers_run.ANSWER_ARTIFACT_KIND, "text": "Here's how to prepare...", "follow_up": offer})
     reply = graph_module.reply_from_result({"messages": [HumanMessage("prepare for system design"), answer]})
-    assert [m.text for m in reply.messages] == ["Here's how to prepare...", plan.OFFER_TEXT]
+    assert [m.text for m in reply.messages] == ["Here's how to prepare...", offer["text"]]
     assert [b["title"] for b in reply.messages[1].buttons] == ["Make it a plan", "No thanks"]
 
 
