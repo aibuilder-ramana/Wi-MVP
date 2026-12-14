@@ -722,10 +722,10 @@ def _not_sent(_to: str, _text: str) -> str | None:
     return None
 
 
-async def answer_on_web(user: User, body: str) -> AgentReply:
-    """See _answer_on_web: the whole turn runs on the website's own
+async def answer_on_web(user: User, body: str, chat_id: uuid.UUID | None = None) -> AgentReply:
+    """See _answer_on_web: the whole turn runs in that web chat's own
     conversation (memory/chat/threads.py)."""
-    with on_channel(WEB):
+    with on_channel(WEB, chat_id):
         return await _answer_on_web(user, body)
 
 

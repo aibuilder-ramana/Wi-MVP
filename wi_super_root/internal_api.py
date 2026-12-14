@@ -37,10 +37,10 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException
 from langchain_core.messages import BaseMessage, HumanMessage, ToolMessage
 from pydantic import BaseModel, Field
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from wi_common.db.models import User
+from wi_common.db.models import Problem, User
 from wi_common.db.session import db_manager
 from wi_common.security.service_auth import require_service_token
 from wi_common.utils.phone import find_user_by_phone, phone_digits
@@ -261,6 +261,36 @@ WEB_HISTORY_LIMIT = 80          # messages the page shows when it opens
 class WebMessageRequest(BaseModel):
     user_id: uuid.UUID
     text: str = Field(min_length=1, max_length=4000)
+    # The web chat it goes into; none: a new chat (a new problem), named from this message.
+    chat_id: uuid.UUID | None = None
+
+
+class WebChatRename(BaseModel):
+    title: str = Field(min_length=1, max_length=120)
+
+
+TITLE_WORDS = 7
+
+
+def first_title(text_: str) -> str:
+    """A new chat's name until Wi (or the user) names it: the message's first words."""
+    words = " ".join(text_.split()).split(" ")
+    short = " ".join(words[:TITLE_WORDS])
+    return (short + ("…" if len(words) > TITLE_WORDS else ""))[:120] or "New problem"
+
+
+def _chat_out(p: Problem) -> dict[str, object]:
+    return {"id": str(p.id), "title": p.title, "title_by_user": p.title_by_user, "status": p.status,
+            "plan": p.plan or [], "last_message_at": p.last_message_at.isoformat(),
+            "solved_at": p.solved_at.isoformat() if p.solved_at else None}
+
+
+async def _own_web_chat(user_id: uuid.UUID, chat_id: uuid.UUID) -> Problem:
+    async with db_manager.session() as session:
+        chat = await session.get(Problem, chat_id)
+    if chat is None or chat.user_id != user_id or chat.channel != "web":
+        raise HTTPException(status_code=404, detail="no such chat")
+    return chat
 
 
 async def _web_user(user_id: uuid.UUID) -> User:
@@ -277,23 +307,69 @@ def _web_messages(reply: AgentReply) -> list[dict[str, object]]:
 
 @router.post("/web/messages", response_model=dict)
 async def web_message(body: WebMessageRequest) -> dict[str, object]:
-    """A message typed (or a button tapped) on the website: answered by the
-    agent in the user's one conversation and returned - nothing is sent on
-    WhatsApp (turns.answer_on_web)."""
+    """A message typed (or a button tapped) on the website, in one of the
+    user's web chats - or, with no chat, a new one (a new problem) named from
+    this message. Answered by the agent in that chat's own conversation and
+    returned; nothing is sent on WhatsApp (turns.answer_on_web)."""
     user = await _web_user(body.user_id)
-    logger.info("web message", extra={"user_id": str(user.id), "tap": open_items.parse_tap(body.text) is not None})
-    reply = await answer_on_web(user, body.text.strip())
+    text_ = body.text.strip()
+    if body.chat_id is None:
+        async with db_manager.session() as session:
+            chat = Problem(user_id=user.id, channel="web", title=first_title(text_), title_by_user=False,
+                           status="understood", plan=[], last_message_at=datetime.now(UTC))
+            session.add(chat)
+            await session.flush()
+            chat_id = chat.id
+    else:
+        chat_id = (await _own_web_chat(user.id, body.chat_id)).id
+    logger.info("web message", extra={"user_id": str(user.id), "tap": open_items.parse_tap(text_) is not None})
+    reply = await answer_on_web(user, text_, chat_id)
+    chat_info: dict[str, object] = {"id": str(chat_id)}
+    async with db_manager.session() as session:
+        found = await session.get(Problem, chat_id)
+        if found is not None:
+            found.last_message_at = datetime.now(UTC)
+            chat_info = _chat_out(found)
     # recommend_expert: get_answer decided "research" (after clarification): the web asks for an expert.
-    return {"messages": _web_messages(reply), "recommend_expert": reply.researched,
+    return {"messages": _web_messages(reply), "chat": chat_info, "recommend_expert": reply.researched,
             "question": reply.question if reply.researched else ""}
 
 
-@router.get("/web/messages/{user_id}", response_model=dict)
-async def web_history(user_id: uuid.UUID) -> dict[str, object]:
-    """The conversation's latest messages, the user's and Wi's words only
-    (tool calls, results and button ids left out), oldest first."""
+@router.get("/web/chats/{user_id}", response_model=dict)
+async def web_chats(user_id: uuid.UUID) -> dict[str, object]:
+    """The user's web chats - their problems on the website - most recently active first."""
     await _web_user(user_id)
-    found = memory_context.exchanges(await memory_context.load_thread(get_agent_graph(), threads.thread_id_for(user_id, threads.WEB)))
+    async with db_manager.session() as session:
+        rows = (await session.execute(
+            select(Problem).where(Problem.user_id == user_id, Problem.channel == "web")
+            .order_by(Problem.last_message_at.desc()).limit(200)
+        )).scalars().all()
+    return {"chats": [_chat_out(p) for p in rows]}
+
+
+@router.patch("/web/chats/{user_id}/{chat_id}", response_model=dict)
+async def rename_web_chat(user_id: uuid.UUID, chat_id: uuid.UUID, body: WebChatRename) -> dict[str, object]:
+    """The user names a chat themselves: Wi never renames it after that."""
+    await _own_web_chat(user_id, chat_id)
+    async with db_manager.session() as session:
+        chat = await session.get(Problem, chat_id)
+        assert chat is not None  # noqa: S101 - checked just above
+        chat.title = " ".join(body.title.split())[:120]
+        chat.title_by_user = True
+        out = _chat_out(chat)
+    return out
+
+
+@router.get("/web/messages/{user_id}", response_model=dict)
+async def web_history(user_id: uuid.UUID, chat: uuid.UUID | None = None) -> dict[str, object]:
+    """One web chat's latest messages, the user's and Wi's words only (tool
+    calls, results and button ids left out), oldest first. No chat: none (a
+    new chat starts empty)."""
+    await _web_user(user_id)
+    if chat is None:
+        return {"messages": []}
+    await _own_web_chat(user_id, chat)
+    found = memory_context.exchanges(await memory_context.load_thread(get_agent_graph(), threads.web_thread(chat)))
     shown = [e for e in found if not (e.role == "user" and open_items.parse_tap(e.text))]
     return {"messages": [{"role": e.role, "text": e.text, "at": e.at.isoformat() if e.at else None}
                          for e in shown[-WEB_HISTORY_LIMIT:]]}
@@ -345,8 +421,13 @@ async def delete_account_everywhere(user: User | None, phone_number: str | None)
         await session.commit()
     if user is None:
         return {"status": "ok", "had_account": False}
-    for thread in threads.all_threads(user.id):          # the WhatsApp and the website conversation
-        await get_checkpointer().adelete_thread(thread)
+    # The WhatsApp conversation and every web chat's (threads.py).
+    await get_checkpointer().adelete_thread(str(user.id))
+    async with db_manager.session() as session:
+        chats = (await session.execute(
+            select(Problem.id).where(Problem.user_id == user.id, Problem.channel == "web"))).scalars().all()
+    for chat_id in chats:
+        await get_checkpointer().adelete_thread(threads.web_thread(chat_id))
     await get_graph_service().delete_user(user.id)
     async with db_manager.session() as session:
         await session.execute(text("DELETE FROM users WHERE id = :uid"), {"uid": str(user.id)})

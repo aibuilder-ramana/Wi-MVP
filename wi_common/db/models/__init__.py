@@ -91,6 +91,7 @@ from .operational import (
     LLMUsageDaily,
     QueryEvent,
 )
+from .problem import PROBLEM_CHANNELS, PROBLEM_STATUSES, Problem, ProblemMessage
 from .swiggy_connection import SwiggyConnection
 from .sync_state import ConnectorSyncState
 from .topic_alias import TopicAlias
@@ -99,6 +100,10 @@ from .user import User
 from .waitlist import WaitlistEntry
 
 __all__ = [
+    "PROBLEM_CHANNELS",
+    "PROBLEM_STATUSES",
+    "Problem",
+    "ProblemMessage",
     "ExpertSuggestion",
     "AuthLoginCode",
     "AuthRateLimit",

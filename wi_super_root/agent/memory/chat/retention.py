@@ -155,8 +155,15 @@ async def compact_thread(user_id: uuid.UUID, now: datetime, thread_id: str | Non
 
 
 def _is_account_thread(thread_id: str) -> bool:
-    """An account's thread, on WhatsApp or the website (threads.py)."""
-    return threads.account_of(thread_id) is not None
+    """An account's WhatsApp thread or one of its web chats (threads.py)."""
+    return threads.whatsapp_account_of(thread_id) is not None or threads.web_chat_of(thread_id) is not None
+
+
+async def _web_chat_owner(chat_id: uuid.UUID) -> uuid.UUID | None:
+    async with db_manager.session() as session:
+        owner: uuid.UUID | None = (await session.execute(
+            text("SELECT user_id FROM problems WHERE id = :id"), {"id": chat_id})).scalar_one_or_none()
+    return owner
 
 
 async def _threads() -> list[tuple[str, datetime]]:
@@ -180,13 +187,15 @@ async def _sweep_threads(now: datetime) -> dict[str, int]:
             elif last_active > now - _IDLE:
                 outcome = "active"
             else:
-                account = threads.account_of(thread_id)
-                if account is None:
-                    outcome = "failed"
-                elif thread_id == str(account):
-                    outcome = await compact_thread(account, now)               # WhatsApp
+                account = threads.whatsapp_account_of(thread_id)
+                chat = threads.web_chat_of(thread_id)
+                if account is not None:
+                    outcome = await compact_thread(account, now)                       # WhatsApp
+                elif chat is not None and (owner := await _web_chat_owner(chat)) is not None:
+                    outcome = await compact_thread(owner, now, thread_id)              # a web chat
                 else:
-                    outcome = await compact_thread(account, now, thread_id)    # the website
+                    await get_checkpointer().adelete_thread(thread_id)                 # a web chat that is gone
+                    outcome = "deleted"
         except Exception:
             # Not "thread": LogRecord reserves it, and logging raised inside
             # this handler, which stopped the whole sweep (2026-11-28).

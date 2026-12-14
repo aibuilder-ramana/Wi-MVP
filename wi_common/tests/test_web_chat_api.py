@@ -58,7 +58,7 @@ def test_a_message_goes_to_super_root_as_the_signed_in_user(signed_in, asha, sup
     assert response.status_code == 200 and response.json() == {"messages": [{"text": "Hi", "buttons": []}]}
     [request] = calls
     assert request.method == "POST" and request.url.path == "/internal/web/messages"
-    assert json.loads(request.content) == {"user_id": str(asha.id), "text": "book a table"}
+    assert json.loads(request.content) == {"user_id": str(asha.id), "text": "book a table", "chat_id": None}
     assert request.headers.get("x-service-token") == "test-token"
 
 
@@ -66,10 +66,13 @@ def test_a_message_goes_to_super_root_as_the_signed_in_user(signed_in, asha, sup
 def test_history_and_waiting_are_read_for_the_signed_in_user(signed_in, asha, super_root):
     calls, replies = super_root
     replies["body"] = {"messages": []}
-    assert signed_in.get("/api/chat/messages").status_code == 200
+    assert signed_in.get("/api/chat/messages").json() == {"messages": []}      # a new chat: nothing to ask
+    chat = "0b9a3f3e-2c1d-4c8f-9a7b-1e2d3c4b5a69"
+    assert signed_in.get(f"/api/chat/messages?conversation={chat}").status_code == 200
     replies["body"] = {"items": []}
     assert signed_in.get("/api/chat/waiting").json() == {"items": []}
     assert [c.url.path for c in calls] == [f"/internal/web/messages/{asha.id}", f"/internal/web/waiting/{asha.id}"]
+    assert calls[0].url.params["chat"] == chat
 
 
 @requires_db
@@ -166,7 +169,7 @@ def test_the_history_shows_the_card_again_under_the_same_answer(signed_in, asha,
     replies["body"] = {"messages": [{"role": "user", "text": "my back hurts", "at": None},
                                     {"role": "wi", "text": "Hi", "at": None},
                                     {"role": "wi", "text": "Something else", "at": None}]}
-    messages = signed_in.get("/api/chat/messages").json()["messages"]
+    messages = signed_in.get("/api/chat/messages?conversation=0b9a3f3e-2c1d-4c8f-9a7b-1e2d3c4b5a69").json()["messages"]
     assert [("expert" in m) for m in messages] == [False, True, False]
 
 
@@ -175,3 +178,33 @@ def test_an_unreachable_expert_server_never_breaks_the_chat(signed_in, asha, sup
     # The conftest's wi-expert answers 404 to the card routes.
     _researched(super_root[1])
     assert signed_in.post("/api/chat/messages", json={"text": "x"}).json() == {"messages": [{"text": "Hi", "buttons": []}]}
+
+
+
+# --- several web chats (one per problem) ------------------------------------------------------
+
+@requires_db
+def test_a_message_goes_into_the_chosen_chat(signed_in, asha, super_root):
+    calls, _ = super_root
+    chat = "0b9a3f3e-2c1d-4c8f-9a7b-1e2d3c4b5a69"
+    signed_in.post("/api/chat/messages", json={"text": "more", "conversation": chat})
+    assert json.loads(calls[-1].content)["chat_id"] == chat
+
+
+@requires_db
+def test_the_chats_are_listed_and_one_is_renamed_for_the_signed_in_user(signed_in, asha, super_root):
+    calls, replies = super_root
+    replies["body"] = {"chats": [{"id": "c1", "title": "Back pain"}]}
+    assert signed_in.get("/api/chat/conversations").json() == {"chats": [{"id": "c1", "title": "Back pain"}]}
+    chat = "0b9a3f3e-2c1d-4c8f-9a7b-1e2d3c4b5a69"
+    replies["body"] = {"id": chat, "title": "My back"}
+    assert signed_in.patch(f"/api/chat/conversations/{chat}", json={"title": "My back"}).json()["title"] == "My back"
+    assert [c.url.path for c in calls] == [f"/internal/web/chats/{asha.id}", f"/internal/web/chats/{asha.id}/{chat}"]
+    assert json.loads(calls[-1].content) == {"title": "My back"}
+
+
+@requires_db
+def test_someone_elses_chat_is_not_found(signed_in, asha, super_root):
+    _, replies = super_root
+    replies["status"], replies["body"] = 404, {"detail": "no such chat"}
+    assert signed_in.get("/api/chat/messages?conversation=0b9a3f3e-2c1d-4c8f-9a7b-1e2d3c4b5a69").status_code == 404

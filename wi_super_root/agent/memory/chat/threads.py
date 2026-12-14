@@ -1,53 +1,80 @@
 """Which conversation thread a turn reads and writes (owner, 2026-12-14: the
-website and WhatsApp are two conversations - WhatsApp can't show what was
-typed on the web).
+website and WhatsApp are separate conversations - WhatsApp can't show what
+was typed on the web - and the website has many chats, one per problem).
 
-    WhatsApp   thread_id = str(user_id)          (the account's thread since the start)
-    website    thread_id = "web-" + str(user_id)
+    WhatsApp      thread_id = str(user_id)          (the account's thread since the start)
+    a web chat    thread_id = "web-" + str(chat_id)  (the chat is a `problems` row, channel "web")
 
-Everything about the person stays shared, whichever channel it came from:
-preferences, memories, identity (agent/memory/ - Postgres, per user), the
-waiting list, reminders, expert chats and problems. Only the words of the
-conversation are per channel.
+A web chat's thread is keyed by the chat, not the user: who owns it is the
+problems row (so an account merge just moves the rows).
 
-The channel is set once for a turn (on_channel) and every thread read or
-write during it follows (thread_id_for); outside a turn it is WhatsApp.
+Everything about the person stays shared, whichever chat or channel it came
+from: preferences, memories, identity (agent/memory/ - Postgres, per user),
+the waiting list, reminders and expert chats. Only the words of each
+conversation are its own.
+
+The channel (and, on the web, the chat) is set once for a turn (on_channel)
+and every thread read or write during it follows (thread_id_for); outside a
+turn it is WhatsApp.
 """
 import contextlib
 import uuid
 from collections.abc import Iterator
 from contextvars import ContextVar
+from dataclasses import dataclass
 
 WEB, WHATSAPP = "web", "whatsapp"
 WEB_PREFIX = "web-"
 
-_channel: ContextVar[str] = ContextVar("wi_chat_channel", default=WHATSAPP)
+
+@dataclass(frozen=True)
+class Channel:
+    name: str = WHATSAPP
+    chat_id: uuid.UUID | None = None      # the web chat, on the website
 
 
-def thread_id_for(user_id: uuid.UUID, channel: str | None = None) -> str:
-    """The thread of `user_id` on `channel` (default: this turn's channel)."""
-    return f"{WEB_PREFIX}{user_id}" if (channel or _channel.get()) == WEB else str(user_id)
+_channel: ContextVar[Channel | None] = ContextVar("wi_chat_channel", default=None)   # None: WhatsApp
 
 
-def all_threads(user_id: uuid.UUID) -> tuple[str, str]:
-    """Both of the account's threads (account deletion removes both)."""
-    return thread_id_for(user_id, WHATSAPP), thread_id_for(user_id, WEB)
+def web_thread(chat_id: uuid.UUID) -> str:
+    return f"{WEB_PREFIX}{chat_id}"
 
 
-def account_of(thread_id: str) -> uuid.UUID | None:
-    """The account a thread belongs to, or None for anything else (the
-    pre-signup threads keyed by phone, removed 2026-12-06)."""
-    raw = thread_id[len(WEB_PREFIX):] if thread_id.startswith(WEB_PREFIX) else thread_id
+def thread_id_for(user_id: uuid.UUID) -> str:
+    """This turn's thread: the web chat's on the website, else the account's WhatsApp thread."""
+    current = _channel.get()
+    if current is not None and current.name == WEB and current.chat_id is not None:
+        return web_thread(current.chat_id)
+    return str(user_id)
+
+
+def current_web_chat() -> uuid.UUID | None:
+    current = _channel.get()
+    return current.chat_id if current is not None and current.name == WEB else None
+
+
+def web_chat_of(thread_id: str) -> uuid.UUID | None:
+    """The web chat a thread belongs to, or None (a WhatsApp or other thread)."""
+    if not thread_id.startswith(WEB_PREFIX):
+        return None
     try:
-        return uuid.UUID(raw)
+        return uuid.UUID(thread_id[len(WEB_PREFIX):])
+    except ValueError:
+        return None
+
+
+def whatsapp_account_of(thread_id: str) -> uuid.UUID | None:
+    """The account whose WhatsApp thread this is, or None."""
+    try:
+        return uuid.UUID(thread_id)
     except ValueError:
         return None
 
 
 @contextlib.contextmanager
-def on_channel(channel: str) -> Iterator[None]:
-    """Every thread read or write inside belongs to `channel`."""
-    token = _channel.set(channel)
+def on_channel(name: str, chat_id: uuid.UUID | None = None) -> Iterator[None]:
+    """Every thread read or write inside belongs to this channel (and web chat)."""
+    token = _channel.set(Channel(name, chat_id))
     try:
         yield
     finally:

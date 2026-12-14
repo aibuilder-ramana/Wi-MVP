@@ -68,7 +68,7 @@ def _quoted(name: str) -> str:
 
 
 async def _thread_words(from_id: uuid.UUID) -> list[BaseMessage]:
-    """The words of `from`'s conversation on this turn's channel (threads.py)."""
+    """The words of `from`'s WhatsApp conversation (outside a turn: threads.py)."""
     from wi_super_root.agent.graph import get_agent_graph  # noqa: PLC0415 - the graph only when merging
 
     found = memory_context.exchanges(await memory_context.load_thread(get_agent_graph(), threads.thread_id_for(from_id)))
@@ -151,12 +151,11 @@ async def merge(from_id: uuid.UUID, into_id: uuid.UUID) -> dict[str, Any]:
     if source is None or target is None:
         raise MergeRefused("no such account")
 
-    # Each conversation folds into the same channel's: WhatsApp into WhatsApp, the website into the website.
-    for channel in (threads.WHATSAPP, threads.WEB):
-        with threads.on_channel(channel):
-            words = await _thread_words(from_id)
-            if words:
-                await append_to_thread(into_id, target.phone_number or "", words)
+    # The WhatsApp conversation folds into the target's; web chats (keyed by
+    # chat, threads.py) move with their problems rows in _move_rows.
+    words = await _thread_words(from_id)
+    if words:
+        await append_to_thread(into_id, target.phone_number or "", words)
     moved = await _move_rows(from_id, into_id)
     await _copy_identity(from_id, into_id)
 

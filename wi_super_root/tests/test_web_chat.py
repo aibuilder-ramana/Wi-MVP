@@ -103,21 +103,32 @@ async def test_a_number_without_the_agent_is_told_so(web):
 
 @pytest.fixture
 def endpoint(monkeypatch):
-    state = SimpleNamespace(user=SimpleNamespace(id=uuid.uuid4(), phone_number=PHONE), asked=[], thread=[], waiting=[])
+    state = SimpleNamespace(user=SimpleNamespace(id=uuid.uuid4(), phone_number=PHONE), asked=[], thread=[], waiting=[],
+                            chats={}, threads_read=[])
 
     class _Session:
+        """Just enough of a session: the user, and the web chats (problems rows) by id."""
         async def get(self, model, key):
-            return state.user
+            return state.chats.get(key) if model is api.Problem else state.user
+
+        def add(self, obj):
+            obj.id = obj.id or uuid.uuid4()
+            state.chats[obj.id] = obj
+
+        async def flush(self):
+            return None
 
     @asynccontextmanager
     async def session():
         yield _Session()
 
-    async def answer(user, text):
+    async def answer(user, text, chat_id=None):
         state.asked.append(text)
+        state.answered_in = chat_id
         return AgentReply([OutboundMessage("Sure", [{"id": "oi:abcd1234:y", "title": "Yes"}]), OutboundMessage("More")])
 
     async def load_thread(graph, thread_id):
+        state.threads_read.append(thread_id)
         return state.thread
 
     async def waiting(user_id):
@@ -131,13 +142,29 @@ def endpoint(monkeypatch):
     return state
 
 
-async def test_a_web_message_returns_every_reply_message_with_buttons(endpoint):
-    body = api.WebMessageRequest(user_id=endpoint.user.id, text="  remind me to pay rent  ")
-    assert await api.web_message(body) == {"messages": [
+async def test_a_first_message_makes_a_new_chat_named_from_it(endpoint):
+    body = api.WebMessageRequest(user_id=endpoint.user.id, text="  my lower back hurts after sitting all day at my desk  ")
+    out = await api.web_message(body)
+    assert out["messages"] == [
         {"text": "Sure", "buttons": [{"id": "oi:abcd1234:y", "title": "Yes"}]},
         {"text": "More", "buttons": []},
-    ], "recommend_expert": False, "question": ""}
-    assert endpoint.asked == ["remind me to pay rent"]
+    ]
+    assert (out["recommend_expert"], out["question"]) == (False, "")
+    [chat] = endpoint.chats.values()
+    assert out["chat"]["id"] == str(chat.id) and chat.channel == "web" and not chat.title_by_user
+    assert chat.title == "my lower back hurts after sitting all…"
+    assert endpoint.asked == ["my lower back hurts after sitting all day at my desk"] and endpoint.answered_in == chat.id
+
+
+async def test_a_message_in_a_chat_goes_into_that_chat_and_someone_elses_is_404(endpoint):
+    first = await api.web_message(api.WebMessageRequest(user_id=endpoint.user.id, text="hi"))
+    chat_id = uuid.UUID(first["chat"]["id"])
+    await api.web_message(api.WebMessageRequest(user_id=endpoint.user.id, text="more", chat_id=chat_id))
+    assert endpoint.answered_in == chat_id and len(endpoint.chats) == 1
+    endpoint.chats[chat_id].user_id = uuid.uuid4()           # another user's chat
+    with pytest.raises(HTTPException) as err:
+        await api.web_message(api.WebMessageRequest(user_id=endpoint.user.id, text="x", chat_id=chat_id))
+    assert err.value.status_code == 404
 
 
 async def test_an_account_without_whatsapp_chats_too_and_an_unknown_one_is_404(endpoint):
@@ -151,16 +178,27 @@ async def test_an_account_without_whatsapp_chats_too_and_an_unknown_one_is_404(e
     assert err.value.status_code == 404
 
 
+async def _a_chat(endpoint) -> uuid.UUID:
+    return uuid.UUID((await api.web_message(api.WebMessageRequest(user_id=endpoint.user.id, text="hi")))["chat"]["id"])
+
+
+async def test_history_is_one_chats_own_conversation_and_a_new_chat_is_empty(endpoint):
+    assert await api.web_history(endpoint.user.id) == {"messages": []}
+    chat = await _a_chat(endpoint)
+    await api.web_history(endpoint.user.id, chat)
+    assert endpoint.threads_read == [f"web-{chat}"]
+
+
 async def test_history_shows_words_only_and_leaves_out_button_ids(endpoint):
     endpoint.thread = [HumanMessage("book a table"), AIMessage("Here's my plan"), HumanMessage("oi:abcd1234:y"),
                        AIMessage("Booked")]
-    messages = (await api.web_history(endpoint.user.id))["messages"]
+    messages = (await api.web_history(endpoint.user.id, await _a_chat(endpoint)))["messages"]
     assert [(m["role"], m["text"]) for m in messages] == [("user", "book a table"), ("wi", "Here's my plan"), ("wi", "Booked")]
 
 
 async def test_history_keeps_only_the_latest_messages(endpoint):
     endpoint.thread = [HumanMessage(f"m{i}") for i in range(api.WEB_HISTORY_LIMIT + 5)]
-    messages = (await api.web_history(endpoint.user.id))["messages"]
+    messages = (await api.web_history(endpoint.user.id, await _a_chat(endpoint)))["messages"]
     assert len(messages) == api.WEB_HISTORY_LIMIT and messages[-1]["text"] == f"m{api.WEB_HISTORY_LIMIT + 4}"
 
 
