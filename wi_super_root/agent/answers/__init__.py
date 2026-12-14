@@ -5,7 +5,7 @@ call:
     run.py          answer(): the steps, in order, until one has the reply
     steps/          one file per step (its __init__ lists the order):
                     already asked? -> clarify first -> score -> follow-up
-                    -> write the answer -> the plan offer
+                    -> write the answer
     criticality/    the wi-criticality score of the complete question
     write/          how the answer is written: research.py + exa.py (deep,
                     with sources) or web_search.py (the quick answer)

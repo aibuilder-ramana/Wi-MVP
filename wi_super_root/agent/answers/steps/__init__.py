@@ -7,7 +7,7 @@ stepNN_name.py (or stepNNb_ to slot between two), then one line here.
     step03_score           criticality on the complete question
     step04_follow_up       emergency questions after / the plan's weekly check-in
     step05_write_answer    research or the quick answer
-    step06_plan_offer      [Make it a plan] [No thanks] after goals; done
+    step06_done            the answer is the reply (no plan offer)
 """
 from wi_common.pipeline import Step
 from wi_super_root.agent.answers.steps.context import AnswerContext
@@ -16,7 +16,7 @@ from wi_super_root.agent.answers.steps.step02_clarify import Clarify
 from wi_super_root.agent.answers.steps.step03_score import Score
 from wi_super_root.agent.answers.steps.step04_follow_up import FollowUp
 from wi_super_root.agent.answers.steps.step05_write_answer import WriteAnswer
-from wi_super_root.agent.answers.steps.step06_plan_offer import PlanOffer
+from wi_super_root.agent.answers.steps.step06_done import Done
 
 ANSWER_PIPELINE: list[Step[AnswerContext]] = [
     AlreadyAsked(),
@@ -24,5 +24,5 @@ ANSWER_PIPELINE: list[Step[AnswerContext]] = [
     Score(),
     FollowUp(),
     WriteAnswer(),
-    PlanOffer(),
+    Done(),
 ]

@@ -198,7 +198,7 @@ def test_drafts_and_questions_wait_15_minutes_not_an_hour():
 
 def test_the_answer_steps_run_in_their_numbered_order():
     assert [type(s).__name__ for s in steps.ANSWER_PIPELINE] == [
-        "AlreadyAsked", "Clarify", "Score", "FollowUp", "WriteAnswer", "PlanOffer"]
+        "AlreadyAsked", "Clarify", "Score", "FollowUp", "WriteAnswer", "Done"]
 
 
 # --- live 2026-12-04: "Just suggest" on interview questions became an email's content ---
