@@ -24,8 +24,9 @@ import { GOOGLE_SIGN_IN, signOut, type ChatMe } from "@/lib/api/wi";
 import { EXPERT_CHATS_CHANGED, expertChatHref, getExpertChats, type ExpertChatSummary } from "@/lib/api/experts";
 import { ChatterProvider, isMember, useChatter } from "./ChatterContext";
 import { ChatStoreProvider } from "./ChatStore";
+import { WebChatRow } from "./WebChatRow";
 import { TitleContext, type ShellTitle } from "./ShellTitle";
-import { useWaiting, WaitingProvider } from "./WaitingContext";
+import { WaitingProvider } from "./WaitingContext";
 
 // The rest of the app, at the bottom of the menu (they need an account).
 const NAV = [
@@ -79,16 +80,6 @@ function useExpertChats(enabled: boolean): ExpertChatSummary[] {
     };
   }, [enabled, pathname]);
   return chats;
-}
-
-function useExpertParam(): string {
-  const pathname = usePathname();
-  const [id, setId] = useState("");
-  useEffect(() => {
-    const timer = window.setTimeout(() => setId(new URLSearchParams(window.location.search).get("chat") ?? ""), 0);
-    return () => window.clearTimeout(timer);
-  }, [pathname]);
-  return id;
 }
 
 const COLLAPSED_KEY = "wi.menu.collapsed";
@@ -179,12 +170,8 @@ function Menu({
   collapsed?: boolean;
   onToggle?: () => void;
 }) {
-  const { items } = useWaiting();
   const member = isMember(me);
   const experts = useExpertChats(member);
-  const pathname = usePathname();
-  const search = useExpertParam();
-  const shownItems = items;
   const shownExperts = experts;
   return (
     <nav aria-label="Main" className={cn("flex h-full flex-col gap-5 py-3", collapsed ? "items-center px-2" : "px-3")}>
@@ -207,29 +194,13 @@ function Menu({
       )}
 
       <ul className={cn("m-0 flex list-none flex-col gap-px p-0", collapsed && "items-center")}>
-        <NavRow href="/" label="Chat with Wi" Icon={MessageCircleIcon} collapsed={collapsed} onNavigate={onNavigate} badge={member ? items.length : 0} />
+        {member && !collapsed ? (
+          <WebChatRow onNavigate={onNavigate} />
+        ) : (
+          <NavRow href="/" label="Chat with Wi" Icon={MessageCircleIcon} collapsed={collapsed} onNavigate={onNavigate} />
+        )}
       </ul>
 
-      {member && !collapsed && shownItems.length > 0 && (
-        <section aria-label="Waiting on you" className="flex flex-col gap-px">
-          <h2 className="m-0 px-2 pb-1.5 text-xs font-medium text-text-muted">Waiting on you</h2>
-          <ul className="m-0 flex list-none flex-col gap-px p-0">
-            {shownItems.slice(0, 6).map((item) => (
-              <li key={item.ref}>
-                <Link
-                  href="/"
-                  onClick={onNavigate}
-                  className="flex h-10 items-center gap-2.5 rounded-md px-2 text-sm text-text-secondary no-underline hover:bg-surface-sunk hover:text-ink lg:h-8"
-                >
-                  <span className="g g-wait" aria-hidden="true" />
-                  <span className="min-w-0 flex-1 truncate">{item.title}</span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-          {shownItems.length > 6 && <p className="caption m-0 px-2 text-text-muted">+{shownItems.length - 6} more in the chat</p>}
-        </section>
-      )}
 
 
       {member && !collapsed && shownExperts.length > 0 && (
@@ -237,17 +208,12 @@ function Menu({
           <h2 className="m-0 px-2 pb-1.5 text-xs font-medium text-text-muted">Experts</h2>
           <ul className="m-0 flex list-none flex-col gap-px p-0">
             {shownExperts.map((e) => {
-              const active = pathname.startsWith("/expert-chat") && search === e.id;
               return (
                 <li key={e.id}>
-                  <Link
+                  <a
                     href={expertChatHref(e.id)}
                     onClick={onNavigate}
-                    aria-current={active ? "page" : undefined}
-                    className={cn(
-                      "flex h-10 items-center gap-2.5 rounded-md px-2 text-sm no-underline lg:h-8",
-                      active ? "bg-tint-selected font-medium text-ink" : "text-text-secondary hover:bg-surface-sunk hover:text-ink",
-                    )}
+                    className="flex h-10 items-center gap-2.5 rounded-md px-2 text-sm text-text-secondary no-underline hover:bg-surface-sunk hover:text-ink lg:h-8"
                   >
                     <span className="flex size-5 shrink-0 items-center justify-center rounded-pill bg-surface-sunk text-[9.5px] font-semibold text-text-secondary">
                       {e.avatar.initials}
@@ -258,7 +224,7 @@ function Menu({
                         {e.unread}
                       </span>
                     )}
-                  </Link>
+                  </a>
                 </li>
               );
             })}
@@ -417,7 +383,8 @@ function Frame({ children }: { children: ReactNode }) {
 
 /** The chat store, reading the web chats list once the user is a member. */
 function MemberChatStore({ children }: { children: ReactNode }) {
-  return <ChatStoreProvider>{children}</ChatStoreProvider>;
+  const { me } = useChatter();
+  return <ChatStoreProvider enabled={isMember(me)}>{children}</ChatStoreProvider>;
 }
 
 export function WiShell({ children }: { children: ReactNode }) {

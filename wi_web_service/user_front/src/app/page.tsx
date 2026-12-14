@@ -8,7 +8,6 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEve
 import { ArrowDownIcon, ArrowUpIcon, ChatMarkdown, CheckIcon, CopyIcon, GoogleMark, Spinner, cn } from "@/components/ui";
 import { useChatScroll } from "@/components/wi/useChatScroll";
 import { nextKey, useChatStore, type WiChatMessage } from "@/components/wi/ChatStore";
-import Link from "next/link";
 import { buttonSecondary } from "@/components/wi/parts";
 import { useWaiting } from "@/components/wi/WaitingContext";
 import { ApiError } from "@/lib/api/client";
@@ -73,7 +72,7 @@ export default function WiChat() {
   const { refresh } = useWaiting();      // the menu's Waiting on you, refreshed after each turn
   // Kept by the app frame for the whole visit: back from an expert chat, the conversation is already here.
   // What this chat had when you left it (ChatStore): shown at once, then refreshed.
-  const { wiChat, keepWiChat } = useChatStore();
+  const { wiChat, keepWiChat, refreshWebChat } = useChatStore();
   const cacheKey = "web";
   const cached = wiChat(cacheKey);
   const [messages, setMessages] = useState<ChatMessage[]>(cached?.messages ?? []);
@@ -181,9 +180,10 @@ export default function WiChat() {
         sendingRef.current = false;
         setSending(false);
         void refresh();
+        refreshWebChat();          // the first message names the chat (the menu shows it)
       }
     },
-    [refresh, setFreeLeft, pinOnNextRender],
+    [refresh, setFreeLeft, pinOnNextRender, refreshWebChat],
   );
 
   const tap = (message: ChatMessage, button: WiButton) => {
@@ -555,12 +555,12 @@ function ExpertMatch({ card }: { card: ExpertCard }) {
         </div>
       )}
       <div className="flex gap-2 pt-0.5">
-        <Link href={href} className="inline-flex h-10 items-center rounded-md border border-border-control bg-surface-card px-3.5 text-sm font-medium text-ink no-underline hover:bg-surface-subtle hover:text-ink sm:h-9">
+        <a href={href} className="inline-flex h-10 items-center rounded-md border border-border-control bg-surface-card px-3.5 text-sm font-medium text-ink no-underline hover:bg-surface-subtle hover:text-ink sm:h-9">
           Chat free
-        </Link>
-        <Link href={`${href}&book=1`} className="inline-flex h-10 items-center rounded-pill bg-brand-blue px-4 text-sm font-medium text-white no-underline hover:bg-brand-blue-hover hover:text-white sm:h-9">
+        </a>
+        <a href={href} className="inline-flex h-10 items-center rounded-pill bg-brand-blue px-4 text-sm font-medium text-white no-underline hover:bg-brand-blue-hover hover:text-white sm:h-9">
           Book a call
-        </Link>
+        </a>
       </div>
     </div>
   );
