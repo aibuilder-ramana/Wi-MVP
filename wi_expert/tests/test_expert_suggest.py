@@ -97,3 +97,41 @@ async def test_a_failing_model_is_no_card(monkeypatch):
 def test_the_digest_ignores_spacing_and_the_tail():
     assert answer_digest("Hello   world\n\nmore") == answer_digest("Hello world more")
     assert answer_digest("x" * 600 + "A") == answer_digest("x" * 600 + "B")
+
+
+@requires_db
+def test_a_recommendation_opens_the_chat_with_the_question(live_db, client, listed, monkeypatch):
+    from wi_common.db.models import ExpertChat, ExpertChatMessage
+
+    _picks(monkeypatch, 1)
+    card = client.post(EXPERT_SUGGEST_PATH, json=ASKED).json()
+    chat, = live_db.scalars(select(ExpertChat))
+    assert card["chat_id"] == str(chat.id) and chat.expert_id == listed
+    assert [m.body for m in live_db.scalars(select(ExpertChatMessage))] == [ASKED["question"]]
+    # The user reads it through the chats like any other.
+    assert client.get(f"/api/chats/{chat.id}").status_code == 200
+
+
+@requires_db
+def test_the_same_expert_for_a_second_problem_is_the_same_chat(live_db, client, listed, monkeypatch):
+    from wi_common.db.models import ExpertChat, ExpertChatMessage
+
+    _picks(monkeypatch, 1)
+    first = client.post(EXPERT_SUGGEST_PATH, json=ASKED).json()
+    second = client.post(EXPERT_SUGGEST_PATH, json={"question": "My cat sneezes a lot", "answer": "Sneezing can..."}).json()
+    assert first["chat_id"] == second["chat_id"]
+    assert len(live_db.scalars(select(ExpertChat))) == 1
+    assert [m.body for m in live_db.scalars(select(ExpertChatMessage))] == [ASKED["question"], "My cat sneezes a lot"]
+    # The history's cards point at that chat too.
+    assert {c["chat_id"] for c in client.get(EXPERT_SUGGESTIONS_PATH).json()["cards"]} == {first["chat_id"]}
+
+
+@requires_db
+def test_the_same_answer_twice_does_not_repeat_the_question_in_the_chat(live_db, client, listed, monkeypatch):
+    from wi_common.db.models import ExpertChatMessage
+
+    _picks(monkeypatch, 1)
+    client.post(EXPERT_SUGGEST_PATH, json=ASKED)
+    again = client.post(EXPERT_SUGGEST_PATH, json=ASKED).json()
+    assert again["chat_id"] is not None
+    assert len(live_db.scalars(select(ExpertChatMessage))) == 1

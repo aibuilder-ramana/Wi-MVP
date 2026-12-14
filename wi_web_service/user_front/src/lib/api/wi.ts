@@ -14,6 +14,7 @@ export type ExpertCard = {
   reason: string;
   price: string | null;
   duration_minutes: number | null;
+  chat_id: string | null;   // the user's chat with this expert, opened by the recommendation
 };
 export type WiReplyMessage = { text: string; buttons: WiButton[]; expert?: ExpertCard };
 export type WiHistoryMessage = { role: "user" | "wi"; text: string; at: string | null; expert?: ExpertCard };

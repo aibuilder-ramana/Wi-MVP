@@ -1,6 +1,7 @@
 "use client";
-// A real chat with one expert (/expert-chat?expert=<id>): the first question
-// opens it, then it is the expert chat itself (lib/api/experts.ts): stored
+// A real chat with one expert (/expert-chat?chat=<id>), opened when Wi
+// recommended that expert (one chat per expert, reused for a later problem).
+// It is the expert chat itself (lib/api/experts.ts): stored
 // messages, replies from the expert or trained on them, and booking a call
 // (pick a length, pick one of the offered times, pay, booked). Payment is a
 // demo step until payments exist: the booking itself is the real (simulated)
@@ -14,14 +15,13 @@ import { ApiError } from "@/lib/api/client";
 import {
   arrive,
   getChat,
-  getExperts,
+  getChatExpert,
   markRead,
   pickSlot,
   sendChatMessage,
   startConsultation,
-  startExpertChat,
   type ChatMessage,
-  type DirectoryExpert,
+  type ExpertProfile,
   type ExpertOffering,
   type SlotOption,
 } from "@/lib/api/experts";
@@ -42,8 +42,7 @@ function awaitingReply(messages: ChatMessage[]): boolean {
 }
 
 export default function ExpertChat() {
-  const [expertId, setExpertId] = useState("");
-  const [entry, setEntry] = useState<DirectoryExpert | null>(null);
+  const [profile, setProfile] = useState<ExpertProfile | null>(null);
   const [chatId, setChatId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [failed, setFailed] = useState<string | null>(null);
@@ -58,7 +57,6 @@ export default function ExpertChat() {
   const endRef = useRef<HTMLDivElement>(null);
   const readSeq = useRef(0);
 
-  const profile = entry?.profile ?? null;
   const first = profile?.first_name ?? "";
   useShellTitle(profile?.name ?? "", profile?.headline ?? undefined, profile?.avatar.initials);
 
@@ -66,29 +64,26 @@ export default function ExpertChat() {
   useEffect(() => {
     const timer = window.setTimeout(() => {
       const params = new URLSearchParams(window.location.search);
-      setExpertId(params.get("expert") ?? "");
+      const id = params.get("chat") ?? "";
+      if (id) setChatId(id);
+      else setFailed("This chat doesn't exist. Experts appear here when Wi recommends one.");
       setWantsBooking(params.get("book") === "1");
     }, 0);
     return () => window.clearTimeout(timer);
   }, []);
 
+  // The expert's public profile: the header, the side panel and the call prices.
   useEffect(() => {
-    if (!expertId) return;
+    if (!chatId) return;
     let live = true;
-    getExperts().then(
-      (list) => {
-        if (!live) return;
-        const found = list.find((e) => e.id === expertId);
-        if (!found) setFailed("This expert isn't available.");
-        setEntry(found ?? null);
-        setChatId(found?.chat_id ?? null);
-      },
-      () => live && setFailed("Couldn't open this chat. Please try again."),
+    getChatExpert(chatId).then(
+      (p) => live && setProfile(p),
+      (e) => live && setFailed(e instanceof ApiError && e.status === 404 ? "This chat doesn't exist." : "Couldn't open this chat. Please try again."),
     );
     return () => {
       live = false;
     };
-  }, [expertId]);
+  }, [chatId]);
 
   const refresh = useCallback(async (id: string) => {
     const detail = await getChat(id);
@@ -133,14 +128,11 @@ export default function ExpertChat() {
   }, [messages.length, view]);
 
   const send = async (text: string) => {
-    if (!text.trim() || sending || !entry) return;
+    if (!text.trim() || sending || !chatId) return;
     setSending(true);
     setNotice(null);
     try {
-      if (!chatId) {
-        const id = await startExpertChat(entry.id, text);
-        setChatId(id);       // the effect above opens it and starts the first reply
-      } else {
+      {
         const clientId = newClientId();
         const local: ChatMessage = {
           id: clientId, seq: Number.MAX_SAFE_INTEGER, sender: "user", kind: "text", body: text, meta: {},
@@ -185,7 +177,7 @@ export default function ExpertChat() {
     }
   };
 
-  if (wantsBooking && chatId && entry?.profile.offerings.length) {
+  if (wantsBooking && chatId && profile?.offerings.length) {
     setWantsBooking(false);
     setView("length");
   }
@@ -200,7 +192,7 @@ export default function ExpertChat() {
       </div>
     );
   }
-  if (!entry || !profile) {
+  if (!profile) {
     return (
       <div className="flex justify-center py-20">
         <Spinner size={22} className="text-text-muted" />
@@ -229,14 +221,6 @@ export default function ExpertChat() {
             )}
             <div className="flex-1 overflow-y-auto">
               <div className="mx-auto flex w-full max-w-[680px] flex-col gap-5 px-4 pb-4 pt-6 sm:px-6">
-                {!chatId && (
-                  <div className="flex flex-col gap-2 rounded-xl border border-border-subtle bg-surface-page p-4">
-                    <span className="text-[15px] font-semibold">Ask {first} your question</span>
-                    <span className="text-[13px] text-text-secondary">
-                      Explain what&apos;s going on. {first} reads it and replies here; you can book a call whenever you need one.
-                    </span>
-                  </div>
-                )}
                 {messages.map((m) => (
                   <MessageRow
                     key={m.client_id ?? m.id}

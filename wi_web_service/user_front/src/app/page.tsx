@@ -10,7 +10,7 @@ import { buttonSecondary } from "@/components/wi/parts";
 import { useWaiting } from "@/components/wi/WaitingContext";
 import { ApiError } from "@/lib/api/client";
 import { GOOGLE_SIGN_IN, getWiHistory, sendToWi, type ExpertCard, type WiButton, type WiWaitingItem } from "@/lib/api/wi";
-import { expertHref } from "@/lib/api/experts";
+import { EXPERT_CHATS_CHANGED, expertChatHref } from "@/lib/api/experts";
 import { isMember, useChatter } from "@/components/wi/ChatterContext";
 
 const POLL_MS = 20_000;
@@ -141,6 +141,8 @@ export default function WiChat() {
       try {
         const reply = await sendToWi(text);
         setMessages((m) => [...m, ...reply.messages.map((r) => ({ key: nextKey(), role: "wi" as const, text: r.text, buttons: r.buttons, expert: r.expert }))]);
+        // A recommendation opens a chat with that expert: the menu's Experts shows it now.
+        if (reply.messages.some((r) => r.expert?.chat_id)) window.dispatchEvent(new Event(EXPERT_CHATS_CHANGED));
         if (typeof reply.free_left === "number") setFreeLeft(reply.free_left);
       } catch (error) {
         if (error instanceof ApiError && error.code === "sign_in_required") {
@@ -578,7 +580,7 @@ function CopyButton({ text }: { text: string }) {
 
 /** The listed expert who fits this question, under Wi's answer (the mockup's "Best match"). */
 function ExpertMatch({ card }: { card: ExpertCard }) {
-  const href = expertHref(card.expert_id);
+  const href = card.chat_id ? expertChatHref(card.chat_id) : "/";
   return (
     <div className="flex max-w-[560px] flex-col gap-3 rounded-xl border border-border-subtle bg-surface-card px-4 pb-3.5 pt-4">
       <span className="text-xs font-semibold text-brand-blue">Best match</span>

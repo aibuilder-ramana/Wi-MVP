@@ -47,6 +47,26 @@ export type ChatDetail = {
   has_more: boolean;
 };
 
+/** One of the user's chats with an expert (the menu's Experts): opened when Wi recommended them. */
+export type ExpertChatSummary = {
+  id: string;
+  kind: "expert" | "wi";
+  role: "user" | "expert";
+  title: string;
+  subtitle: string | null;
+  avatar: Avatar;
+  unread: number;
+  last_message: { preview: string; at: string | null } | null;
+};
+
+export async function getExpertChats(): Promise<ExpertChatSummary[]> {
+  const { chats } = await apiFetch<{ chats: ExpertChatSummary[] }>("/api/chats");
+  return chats.filter((c) => c.kind === "expert" && c.role === "user");
+}
+
+/** Tells the menu to read the expert chats again (a recommendation may have opened one). */
+export const EXPERT_CHATS_CHANGED = "wi:expert-chats-changed";
+
 export async function getExperts(): Promise<DirectoryExpert[]> {
   return (await apiFetch<{ experts: DirectoryExpert[] }>("/api/experts")).experts;
 }
@@ -90,4 +110,4 @@ export function pickSlot(chatId: string, messageId: string, optionId: string): P
   return apiJson(`${chat(chatId)}/slots/${encodeURIComponent(messageId)}`, "POST", { option_id: optionId });
 }
 
-export const expertHref = (expertId: string) => `/expert-chat?expert=${encodeURIComponent(expertId)}`;
+export const expertChatHref = (chatId: string) => `/expert-chat?chat=${encodeURIComponent(chatId)}`;

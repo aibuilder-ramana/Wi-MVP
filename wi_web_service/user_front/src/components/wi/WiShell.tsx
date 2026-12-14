@@ -22,7 +22,7 @@ import {
   cn,
 } from "@/components/ui";
 import { GOOGLE_SIGN_IN, signOut, type ChatMe } from "@/lib/api/wi";
-import { expertHref, getExperts, type DirectoryExpert } from "@/lib/api/experts";
+import { EXPERT_CHATS_CHANGED, expertChatHref, getExpertChats, type ExpertChatSummary } from "@/lib/api/experts";
 import { ChatterProvider, isMember, useChatter } from "./ChatterContext";
 import { TitleContext, type ShellTitle } from "./ShellTitle";
 import { useWaiting, WaitingProvider } from "./WaitingContext";
@@ -57,28 +57,35 @@ function titleOf(pathname: string): string {
   return TITLES[pathname.replace(/\/$/, "") || "/"] ?? "";
 }
 
-// The experts list is read once per page load and shared by both copies of the menu.
-let expertsOnce: Promise<DirectoryExpert[]> | null = null;
+const EXPERT_CHATS_POLL_MS = 30_000;
 
-function useExperts(enabled: boolean): DirectoryExpert[] {
-  const [experts, setExperts] = useState<DirectoryExpert[]>([]);
+/** The user's chats with experts: empty until Wi recommends one; read again
+ * when a recommendation opens a chat, on navigation and every half minute. */
+function useExpertChats(enabled: boolean): ExpertChatSummary[] {
+  const pathname = usePathname();
+  const [chats, setChats] = useState<ExpertChatSummary[]>([]);
   useEffect(() => {
     if (!enabled) return;
-    expertsOnce ??= getExperts().catch(() => []);
     let live = true;
-    void expertsOnce.then((list) => live && setExperts(list));
+    const read = () => void getExpertChats().then((list) => live && setChats(list), () => {});
+    const first = window.setTimeout(read, 0);
+    const timer = window.setInterval(() => document.visibilityState === "visible" && read(), EXPERT_CHATS_POLL_MS);
+    window.addEventListener(EXPERT_CHATS_CHANGED, read);
     return () => {
       live = false;
+      window.clearTimeout(first);
+      window.clearInterval(timer);
+      window.removeEventListener(EXPERT_CHATS_CHANGED, read);
     };
-  }, [enabled]);
-  return experts;
+  }, [enabled, pathname]);
+  return chats;
 }
 
 function useExpertParam(): string {
   const pathname = usePathname();
   const [id, setId] = useState("");
   useEffect(() => {
-    const timer = window.setTimeout(() => setId(new URLSearchParams(window.location.search).get("expert") ?? ""), 0);
+    const timer = window.setTimeout(() => setId(new URLSearchParams(window.location.search).get("chat") ?? ""), 0);
     return () => window.clearTimeout(timer);
   }, [pathname]);
   return id;
@@ -174,7 +181,7 @@ function Menu({
 }) {
   const { items } = useWaiting();
   const member = isMember(me);
-  const experts = useExperts(member);
+  const experts = useExpertChats(member);
   const pathname = usePathname();
   const search = useExpertParam();
   // The menu's Search: filters what the menu lists.
@@ -182,7 +189,7 @@ function Menu({
   const q = query.trim().toLowerCase();
   const shownItems = q ? items.filter((i) => i.title.toLowerCase().includes(q)) : items;
   const shownExperts = q
-    ? experts.filter((e) => `${e.profile.name} ${e.profile.headline ?? ""}`.toLowerCase().includes(q))
+    ? experts.filter((e) => `${e.title} ${e.subtitle ?? ""}`.toLowerCase().includes(q))
     : experts;
   return (
     <nav aria-label="Main" className={cn("flex h-full flex-col gap-5 py-3", collapsed ? "items-center px-2" : "px-3")}>
@@ -280,7 +287,7 @@ function Menu({
               return (
                 <li key={e.id}>
                   <Link
-                    href={expertHref(e.id)}
+                    href={expertChatHref(e.id)}
                     onClick={onNavigate}
                     aria-current={active ? "page" : undefined}
                     className={cn(
@@ -289,9 +296,14 @@ function Menu({
                     )}
                   >
                     <span className="flex size-5 shrink-0 items-center justify-center rounded-pill bg-surface-sunk text-[9.5px] font-semibold text-text-secondary">
-                      {e.profile.avatar.initials}
+                      {e.avatar.initials}
                     </span>
-                    <span className="min-w-0 flex-1 truncate">{e.profile.name}</span>
+                    <span className="min-w-0 flex-1 truncate">{e.title}</span>
+                    {e.unread > 0 && (
+                      <span className="text-xs text-text-muted" aria-label={`${e.unread} new`}>
+                        {e.unread}
+                      </span>
+                    )}
                   </Link>
                 </li>
               );
