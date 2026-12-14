@@ -13,7 +13,7 @@ import Link from "next/link";
 import { buttonSecondary } from "@/components/wi/parts";
 import { useWaiting } from "@/components/wi/WaitingContext";
 import { ApiError } from "@/lib/api/client";
-import { GOOGLE_SIGN_IN, getWiHistory, sendToWi, type ExpertCard, type WiButton, type WiWaitingItem } from "@/lib/api/wi";
+import { GOOGLE_SIGN_IN, getWiHistory, sendToWi, type ExpertCard, type WiButton } from "@/lib/api/wi";
 import { EXPERT_CHATS_CHANGED, expertChatHref } from "@/lib/api/experts";
 import { isMember, useChatter } from "@/components/wi/ChatterContext";
 
@@ -86,7 +86,7 @@ function ChatFromAddress() {
 
 function WiChat({ conversation }: { conversation: string | null }) {
   const router = useRouter();
-  const { items, refresh } = useWaiting();
+  const { refresh } = useWaiting();      // the menu's Waiting on you, refreshed after each turn
   // Kept by the app frame for the whole visit: back from an expert chat, the conversation is already here.
   // What this chat had when you left it (ChatStore): shown at once, then refreshed.
   const { wiChat, keepWiChat, chats, refreshChats } = useChatStore();
@@ -375,7 +375,6 @@ function WiChat({ conversation }: { conversation: string | null }) {
                   </div>
                 )}
 
-                {items.length > 0 && <WaitingStrip items={items} onTap={(b) => void send(b.id, b.title)} disabled={sending} />}
 
                 {messages.slice(0, lastUser < 0 ? messages.length : lastUser).map((m) => renderMessage(m, false))}
 
@@ -418,23 +417,6 @@ function WiChat({ conversation }: { conversation: string | null }) {
         )}
       </section>
 
-      <aside
-        aria-label="Waiting on you"
-        className={cn(!member && "!hidden", "hidden w-[320px] shrink-0 overflow-y-auto border-l border-border-subtle bg-surface-page xl:block")}
-      >
-        <div className="flex flex-col gap-3 p-5">
-          <div className="flex items-center gap-2">
-            <h2 className="m-0 flex-1 text-[15px] font-semibold leading-[22px]">Waiting on you</h2>
-            {items.length > 0 && <span className="tag inline-flex h-[22px] items-center rounded-pill bg-surface-sunk px-2 text-text-secondary">{items.length}</span>}
-          </div>
-          {items.length === 0 ? (
-            <p className="caption m-0 text-text-muted">Nothing right now. Questions, drafts and reminders Wi needs you for show up here.</p>
-          ) : (
-            items.map((item) => <WaitingCard key={item.ref} item={item} disabled={sending} onTap={(b) => void send(b.id, b.title)} />)
-          )}
-          <p className="caption m-0 text-text-muted">Answer here, in the chat or on WhatsApp. It&apos;s the same list.</p>
-        </div>
-      </aside>
     </div>
   );
 }
@@ -539,61 +521,6 @@ function SignInCard() {
   );
 }
 
-function WaitingCard({ item, onTap, disabled }: { item: WiWaitingItem; onTap: (b: WiButton) => void; disabled: boolean }) {
-  return (
-    <div className="flex flex-col gap-2 rounded-xl border border-border-subtle bg-surface-card p-3.5">
-      <div className="flex items-center gap-2">
-        <span className="g g-wait" aria-hidden="true" />
-        <span className="text-sm font-semibold">{item.title}</span>
-      </div>
-      <div className="caption text-text-secondary">{item.text}</div>
-      <div className="flex flex-wrap gap-2">
-        {item.buttons.map((b, i) => (
-          <button
-            key={b.id}
-            type="button"
-            disabled={disabled}
-            onClick={() => onTap(b)}
-            className={cn(
-              "h-10 rounded-md px-3 text-[13px] font-medium disabled:opacity-60 sm:h-8",
-              i === 0
-                ? "border border-brand-blue bg-brand-blue text-white hover:bg-brand-blue-hover"
-                : "border border-border-control bg-surface-card text-ink hover:bg-surface-subtle",
-            )}
-          >
-            {b.title}
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-/** Below the wide layout, the waiting list folds into one line above the chat. */
-function WaitingStrip({ items, onTap, disabled }: { items: WiWaitingItem[]; onTap: (b: WiButton) => void; disabled: boolean }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <div className="xl:hidden">
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => setOpen((o) => !o)}
-        className="flex min-h-11 w-full items-center gap-2.5 rounded-md border border-border-subtle bg-surface-page px-3 text-left text-sm font-medium text-ink"
-      >
-        <span className="g g-wait" aria-hidden="true" />
-        <span className="flex-1">{items.length} waiting on you</span>
-        <span className="caption text-text-muted">{open ? "Hide" : "Show"}</span>
-      </button>
-      {open && (
-        <div className="mt-2 flex flex-col gap-2">
-          {items.map((item) => (
-            <WaitingCard key={item.ref} item={item} disabled={disabled} onTap={onTap} />
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
 
 /** While Wi works on an answer: three soft dots, as in ChatGPT. */
 function Thinking({ label = "Thinking" }: { label?: string }) {
