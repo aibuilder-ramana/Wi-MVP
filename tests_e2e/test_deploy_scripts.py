@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-ALL = ["wi-super-root", "wi-web-service", "wi-ingestion", "wi-nudges-worker", "llm-gateway", "wi-expert", "wi-criticality"]
+ALL = ["wi-super-root", "wi-web-service", "wi-ingestion", "wi-nudges-worker", "llm-gateway", "wi-expert"]
 
 # Records `up` calls; `deployment list` answers from states.json, newest first.
 FAKE_RAILWAY = f"""#!{sys.executable}
@@ -115,7 +115,7 @@ def test_a_verified_full_deploy_moves_the_tag(repo):
 
 @pytest.mark.parametrize("state", ["FAILED", "CRASHED", "BUILDING", "NOT_LISTED", "BROKEN_CLI"])
 def test_a_service_not_proven_live_leaves_the_tag(repo, state):
-    repo.states({"wi-criticality": state})
+    repo.states({"wi-expert": state})
     result = repo.deploy()
     assert result.returncode != 0 and repo.tag() is None
     assert "Not marked as deployed" in result.stderr
@@ -131,14 +131,14 @@ def test_failing_smoke_tests_leave_the_tag(repo):
 
 def test_deploying_some_services_waits_for_them_but_does_not_move_the_tag(repo):
     repo.states({"wi-web-service": "FAILED"})
-    result = repo.deploy("wi-criticality")
+    result = repo.deploy("wi-expert")
     assert result.returncode == 0, result.stdout + result.stderr
-    assert repo.tag() is None and [service for service, _ in repo.uploads()] == ["wi-criticality"]
+    assert repo.tag() is None and [service for service, _ in repo.uploads()] == ["wi-expert"]
     assert "tag is not moved" in result.stdout
 
 
 def test_an_unknown_service_uploads_nothing(repo):
-    result = repo.deploy("wi-criticality", "wi-nothing")
+    result = repo.deploy("wi-expert", "wi-nothing")
     assert result.returncode != 0 and repo.uploads() == [] and repo.tag() is None
 
 

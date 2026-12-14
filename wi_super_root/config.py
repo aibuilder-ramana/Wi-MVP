@@ -129,14 +129,16 @@ class AgentConfig(BaseSettings):
 
 
 class CriticalityConfig(BaseSettings):
-    """Where the wi-criticality service is (criticality/client.py). Whether
-    user messages are sent to it is FeatureFlags.criticality_mode in
-    wi_common."""
+    """The old wi-criticality service's address and the agent's limits
+    (agent/answers/criticality/client.py). With JEV_API_KEY set on
+    wi-super-root the check runs in this process (wi_super_root/criticality)
+    and url is not used. Whether user messages are checked at all is
+    FeatureFlags.criticality_mode in wi_common."""
 
     model_config = SettingsConfigDict(env_prefix="CRITICALITY_", env_file=_ENV_FILE, extra="ignore")
 
-    # e.g. http://wi-criticality.railway.internal:8000. Empty: never called.
-    # Set: the canary below runs, whatever the mode.
+    # e.g. http://wi-criticality.railway.internal:8000. Empty: not called.
+    # Set (or JEV_API_KEY set): the canary below runs, whatever the mode.
     url: str = Field(default="")
     # The whole call. Longer than the service's own Jev timeout, so its
     # "timeout" answer arrives rather than being cut off.

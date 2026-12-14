@@ -143,3 +143,13 @@ def _vector_extension():
         await engine.dispose()
 
     asyncio.run(ensure())
+
+
+@pytest.fixture(autouse=True)
+def _no_jev_calls(monkeypatch):
+    """The criticality check runs inside wi-super-root once JEV_API_KEY is set;
+    a key in a local .env must never send a test's words to Jev. The contract
+    test switches it on with a faked Jev."""
+    from wi_super_root.criticality import local  # noqa: PLC0415 - only the agent's tests need it
+
+    monkeypatch.setattr(local, "configured", lambda: False)

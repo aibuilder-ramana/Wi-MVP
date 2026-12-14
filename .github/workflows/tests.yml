@@ -46,7 +46,7 @@ jobs:
           pip install ruff==0.17.3 mypy==2.4.1 types-psycopg2
           pip install -e llm_gateway -e wi_meta -e wi_common -e wi_connectors \
             -e wi_consumers/wi_personfinder -e wi_consumers/wi_nudges -e wi_consumers/wi_rag \
-            -e wi_super_root -e wi_web_service -e wi_expert -e wi_criticality
+            -e wi_super_root -e wi_web_service -e wi_expert
       - name: ruff (bug-class rules, import order, modern hints - see ruff.toml)
         run: ruff check .
       # mypy.ini (repo root) holds the settings; every package is strict.
@@ -56,10 +56,10 @@ jobs:
         run: mypy --strict wi_connectors wi_consumers/wi_nudges wi_consumers/wi_personfinder
       # Strict flags come from their mypy.ini section (every package is now
       # in a strict section).
-      - name: mypy strict (wi_web_service, wi_expert, wi_super_root, wi_rag, wi_meta, wi_criticality)
+      - name: mypy strict (wi_web_service, wi_expert, wi_super_root, wi_rag, wi_meta)
         run: >-
           mypy --warn-redundant-casts --warn-unused-configs
-          wi_web_service wi_expert wi_super_root wi_consumers/wi_rag wi_meta wi_criticality
+          wi_web_service wi_expert wi_super_root wi_consumers/wi_rag wi_meta
 
   test:
     runs-on: ubuntu-latest
@@ -96,7 +96,7 @@ jobs:
           pip install pytest pytest-asyncio pytest-cov
           pip install -e llm_gateway -e wi_meta -e wi_common -e wi_connectors \
             -e wi_consumers/wi_personfinder -e wi_consumers/wi_nudges -e wi_consumers/wi_rag \
-            -e wi_super_root -e wi_web_service -e wi_expert -e wi_criticality
+            -e wi_super_root -e wi_web_service -e wi_expert
       # Coverage of product code (.coveragerc). The floor only ever goes UP:
       # raise it when coverage rises, never lower it to make a PR pass.
       # pytest.ini turns warnings raised from our own code into failures.
@@ -106,7 +106,7 @@ jobs:
           --cov --cov-report=term --cov-fail-under=74
           wi_common/tests wi_connectors/tests llm_gateway/tests
           wi_consumers/wi_nudges/tests wi_consumers/wi_rag/tests wi_consumers/wi_rag/answer/tests wi_consumers/wi_personfinder/tests
-          wi_super_root/tests wi_expert/tests wi_criticality/tests tests_e2e
+          wi_super_root/tests wi_expert/tests wi_super_root/criticality/tests tests_e2e
 
   # Both fronts (Next.js/Node) - the Wi Experts app and the user app - are part
   # of the image wi_web_service builds; lint, typecheck and the static export
@@ -152,10 +152,9 @@ jobs:
       cancel-in-progress: false
     env:
       RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
-      # wi-expert deploys with the web (a schema change needs both); wi-criticality
-      # stays last: if queuing its deploy fails, the others are
-      # already queued.
-      SERVICES: wi-super-root wi-web-service wi-ingestion wi-nudges-worker llm-gateway wi-expert wi-criticality
+      # wi-expert deploys with the web (a schema change needs both). The
+      # criticality check runs inside wi-super-root (no service of its own).
+      SERVICES: wi-super-root wi-web-service wi-ingestion wi-nudges-worker llm-gateway wi-expert
       # Names this run's deployments in Railway.
       DEPLOY_MESSAGE: main ${{ github.sha }} (CI ${{ github.run_id }}.${{ github.run_attempt }})
     steps:

@@ -409,7 +409,7 @@ groups:
               expression: A
               conditions: [{evaluator: {type: gt, params: [0]}}]
 
-  # The criticality check (wi_criticality/README.md). Both stay quiet while
+  # The criticality check (wi_super_root/criticality/README.md). Both stay quiet while
   # CRITICALITY_URL is unset: no series is reported.
   - orgId: 1
     name: wi-criticality
@@ -425,7 +425,7 @@ groups:
         labels: {severity: warn}
         annotations:
           summary: "The criticality canary has had no good answer for over 15 minutes"
-          description: "wi-super-root logs 'criticality canary failed' with a status: unavailable (URL, token or network), provider_error or timeout (wi-criticality: Jev key, egress). Users still get answers and recommendations."
+          description: "wi-super-root logs 'criticality canary failed' with a status: unavailable (URL, token or network), provider_error or timeout (the Jev key on wi-super-root, or egress; the check runs inside the agent). Users still get answers and recommendations."
         data:
           - refId: A
             relativeTimeRange: {from: 1200, to: 0}

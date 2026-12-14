@@ -1,8 +1,8 @@
 """Blind labelling by someone who did not write the examples or the wording.
 
-    python -m wi_criticality.tools.review export --split holdout --out sheet-asha.csv
+    python -m wi_super_root.criticality.tools.review export --split holdout --out sheet-asha.csv
     # the reviewer fills in the "label" column
-    python -m wi_criticality.tools.review compare sheet-asha.csv sheet-ravi.csv
+    python -m wi_super_root.criticality.tools.review compare sheet-asha.csv sheet-ravi.csv
 
 Keep filled sheets out of the repository until adjudication is done.
 """

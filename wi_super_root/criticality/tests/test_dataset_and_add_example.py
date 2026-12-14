@@ -4,9 +4,9 @@ import json
 
 import pytest
 
-from wi_criticality.bundle import bundle_names, load_bundle
-from wi_criticality.dataset import Example, leaks, load_examples, problems, split_for_group
-from wi_criticality.tools import add_example
+from wi_super_root.criticality.bundle import bundle_names, load_bundle
+from wi_super_root.criticality.dataset import Example, leaks, load_examples, problems, split_for_group
+from wi_super_root.criticality.tools import add_example
 
 EXAMPLES = load_examples()
 
@@ -102,7 +102,7 @@ def test_add_example_refuses_wording_a_bundle_already_quotes(tmp_path, monkeypat
 
 
 def test_the_with_context_examples_load_and_are_fit_to_use():
-    from wi_criticality.dataset import load_examples, problems
+    from wi_super_root.criticality.dataset import load_examples, problems
 
     examples = load_examples()
     with_context = [e for e in examples if e.category == "with_context"]

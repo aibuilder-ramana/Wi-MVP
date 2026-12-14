@@ -14,7 +14,7 @@ from .contract import ClassifyRequest, ClassifyResponse, Status
 from .policy import band_for, combine
 from .providers.base import InvalidOutput, Provider, ProviderTimeout
 
-logger = logging.getLogger("wi_criticality.engine")
+logger = logging.getLogger("wi_super_root.criticality.engine")
 
 SELF_CHECK_PROMPT = "Self-check: what is two plus two?"
 

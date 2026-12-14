@@ -2,19 +2,18 @@
 second-person labelling."""
 import csv
 import json
-import tomllib
 from fnmatch import fnmatch
 from pathlib import Path
 
 import pytest
 
-from wi_criticality.bundle import load_bundle
-from wi_criticality.dataset import Example
-from wi_criticality.evaluation import Scored
-from wi_criticality.review import blind_key, compare, kappa, read_sheet, write_sheet
-from wi_criticality.stats import bounds, examples_needed
-from wi_criticality.targets import Targets, load_targets, unmet_targets
-from wi_criticality.tools import review
+from wi_super_root.criticality.bundle import load_bundle
+from wi_super_root.criticality.dataset import Example
+from wi_super_root.criticality.evaluation import Scored
+from wi_super_root.criticality.review import blind_key, compare, kappa, read_sheet, write_sheet
+from wi_super_root.criticality.stats import bounds, examples_needed
+from wi_super_root.criticality.targets import Targets, load_targets, unmet_targets
+from wi_super_root.criticality.tools import review
 
 BUNDLE = load_bundle("criticality/v1.1")
 PACKAGE = Path(__file__).resolve().parents[1]
@@ -170,12 +169,17 @@ def test_the_review_tool(tmp_path, capsys):
 
 # --- packaging ------------------------------------------------------------------------
 
-def test_every_bundle_and_example_file_is_packaged():
-    settings = tomllib.loads((PACKAGE / "pyproject.toml").read_text())["tool"]["setuptools"]
-    assert settings["include-package-data"] is False
-    globs = settings["package-data"]["wi_criticality"]
+def test_every_bundle_and_example_file_ships_with_wi_super_root():
+    """The package lives in wi_super_root, whose image copies the whole folder
+    and installs it in place (-e), so the bundles and examples are there as
+    files. Nothing may exclude them on the way."""
+    root = PACKAGE.parents[1]
+    dockerfile = (root / "wi_super_root" / "Dockerfile").read_text()
+    assert "COPY wi_super_root /app" in dockerfile and "-e ." in dockerfile
     files = [*PACKAGE.glob("bundles/**/*.json"), *PACKAGE.glob("data/examples/*")]
     assert files
+    ignored = [line.strip() for line in (root / ".railwayignore").read_text().splitlines()
+               if line.strip() and not line.startswith("#")]
     for path in files:
-        name = path.relative_to(PACKAGE).as_posix()
-        assert any(fnmatch(name, pattern) for pattern in globs), name
+        name = path.relative_to(root).as_posix()
+        assert not any(fnmatch(name, pattern.rstrip("/") + ("*" if pattern.endswith("/") else "")) for pattern in ignored), name

@@ -1,6 +1,6 @@
 """Add one labelled example to the dataset.
 
-    python -m wi_criticality.tools.add_example \\
+    python -m wi_super_root.criticality.tools.add_example \\
         --prompt "My landlord says I must move out this week" \\
         --label critical --category housing --group eviction
 

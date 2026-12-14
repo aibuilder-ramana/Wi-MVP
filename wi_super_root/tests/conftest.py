@@ -4,6 +4,15 @@ import pytest
 from wi_super_root.agent.clarify import missing_details
 from wi_super_root.agent.waiting import open_items
 from wi_super_root.config import get_settings
+from wi_super_root.criticality import local as criticality_local
+
+
+@pytest.fixture(autouse=True)
+def _no_jev_calls(monkeypatch):
+    """The criticality check runs in-process once JEV_API_KEY is set; a key in
+    a local .env must never send a test's words to Jev. A test that wants the
+    in-process path sets `configured` itself."""
+    monkeypatch.setattr(criticality_local, "configured", lambda: False)
 
 
 @pytest.fixture(autouse=True)

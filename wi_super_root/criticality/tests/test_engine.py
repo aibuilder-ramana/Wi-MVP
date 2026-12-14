@@ -5,13 +5,13 @@ import uuid
 import pytest
 
 from llm_gateway.telemetry import testing
-from wi_criticality.breaker import CircuitBreaker
-from wi_criticality.bundle import load_bundle
-from wi_criticality.contract import ClassifyRequest
-from wi_criticality.engine import Engine
-from wi_criticality.providers import InvalidOutput, ProviderError, ProviderTimeout
-from wi_criticality.providers.base import ProviderAnswer
-from wi_criticality.providers.fake import FakeProvider
+from wi_super_root.criticality.breaker import CircuitBreaker
+from wi_super_root.criticality.bundle import load_bundle
+from wi_super_root.criticality.contract import ClassifyRequest
+from wi_super_root.criticality.engine import Engine
+from wi_super_root.criticality.providers import InvalidOutput, ProviderError, ProviderTimeout
+from wi_super_root.criticality.providers.base import ProviderAnswer
+from wi_super_root.criticality.providers.fake import FakeProvider
 
 BUNDLE = load_bundle("criticality/v1.1")
 

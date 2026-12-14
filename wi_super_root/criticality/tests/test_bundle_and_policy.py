@@ -3,9 +3,9 @@ import json
 
 import pytest
 
-from wi_criticality.bundle import Bundle, bundle_names, load_bundle
-from wi_criticality.policy import band_for, combine
-from wi_criticality.redact import redact
+from wi_super_root.criticality.bundle import Bundle, bundle_names, load_bundle
+from wi_super_root.criticality.policy import band_for, combine
+from wi_super_root.criticality.redact import redact
 
 BASE = load_bundle("criticality/v1.1")
 

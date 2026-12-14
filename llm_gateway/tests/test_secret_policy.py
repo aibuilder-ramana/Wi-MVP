@@ -74,12 +74,10 @@ def test_the_startup_record_names_secrets_but_never_their_values(monkeypatch, ca
     assert VALUE not in caplog.text and all(VALUE not in str(vars(r)) for r in caplog.records)
 
 
-def test_the_criticality_service_may_hold_exactly_its_own_secrets():
-    env = {name: VALUE for name in ("JEV_API_KEY", "CRITICALITY_LOG_HMAC_KEY", "INTERNAL_SERVICE_TOKEN",
-                                    "OTEL_EXPORTER_OTLP_HEADERS")}
-    assert audit("wi-criticality", env).violations == ()
-    assert audit("wi-super-root", {"JEV_API_KEY": VALUE}).not_permitted == ("JEV_API_KEY",)
-    assert audit("wi-criticality", {"OPENAI_API_KEY": VALUE}).not_permitted == ("OPENAI_API_KEY",)
+def test_the_jev_key_lives_with_the_agent_now_that_criticality_runs_inside_it():
+    env = {name: VALUE for name in ("JEV_API_KEY", "CRITICALITY_LOG_HMAC_KEY")}
+    assert audit("wi-super-root", env).violations == ()
+    assert audit("wi-web-service", {"JEV_API_KEY": VALUE}).not_permitted == ("JEV_API_KEY",)
 
 
 def test_the_expert_server_may_hold_exactly_its_own_secrets():

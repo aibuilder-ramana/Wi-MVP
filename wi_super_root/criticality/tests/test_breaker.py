@@ -1,4 +1,4 @@
-from wi_criticality.breaker import CircuitBreaker
+from wi_super_root.criticality.breaker import CircuitBreaker
 
 
 class Clock:

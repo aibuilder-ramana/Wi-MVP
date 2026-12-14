@@ -5,7 +5,7 @@ import json
 import httpx
 import pytest
 
-from wi_criticality.providers import InvalidOutput, JevProvider, ProviderError, ProviderTimeout
+from wi_super_root.criticality.providers import InvalidOutput, JevProvider, ProviderError, ProviderTimeout
 
 BASE_URL = "https://api.typesafe.ai"
 QUESTIONS = {"critical": {"type": "noul", "instructions": "Is it?", "criteria": {"true": "yes", "false": "no"}}}

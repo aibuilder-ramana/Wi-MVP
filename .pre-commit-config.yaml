@@ -22,7 +22,7 @@ repos:
         require_serial: true
         entry: >-
           bash -c 'for p in wi_common llm_gateway wi_connectors wi_consumers/wi_nudges wi_consumers/wi_rag
-          wi_consumers/wi_personfinder wi_super_root wi_web_service wi_expert wi_criticality; do
+          wi_consumers/wi_personfinder wi_super_root wi_web_service wi_expert; do
           if printf "%s\n" "$@" | grep -q "^$p/"; then
           mypy "$p" --ignore-missing-imports --exclude "tests|migrations|wi_rag_testing" || exit 1;
           fi; done' --
