@@ -10,11 +10,13 @@ those is still /connect/google.
                                    GOOGLE_SIGNIN_REDIRECT_URI is that one: main.py hands it here)
                                    or 303 to /login?error=failed|full
 
-Which account: the Wi user that already has this Google account connected
-(by Google's permanent account id); else the user with this verified email;
-else a new account with that email, name and picture - no phone number yet
-(the cap, MAX_USERS, applies). Existing users who connected Google on
-WhatsApp therefore land in their own account.
+Which account: the Wi user whose own email is this verified email; else a
+new account with that email, name and picture - no phone number yet (the
+cap, MAX_USERS, applies). A Google account only connected as a connector
+(Gmail, Calendar) never signs anyone in (owner, 2026-12-15: a disconnected
+Gmail on one account let a second Google email open that account). Users
+who connected Google on WhatsApp land in their own account: connecting
+fills in the account's email when it has none (wi_common/google/connections.py).
 
 A guest (auth/guest.py: the free messages before signing in) carries over:
 when the Google account is new, the guest account itself becomes it (same
@@ -45,7 +47,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from wi_common.config import get_settings as common_settings
-from wi_common.db.models import GoogleConnection, User, UserStatus
+from wi_common.db.models import User, UserStatus
 from wi_common.db.session import db_manager
 from wi_common.google import GoogleProfile
 from wi_common.utils.phone import count_active_users, generate_unique_invite_code
@@ -156,14 +158,9 @@ async def find_or_create_account(session: AsyncSession, profile: GoogleProfile,
     False) when a new account would pass the cap. A new account reuses the
     guest account `guest_id` when there is one. The caller commits."""
     live = User.status != UserStatus.DELETED
-    user = (await session.execute(
-        select(User).join(GoogleConnection, GoogleConnection.user_id == User.id)
-        .where(GoogleConnection.google_subject_id == profile.subject_id, live)
-        .order_by(GoogleConnection.connected_at)
-    )).scalars().first()
     email = profile.email.strip().casefold()
-    if user is None:
-        user = (await session.execute(select(User).where(func.lower(User.email) == email, live))).scalars().first()
+    # Only the account's own email: a Google account connected as a connector is not a way in.
+    user = (await session.execute(select(User).where(func.lower(User.email) == email, live))).scalars().first()
     if user is not None:
         user.name = user.name or (profile.name or "")[:255] or None
         user.avatar_url = user.avatar_url or (profile.picture or "")[:500] or None

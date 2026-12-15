@@ -146,11 +146,11 @@ async def _find_or_create_user(
         result = await session.execute(select(User).where(User.id == onboarding_user_id))
         user = result.scalar_one_or_none()
         if user is not None:
-            # Always update, not just fill-when-empty: User.email tracks
-            # whichever Google account is most recently connected, so a
-            # disconnect-then-reconnect-a-different-account doesn't leave
-            # this pointing at a stale, no-longer-connected address.
-            user.email = email
+            # Fill-when-empty: User.email is the account's own identity -
+            # the email Google sign-in matches (wi_web_service/auth/
+            # google_signin.py) - so connecting a second Gmail never
+            # replaces it (owner, 2026-12-15: sign in only with your own).
+            user.email = user.email or email
             user.name = name or email.split("@")[0]
             if picture:
                 user.avatar_url = picture

@@ -112,6 +112,16 @@ def test_reconnecting_updates_the_same_connection_and_replaces_the_scopes(live_d
 
 
 @requires_db
+def test_connecting_a_second_google_account_keeps_the_accounts_own_email(live_db, google_says):  # noqa: F811
+    """The account's email is how Google sign-in finds it: a connector never replaces it."""
+    asha = live_db.user(phone_number="+918000000001", email="asha.own@example.com")
+    run(oauth.complete_connection("c", "https://app.test/cb", ["gmail"], None, asha.id))
+    assert live_db.get(User, asha.id).email == "asha.own@example.com"
+    (stored,) = _connections(live_db, asha.id)
+    assert stored.google_email == "asha@example.com"
+
+
+@requires_db
 def test_a_real_connection_retires_a_demo_one(live_db, google_says):  # noqa: F811
     asha = live_db.user(phone_number="+918000000001")
     demo = live_db.add(GoogleConnection(user_id=asha.id, google_subject_id="demo", google_email="demo@example.com",

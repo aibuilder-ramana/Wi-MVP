@@ -1,8 +1,8 @@
 """Continue with Google - the website's only sign-in (wi_web_service/auth/google_signin.py),
 against a disposable Postgres in mock mode: a new Google identity gets a new
-account, a known one lands in its own account (by its connected Google
-account first, then by email), and the flow only finishes in the browser
-that started it, once."""
+account, a known one lands in its own account (by the account's own email;
+a Google account only connected as a connector never signs anyone in), and
+the flow only finishes in the browser that started it, once."""
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -69,13 +69,28 @@ def test_the_same_google_account_comes_back_to_the_same_account(live_db, client,
 
 
 @requires_db
-def test_a_whatsapp_user_with_that_google_account_connected_lands_in_their_account(live_db, client, mock_mode):  # noqa: F811
-    user = live_db.user(phone_number="+919822061234")
+def test_a_whatsapp_user_who_connected_that_google_account_lands_in_their_account(live_db, client, mock_mode):  # noqa: F811
+    # Connecting Google on WhatsApp filled in the account's email (wi_common/google/connections.py).
+    user = live_db.user(phone_number="+919822061234", email="ravi@work.com")
     live_db.add(GoogleConnection(user_id=user.id, google_subject_id="mock-ravi@work.com", google_email="ravi@work.com",
                                  encrypted_refresh_token="x"))
     response = _sign_in(client, "ravi@work.com")
     assert response.headers["location"] == "/"
     assert [u.id for u in live_db.scalars(select(User))] == [user.id]
+
+
+@requires_db
+def test_a_gmail_only_connected_as_a_connector_does_not_sign_in_to_that_account(live_db, client, mock_mode):  # noqa: F811
+    """Live 2026-12-15: a second Gmail, connected (then disconnected) on the owner's
+    account, opened that account when used to sign in. It now gets its own account."""
+    owner = live_db.user(phone_number="+919822061236", email="owner@example.com")
+    live_db.add(GoogleConnection(user_id=owner.id, google_subject_id="mock-second@example.com",
+                                 google_email="second@example.com", encrypted_refresh_token="x"))
+    assert _sign_in(client, "second@example.com").headers["location"] == "/"
+    users = live_db.scalars(select(User))
+    assert len(users) == 2
+    [new] = [u for u in users if u.id != owner.id]
+    assert new.email == "second@example.com" and new.phone_number is None
 
 
 @requires_db
