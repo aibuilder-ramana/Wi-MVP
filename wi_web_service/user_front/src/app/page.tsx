@@ -3,7 +3,7 @@
 // knows about the person is shared by both (wi_web_service/api/chat.py).
 // A message is answered by the same agent; Wi's buttons send their id back, so
 // a tap here goes exactly to its item, as on WhatsApp. The history is read
-// again every POLL_MS while the tab is open.
+// once when the chat opens, never on a timer.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { ArrowDownIcon, ArrowUpIcon, ChatMarkdown, CheckIcon, CopyIcon, GoogleMark, Spinner, cn } from "@/components/ui";
 import { useChatScroll } from "@/components/wi/useChatScroll";
@@ -15,7 +15,6 @@ import { GOOGLE_SIGN_IN, getWiHistory, sendToWi, type ExpertCard, type WiButton 
 import { EXPERT_CHATS_CHANGED, expertChatHref } from "@/lib/api/experts";
 import { isMember, useChatter } from "@/components/wi/ChatterContext";
 
-const POLL_MS = 20_000;
 const SUGGESTIONS = [
   "What's on my calendar today?",
   "Anything important in my email?",
@@ -57,14 +56,39 @@ function greeting(): string {
   return hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
 }
 
-/** The server's messages, keeping the buttons (and whether they were used) of messages already on screen. */
-function mergeHistory(server: { role: "user" | "wi"; text: string; expert?: ExpertCard }[], local: ChatMessage[]): ChatMessage[] {
-  const kept = new Map(local.filter((m) => m.buttons?.length).map((m) => [`${m.role}:${m.text}`, m]));
-  return server.map((m) => {
-    const same = kept.get(`${m.role}:${m.text}`);
-    return { key: same?.key ?? nextKey(), role: m.role, text: m.text, buttons: same?.buttons, used: same?.used, expert: m.expert };
+type ServerMessage = { role: "user" | "wi"; text: string; expert?: ExpertCard; no_expert?: string };
+
+const squash = (text: string) => text.replace(/\s+/g, " ").trim();
+const userCount = (xs: { role: string }[]) => xs.filter((x) => x.role === "user").length;
+const lastUserIn = (xs: { role: string }[]) => xs.map((x) => x.role).lastIndexOf("user");
+
+/** The server's messages, merged with what is on screen. The history keeps
+ * only words, so until a new turn arrives the latest turn stays exactly as it
+ * was shown: its buttons, its notes and a reply still appearing (live
+ * 2026-12-15: they flashed and vanished on the next read). Older messages
+ * keep their buttons, card and note where the words match. */
+function mergeHistory(server: ServerMessage[], local: ChatMessage[]): ChatMessage[] {
+  const localCut = lastUserIn(local);
+  const serverCut = lastUserIn(server);
+  const localReplies = local.slice(localCut + 1).filter((m) => m.role === "wi" && !m.error).length;
+  const serverReplies = server.slice(serverCut + 1).length;
+  const keepTurn = localCut >= 0 && userCount(server) === userCount(local) && serverReplies <= localReplies;
+  const older = keepTurn ? server.slice(0, serverCut) : server;
+  const kept = new Map<string, ChatMessage[]>();
+  for (const m of keepTurn ? local.slice(0, localCut) : local) {
+    const id = `${m.role}:${squash(m.text)}`;
+    kept.set(id, [...(kept.get(id) ?? []), m]);
+  }
+  const merged = older.map((m): ChatMessage => {
+    const same = kept.get(`${m.role}:${squash(m.text)}`)?.shift();   // each shown message is used once
+    return { key: same?.key ?? nextKey(), role: m.role, text: m.text, buttons: same?.buttons, used: same?.used,
+             expert: m.expert ?? same?.expert, noExpert: m.no_expert ?? same?.noExpert };
   });
+  return keepTurn ? [...merged, ...local.slice(localCut)] : merged;
 }
+
+const reducedMotion = () =>
+  typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
 /** The chat with Wi on the website: one conversation (WhatsApp is a separate
  * one); what Wi knows about the person is shared by both. */
@@ -126,15 +150,15 @@ export default function WiChat() {
     }
   }, [followIfAtBottom]);
 
+  // Read once when the chat opens, never again on a timer (owner, 2026-12-15:
+  // refreshing the chat is bad behaviour). Back from another page in the same
+  // visit, the chat as you left it is shown and not read again.
+  const readOnOpen = useRef(!cached?.loaded);
   useEffect(() => {
+    if (!readOnOpen.current) return;
+    readOnOpen.current = false;
     const first = window.setTimeout(() => void load(), 0);
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === "visible") void load();
-    }, POLL_MS);
-    return () => {
-      window.clearTimeout(first);
-      window.clearInterval(timer);
-    };
+    return () => window.clearTimeout(first);
   }, [load]);
 
   // Back on a chat: where you were (the scroll is kept when you leave it).
@@ -168,7 +192,10 @@ export default function WiChat() {
       setMessages((m) => [...m, { key: nextKey(), role: "user", text: shown }]);
       try {
         const reply = await sendToWi(text);
-        const next = [...messagesRef.current, ...reply.messages.map((r) => ({ key: nextKey(), role: "wi" as const, text: r.text, buttons: r.buttons, expert: r.expert, noExpert: r.no_expert }))];
+        const next = [...messagesRef.current, ...reply.messages.map((r) => ({
+          key: nextKey(), role: "wi" as const, text: r.text, buttons: r.buttons, expert: r.expert, noExpert: r.no_expert,
+          reveal: !reducedMotion(),
+        }))];
         setMessages(next);
         // A recommendation opens a chat with that expert: the menu's Experts shows it now.
         if (reply.messages.some((r) => r.expert?.chat_id)) window.dispatchEvent(new Event(EXPERT_CHATS_CHANGED));
@@ -218,8 +245,18 @@ export default function WiChat() {
   const empty = loaded && messages.length === 0;
   const lastUser = messages.map((m) => m.role).lastIndexOf("user");
 
+  const revealed = useCallback((key: string) => {
+    setMessages((ms) => ms.map((x) => (x.key === key && x.reveal ? { ...x, reveal: false } : x)));
+  }, []);
+  // Several messages in one reply appear one after the other.
+  const firstRevealing = messages.findIndex((m) => m.reveal);
+
   const renderMessage = (m: ChatMessage, pin: boolean) =>
-    m.role === "user" ? (
+    m.reveal && messages[firstRevealing]?.key !== m.key ? null : m.reveal ? (
+      <div key={m.key} className="group flex min-w-0 flex-col gap-3">
+        <Reveal text={m.text} onDone={() => revealed(m.key)} />
+      </div>
+    ) : m.role === "user" ? (
       <div
         key={m.key}
         ref={pin ? pinRef : undefined}
@@ -506,6 +543,26 @@ function SignInCard() {
   );
 }
 
+
+/** A reply appearing letter by letter, as in ChatGPT: about 2-4 seconds
+ * whatever its length. Its buttons, card and note follow once it is whole. */
+function Reveal({ text, onDone }: { text: string; onDone: () => void }) {
+  const [shown, setShown] = useState(0);
+  const done = useRef(onDone);
+  useEffect(() => {
+    done.current = onDone;
+  }, [onDone]);
+  useEffect(() => {
+    if (shown >= text.length) {
+      done.current();
+      return;
+    }
+    const step = Math.max(2, Math.ceil(text.length / 240));
+    const frame = window.requestAnimationFrame(() => setShown((n) => Math.min(text.length, n + step)));
+    return () => window.cancelAnimationFrame(frame);
+  }, [shown, text]);
+  return <ChatMarkdown text={text.slice(0, shown)} className="answer text-ink" />;
+}
 
 /** While Wi works on an answer: three soft dots, as in ChatGPT. */
 function Thinking({ label = "Thinking" }: { label?: string }) {

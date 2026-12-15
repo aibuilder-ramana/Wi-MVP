@@ -42,12 +42,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from wi_common.db.models import Problem, User
 from wi_common.db.session import db_manager
+from wi_common.security.gate import NO_EXPERT_YET
 from wi_common.security.service_auth import require_service_token
 from wi_common.utils.phone import find_user_by_phone, phone_digits
 from wi_rag.graph import get_graph_service
 from wi_super_root import claude_connector
 from wi_super_root.agent.connections.google import CONNECT_ARTIFACT_KIND
-from wi_super_root.agent.graph import ainvoke_agent, get_agent_graph
+from wi_super_root.agent.graph import ainvoke_agent, get_agent_graph, record_assistant_message
 from wi_super_root.agent.memory.chat import threads
 from wi_super_root.agent.memory.chat import window as memory_context
 from wi_super_root.agent.memory.chat.checkpoints import get_checkpointer
@@ -265,6 +266,11 @@ class WebMessageRequest(BaseModel):
     chat_id: uuid.UUID | None = None
 
 
+class WebNoExpertRequest(BaseModel):
+    user_id: uuid.UUID
+    chat_id: uuid.UUID
+
+
 class WebChatRename(BaseModel):
     title: str = Field(min_length=1, max_length=120)
 
@@ -348,6 +354,19 @@ async def web_message(body: WebMessageRequest) -> dict[str, object]:
     return {"messages": _web_messages(reply), "chat": chat_info, "recommend_expert": reply.researched,
             "question": reply.question if reply.researched else "",
             "answer": await _last_answer(chat_id) if reply.researched else ""}
+
+
+@router.post("/web/no-expert", response_model=dict)
+async def web_no_expert(body: WebNoExpertRequest) -> dict[str, object]:
+    """No listed expert fits the answer Wi just gave in this web chat (the
+    gateway asked wi-expert): NO_EXPERT_YET is kept in the chat as Wi's
+    message, so the history shows it again (live 2026-12-15: it vanished on
+    a reload). Only this fixed text can be written here."""
+    user = await _web_user(body.user_id)
+    await _own_web_chat(user.id, body.chat_id)
+    with threads.on_channel(threads.WEB, body.chat_id):
+        await record_assistant_message(user.id, user.phone_number or "", NO_EXPERT_YET)
+    return {"saved": True}
 
 
 async def _last_answer(chat_id: uuid.UUID) -> str:

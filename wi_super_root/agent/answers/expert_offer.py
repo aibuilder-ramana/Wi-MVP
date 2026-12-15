@@ -41,6 +41,15 @@ def message(card: ExpertCard, link: str) -> str:
     return "\n".join(lines)
 
 
+def kept_text(sent: str) -> str:
+    """The offer as kept in the WhatsApp conversation: the chat link carries
+    a sign-in token, so it is never stored - "(link sent)" stands in for it."""
+    return "\n".join(
+        " ".join("(link sent)" if word.startswith(("http://", "https://")) else word for word in line.split(" "))
+        for line in sent.split("\n")
+    )
+
+
 async def offer(user_id: uuid.UUID, question: str, answer: str) -> str | None:
     """The message to send after the answer: the expert, NO_EXPERT_YET when
     none fits, or None (not configured, or a failure)."""
