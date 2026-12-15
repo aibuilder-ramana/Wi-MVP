@@ -176,7 +176,6 @@ async def _pick_answer(user_id: uuid.UUID, item: PendingAgentAction, code: str, 
     _count("ask_answered_new" if code == pending.NEW_THING_ANSWER else
            "ask_answered_top" if picked and picked == p.get("top") else "ask_answered_other", str(p.get("reason") or ""))
     if code == pending.NEW_THING_ANSWER:
-        await open_items.mark_skipped(user_id)
         return Plan(words=saved)
     target, why = await open_items.find_for_tap(user_id, picked) if picked else (None, open_items.NOT_OPEN)
     if target is None:
@@ -444,8 +443,6 @@ async def _not_an_answer(decision: Decision, items: Sequence[Item], user_id: uui
         return Plan(reply=_text(RUBBISH), tool="rubbish")
     if decision.decision == "modify":
         return Plan(replaces=decision.item)
-    if decision.decision == "new" and _askable(items):
-        await open_items.mark_skipped(user_id)       # offered back after the answer (open_items.resume_offer)
     return Plan()
 
 

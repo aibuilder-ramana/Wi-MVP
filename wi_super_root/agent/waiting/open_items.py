@@ -16,11 +16,10 @@ next to it; this is the shared part:
 - Each message that carries an item's buttons has its WhatsApp id saved on
   the item (remember_sent), so a swipe-reply to that message goes exactly to
   that item too (reply/handle.for_swipe).
-- When nothing new was asked and an item is parked, Wi asks once:
-  "... is still waiting - want to finish it?" [Finish it] [Drop it].
-  The same for an item the user skipped - sent something new while it
-  waited (mark_skipped) - at most MAX_OFFERS times per item.
-  Nothing is ever settled by a silent guess.
+- Wi never offers a waiting item back after an answer ("... still waiting -
+  want to finish it?" was removed, owner 2026-12-15): it stays on the waiting
+  list (waiting_list: the website's "Waiting on you") until answered, dropped
+  or expired. Nothing is ever settled by a silent guess.
 """
 import json
 import logging
@@ -65,7 +64,6 @@ NEVER_REOPENED = ("nudge_deadline_suggestion",)
 DROPPED = "Okay, I've dropped it."
 NO_PLAN = "No problem."
 TITLE_MAX = 20
-MAX_OFFERS = 2           # times a skipped item is offered back, then left alone
 # Never offered back: Wi's own "which one?" questions, and undo windows (nothing to finish).
 NOT_OFFERED = (pending.REPLY_CHECK_KIND, pending.REPLY_PICK_KIND, *pending.UNDO_KINDS)
 _TAP = re.compile(r"^oi:([0-9a-f]{8}):([a-z_]{1,12})$")
@@ -224,51 +222,6 @@ async def show_again(user_id: uuid.UUID, item: PendingAgentAction) -> tuple[str,
     return f"Still waiting: {pending.describe(item)}.", [button(ref, code, _TITLES[code]) for code in codes]
 
 
-def _waiting_line(item: PendingAgentAction) -> str:
-    p = item.payload or {}
-    if item.kind == CLARIFY_KIND:
-        return f"Your question \"{p.get('request', '')}\" is still waiting for a few details - want to finish it?"
-    if item.kind == AWAITING_KIND:
-        return f"{str(p.get('action') or 'Your request').capitalize()} is still waiting for one more thing - want to finish it?"
-    return f"{pending.title(item)} is still waiting for your answer - want to finish it?"
-
-
-def _offerable(item: PendingAgentAction) -> bool:
-    p = item.payload or {}
-    if item.kind in NOT_OFFERED or p.get("send_at"):
-        return False
-    parked = item.kind in PARKABLE and p.get("parked") and not p.get("resume_offered")
-    skipped = p.get("offer_due") and int(p.get("offers") or 0) < MAX_OFFERS
-    return bool(parked or skipped)
-
-
-async def resume_offer(user_id: uuid.UUID) -> tuple[str, list[ReplyButton]] | None:
-    """The newest item that was parked or skipped and is due an offer, as
-    "... want to finish it?" with [Finish it] [Drop it]. A parked question
-    is offered once; a skipped item at most MAX_OFFERS times."""
-    due = [i for i in await _live(user_id) if _offerable(i)]
-    if not due:
-        return None
-    item = due[0]                                             # newest first
-    ref = pending.ref(item)
-    await _update(user_id, ref, resume_offered=True, offer_due=False, offers=int((item.payload or {}).get("offers") or 0) + 1)
-    logger.info("open item resume offered", extra={"kind": item.kind})
-    return _waiting_line(item), [button(ref, RESUME, "Finish it"), button(ref, DROP, "Drop it")]
-
-
-async def mark_skipped(user_id: uuid.UUID) -> None:
-    """The user sent something new while items waited: the newest one Wi
-    could still offer back is due an offer after this reply (resume_offer).
-    Best effort."""
-    try:
-        live = [i for i in await _live(user_id) if i.kind not in NOT_OFFERED and not (i.payload or {}).get("send_at")
-                and int((i.payload or {}).get("offers") or 0) < MAX_OFFERS]
-        if live:
-            await _update(user_id, pending.ref(live[0]), offer_due=True)
-    except Exception:
-        logger.warning("could not mark the waiting item skipped", exc_info=True)
-
-
 @dataclass(frozen=True)
 class Waiting:
     """One row of the website's "Waiting on you" list."""
@@ -281,8 +234,8 @@ class Waiting:
 
 async def waiting_list(user_id: uuid.UUID) -> list[Waiting]:
     """Everything still waiting for the user's answer, newest first, each
-    with [Finish it] [Drop it]: the same taps as the WhatsApp offer
-    (resume_offer), so the website needs no new answer paths. Wi's own
+    with [Finish it] [Drop it] (the same taps as any item's buttons, so the
+    website needs no new answer paths). Wi's own
     "which one?" questions, undo windows and queued emails are left out."""
     rows = [i for i in await _live(user_id) if i.kind not in NOT_OFFERED and not (i.payload or {}).get("send_at")]
     return [

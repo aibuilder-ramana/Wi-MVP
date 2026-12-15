@@ -26,7 +26,7 @@ from wi_super_root.agent.waiting import store as pending
 from wi_super_root.config import get_settings
 
 # The real functions - conftest stubs them for every other test.
-REAL = {name: getattr(open_items, name) for name in ("open_item", "park_older", "resume_offer", "mark_skipped")}
+REAL = {name: getattr(open_items, name) for name in ("open_item", "park_older")}
 USER = uuid.uuid4()
 _clock = itertools.count()
 
@@ -237,23 +237,6 @@ async def test_yes_and_no_on_a_draft_are_carried_out_in_code(store, monkeypatch)
     assert done == [("yes", ref, "y"), ("no", ref)]
 
 
-# --- the resume offer: buttons, once ---------------------------------------------------
-
-async def test_a_parked_item_is_offered_once_with_finish_and_drop_buttons(store):
-    item = _clarify(store)
-    item.payload["parked"] = True
-    text, buttons = await open_items.resume_offer(USER)
-    ref = pending.ref(item)
-    assert "prepare for lld" in text and "want to finish it?" in text
-    assert buttons == [{"id": f"oi:{ref}:resume", "title": "Finish it"}, {"id": f"oi:{ref}:drop", "title": "Drop it"}]
-    assert await open_items.resume_offer(USER) is None                  # asked once
-
-
-async def test_nothing_parked_nothing_offered(store):
-    _clarify(store)
-    assert await open_items.resume_offer(USER) is None
-
-
 # --- the agent entry point ------------------------------------------------------------
 
 class _Graph:
@@ -373,23 +356,14 @@ async def test_not_clear_which_item_code_asks_naming_them(agent, store, monkeypa
     assert [b["title"] for b in reply.messages[0].buttons][-1] == "Something new"
 
 
-async def test_the_resume_offer_follows_a_reply_that_asked_nothing(agent, store):
+async def test_a_waiting_item_is_never_offered_back_after_an_answer(agent, store):
+    """Owner, 2026-12-15: no "... still waiting - want to finish it?" [Finish it] [Drop it]."""
     item = _clarify(store)
     item.payload["parked"] = True
     reply = await graph_module.ainvoke_agent(USER, "910000000000", "what's the capital of France?")
-    assert [m.text for m in reply.messages][0] == "answer"
-    assert [b["title"] for b in reply.messages[-1].buttons] == ["Finish it", "Drop it"]
-
-
-async def test_no_resume_offer_when_this_reply_asks_a_question(agent, store):
-    item = _clarify(store)
-    item.payload["parked"] = True
-    asked = ToolMessage("q", tool_call_id="t", name="draft_send_email",
-                        artifact={"kind": missing_details.TOOL_QUESTION_KIND, "text": "What should the email say?"})
-    agent.graph.messages = [HumanMessage("email x"), asked]
-    reply = await graph_module.ainvoke_agent(USER, "910000000000", "email x")
-    assert [m.text for m in reply.messages] == ["What should the email say?"]
-    assert not item.payload.get("resume_offered")
+    assert [m.text for m in reply.messages] == ["answer"]
+    assert not any(b["title"] in ("Finish it", "Drop it") for m in reply.messages for b in m.buttons)
+    assert item.payload.get("parked") is True                            # still waiting, on the list
 
 
 async def test_with_open_items_off_a_tap_id_is_just_text(agent, monkeypatch):

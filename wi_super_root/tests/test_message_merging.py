@@ -141,14 +141,14 @@ async def test_a_message_sent_while_wi_is_answering_is_told_to_the_agent_as_a_fo
 async def test_the_note_goes_in_front_of_the_message_the_agent_reads(monkeypatch):
     seen = []
 
-    async def run_agent(_graph, _config, text, _open_items_on):
+    async def run_agent(_graph, _config, text):
         seen.append(text)
         return AgentReply.from_text("ok")
 
     monkeypatch.setattr(graph, "_run_agent", run_agent)
     plan = graph.reply_handle.Plan()
     config = {"configurable": {"user_id": "u"}}
-    await graph._carry_out(object(), config, [plan], "ist time.", "", True, graph.follow_up_note("send at 8:30"))
+    await graph._carry_out(object(), config, [plan], "ist time.", "", graph.follow_up_note("send at 8:30"))
     assert seen == [graph.follow_up_note("send at 8:30") + " ist time."]
-    await graph._carry_out(object(), config, [plan], "hello", "", True)
+    await graph._carry_out(object(), config, [plan], "hello", "")
     assert seen[-1] == "hello"
