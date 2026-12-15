@@ -79,6 +79,18 @@ async def test_an_unreachable_expert_server_is_no_message(monkeypatch):
     assert await REAL_OFFER(uuid.uuid4(), "q", "a") is None
 
 
+@pytest.fixture(autouse=True)
+def kept(monkeypatch):
+    """What _offer_expert keeps in the WhatsApp conversation (never the real thread here)."""
+    found: list[tuple[uuid.UUID, str, str]] = []
+
+    async def record(user_id, from_number, text):
+        found.append((user_id, from_number, text))
+
+    monkeypatch.setattr(turns, "record_assistant_message", record)
+    return found
+
+
 def _turn(sent):
     return turns._Turn("+14155550100", "3 months, tried salicylic", lambda to, text: sent.append(text) or "wamid")
 
@@ -110,3 +122,34 @@ async def test_a_failing_offer_never_fails_the_turn(monkeypatch):
     monkeypatch.setattr(expert_offer, "offer", broken)
     outcome = turns._Outcome(answer="x", user_id=uuid.uuid4(), researched=True)
     await turns._offer_expert(_turn([]), outcome, None)
+
+
+async def test_the_offer_is_kept_in_the_whatsapp_conversation_without_its_link(monkeypatch, kept):
+    """Owner, 2026-12-15: saved in WhatsApp as on the website; the link carries a sign-in token."""
+    sent_text = "*Best match: Laura*\n\nChat with Laura free: https://beta.getwi.app/c/secret-token"
+
+    async def offer(*_a):
+        return sent_text
+
+    monkeypatch.setattr(expert_offer, "offer", offer)
+    sent: list[str] = []
+    user = uuid.uuid4()
+    await turns._offer_expert(_turn(sent), turns._Outcome(answer="x", user_id=user, researched=True, question="q"), None)
+    assert sent == [sent_text]
+    assert kept == [(user, "+14155550100", "*Best match: Laura*\n\nChat with Laura free: (link sent)")]
+
+
+async def test_the_no_expert_note_is_kept_as_sent(monkeypatch, kept):
+    from wi_common.security.gate import NO_EXPERT_YET
+
+    async def offer(*_a):
+        return NO_EXPERT_YET
+
+    monkeypatch.setattr(expert_offer, "offer", offer)
+    await turns._offer_expert(_turn([]), turns._Outcome(answer="x", user_id=uuid.uuid4(), researched=True, question="q"), None)
+    assert [text for _, _, text in kept] == [NO_EXPERT_YET]
+
+
+async def test_nothing_is_kept_when_nothing_is_sent(kept):
+    await turns._offer_expert(_turn([]), turns._Outcome(answer="x", user_id=uuid.uuid4(), researched=True, question="q"), None)
+    assert kept == []

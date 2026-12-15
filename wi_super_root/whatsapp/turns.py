@@ -56,7 +56,7 @@ from wi_super_root.agent.answers.criticality import context as criticality_conte
 from wi_super_root.agent.answers.criticality import gate as criticality_gate
 from wi_super_root.agent.clarify.question import CLARIFY_ARTIFACT_KIND
 from wi_super_root.agent.connections.linkedin_tool import LINKEDIN_ARTIFACT_KIND
-from wi_super_root.agent.graph import ainvoke_agent, get_agent_graph
+from wi_super_root.agent.graph import ainvoke_agent, get_agent_graph, record_assistant_message
 from wi_super_root.agent.memory.chat import window as memory_context
 from wi_super_root.agent.memory.chat.threads import WEB, on_channel, thread_id_for
 from wi_super_root.agent.waiting import open_items
@@ -659,6 +659,8 @@ async def _offer_expert(turn: _Turn, outcome: _Outcome, confirm_fn: ConfirmDeliv
         text = await expert_offer.offer(outcome.user_id, outcome.question or turn.body, outcome.answer)
         if text:
             await _send_chunked(turn.send_fn, turn.from_number, text, confirm_fn)
+            # Kept in the conversation, as on the website (owner, 2026-12-15), without the link.
+            await record_assistant_message(outcome.user_id, turn.from_number, expert_offer.kept_text(text))
     except Exception:
         logger.error("expert offer failed", exc_info=True, extra={"from_number": turn.from_number})
 
