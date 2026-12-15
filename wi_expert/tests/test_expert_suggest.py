@@ -135,3 +135,71 @@ def test_the_same_answer_twice_does_not_repeat_the_question_in_the_chat(live_db,
     again = client.post(EXPERT_SUGGEST_PATH, json=ASKED).json()
     assert again["chat_id"] is not None
     assert len(live_db.scalars(select(ExpertChatMessage))) == 1
+
+
+# --- the question is held until the person opens the chat (owner, 2026-12-15) ---------------
+
+def _expert_user_id(live_db, expert_id):
+    from wi_common.db.models import Expert
+
+    return live_db.get(Expert, expert_id).user_id
+
+
+def _twin_starts(monkeypatch):
+    from wi_expert.expert_chats import twin
+
+    started = []
+    monkeypatch.setattr(twin, "start", lambda chat_id: started.append(chat_id))
+    return started
+
+
+@requires_db
+def test_a_card_never_shows_the_question_to_the_expert_until_the_person_opens_the_chat(
+    live_db, client, listed, monkeypatch,
+):
+    """Live 2026-12-15: showing the card put the person's question in the expert's inbox."""
+    from wi_common.db.models import ExpertChatMessage
+
+    _picks(monkeypatch, 1)
+    started = _twin_starts(monkeypatch)
+    person = _consumer(live_db).id
+    chat_id = client.post(EXPERT_SUGGEST_PATH, json=ASKED).json()["chat_id"]
+    [message] = live_db.scalars(select(ExpertChatMessage))
+    assert message.status == "held" and started == []
+
+    # The expert: no chat in the list, and even by its id no message and nothing unread.
+    sign_in(client, _expert_user_id(live_db, listed))
+    assert chat_id not in [c["id"] for c in client.get("/api/chats").json()["chats"]]
+    assert client.get(f"/api/chats/{chat_id}").status_code == 404           # as if it didn't exist
+    assert client.get(f"/api/chats/{chat_id}/messages").status_code == 404
+    assert live_db.get(ExpertChatMessage, message.id).status == "held"      # the expert can't release it
+
+    # The person opens the chat (Chat free / the WhatsApp link): now it is sent.
+    sign_in(client, person)
+    mine = client.get(f"/api/chats/{chat_id}").json()
+    assert [m["body"] for m in mine["messages"]] == [ASKED["question"]]
+    assert live_db.get(ExpertChatMessage, message.id).status == "done"
+    sign_in(client, _expert_user_id(live_db, listed))
+    assert chat_id in [c["id"] for c in client.get("/api/chats").json()["chats"]]
+    assert [m["body"] for m in client.get(f"/api/chats/{chat_id}").json()["messages"]] == [ASKED["question"]]
+
+
+@requires_db
+def test_a_new_card_in_a_chat_already_going_waits_too_then_is_answered(live_db, client, listed, monkeypatch):
+    from wi_common.db.models import ExpertChat, ExpertChatMessage
+
+    _picks(monkeypatch, 1)
+    started = _twin_starts(monkeypatch)
+    person = _consumer(live_db).id
+    chat_id = client.post(EXPERT_SUGGEST_PATH, json=ASKED).json()["chat_id"]
+    client.get(f"/api/chats/{chat_id}")                                       # opened: the first question is sent
+    live_db.sql(f"UPDATE expert_chats SET first_reply_at = now() WHERE id = '{chat_id}'")   # the chat got going
+    client.post(EXPERT_SUGGEST_PATH, json={"question": "My cat sneezes a lot", "answer": "Sneezing can..."})
+    newest = max(live_db.scalars(select(ExpertChatMessage)), key=lambda m: m.seq)
+    assert newest.body == "My cat sneezes a lot" and newest.status == "held" and started == []
+
+    sign_in(client, person)
+    client.get(f"/api/chats/{chat_id}")
+    assert live_db.get(ExpertChatMessage, newest.id).status == "done"
+    [chat] = live_db.scalars(select(ExpertChat))
+    assert started == [chat.id]                     # answered like any message once the person is there

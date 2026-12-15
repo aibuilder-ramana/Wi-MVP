@@ -16,7 +16,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -92,9 +92,14 @@ async def open_chat_with_message(  # noqa: PLR0913 - one argument per fact of th
     question: str,
     expertise_id: str | None = None,
     topic: str | None = None,
+    *,
+    held: bool = False,
 ) -> OpenedChat:
     """Opens (or reuses) the chat of this user with this expert and stores the
-    question as the user's message. Raises OpenChatError:
+    question as the user's message. `held` (an expert card, suggest.py): the
+    question is kept from the expert - no inbox row, no unread, no twin -
+    until the person opens the chat (release_held), which sends every
+    question held there, in order. Raises OpenChatError:
 
     - 404 user_not_found / expert_not_found
     - 409 expert_not_ready   (onboarding unfinished) / expert_blocked
@@ -129,16 +134,45 @@ async def open_chat_with_message(  # noqa: PLR0913 - one argument per fact of th
     if chat.expertise_id is None and expertise_id is not None:
         chat.expertise_id = expertise_id
 
-    message = ExpertChatMessage(chat_id=chat.id, sender="user", kind="text", body=question, status="done")
-    session.add(message)
-    await session.flush()
-    await session.refresh(message, ["created_at", "seq"])
-    # The same clock as the message, so the ticks' watermarks compare cleanly.
-    chat.last_message_at = message.created_at
-    await session.flush()
+    message = await _add_question(session, chat, question, held)
     logger.info("expert chat opened", extra={"chat_id": str(chat.id), "expert_id": str(expert.id),
                                              "expertise": expertise_id})
     return OpenedChat(chat, message, followed_up=chat.first_reply_at is not None)
+
+
+async def _add_question(session: AsyncSession, chat: ExpertChat, question: str, held: bool) -> ExpertChatMessage:
+    """The user's question in the chat. Held: it doesn't move the chat
+    (nobody but its author can see it yet)."""
+    message = ExpertChatMessage(chat_id=chat.id, sender="user", kind="text", body=question,
+                                status="held" if held else "done")
+    session.add(message)
+    await session.flush()
+    await session.refresh(message, ["created_at", "seq"])
+    if not held:
+        # The same clock as the message, so the ticks' watermarks compare cleanly.
+        chat.last_message_at = message.created_at
+    await session.flush()
+    return message
+
+
+async def release_held(session: AsyncSession, chat: ExpertChat) -> list[ExpertChatMessage]:
+    """The person opened the chat: a question an expert card held for it
+    reaches the expert now (owner, 2026-12-15: nothing goes to an expert
+    before the person chooses to talk to them). Returns the released
+    messages; the caller commits, then runs hooks.notify_saved for them."""
+    held = list((await session.execute(
+        select(ExpertChatMessage).where(ExpertChatMessage.chat_id == chat.id, ExpertChatMessage.status == "held")
+        .order_by(ExpertChatMessage.seq).with_for_update()
+    )).scalars())
+    for message in held:
+        message.status = "done"
+    if held:
+        await session.flush()
+        chat.last_message_at = func.now()
+        await session.flush()
+        await session.refresh(chat, ["last_message_at"])
+        logger.info("expert chat question released", extra={"chat_id": str(chat.id), "messages": len(held)})
+    return held
 
 
 async def _find_or_create_chat(session: AsyncSession, fresh: ExpertChat) -> ExpertChat:
