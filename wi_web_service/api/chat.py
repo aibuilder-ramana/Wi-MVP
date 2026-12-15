@@ -161,8 +161,36 @@ async def _attach_card(reply: dict[str, Any], user: User, question: str, stored:
     if isinstance(card, expert_cards.NoFit):
         # Important enough for an expert, but none is listed for it yet.
         messages[-1]["no_expert"] = NO_EXPERT_YET
+        await _keep_no_expert_note(user, reply)
     elif card is not None:
         messages[-1]["expert"] = expert_cards.card_json(card)
+
+
+async def _keep_no_expert_note(user: User, reply: dict[str, Any]) -> None:
+    """The note is kept in the chat as Wi's message, so a reload shows it
+    again (_fold_notes). Best effort: the reply is shown either way."""
+    chat = reply.get("chat")
+    chat_id = chat.get("id") if isinstance(chat, dict) else None
+    if not chat_id:
+        return
+    try:
+        await _call("POST", "no-expert", READ_TIMEOUT_SECONDS, {"user_id": str(user.id), "chat_id": str(chat_id)})
+    except HTTPException:
+        logger.warning("could not keep the no-expert note")
+
+
+def _fold_notes(messages: list[Any]) -> list[Any]:
+    """A kept no-expert note goes back under the answer it followed, shown
+    as on the live reply, not as a message of its own."""
+    folded: list[Any] = []
+    for message in messages:
+        if (isinstance(message, dict) and message.get("role") == "wi"
+                and str(message.get("text") or "").strip() == NO_EXPERT_YET
+                and folded and isinstance(folded[-1], dict) and folded[-1].get("role") == "wi"):
+            folded[-1]["no_expert"] = NO_EXPERT_YET
+            continue
+        folded.append(message)
+    return folded
 
 
 @router.get("/messages", response_model=dict)
@@ -175,6 +203,7 @@ async def get_messages(request: Request, conversation: uuid.UUID | None = None) 
     # The user's one web chat (super-root picks it), unless a chat is named.
     path = f"messages/{user.id}" + (f"?chat={conversation}" if conversation else "")
     history = await _call("GET", path, READ_TIMEOUT_SECONDS)
+    history["messages"] = _fold_notes(list(history.get("messages") or []))
     if not guest.is_guest(user):
         cards = await expert_cards.cards_by_digest(user.id)
         if cards:

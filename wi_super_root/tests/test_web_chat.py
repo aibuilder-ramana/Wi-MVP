@@ -315,3 +315,35 @@ async def test_a_researched_reply_says_its_answer_as_the_history_keeps_it(endpoi
     endpoint.thread = [HumanMessage("q"), AIMessage("The long answer")]
     out = await api.web_message(api.WebMessageRequest(user_id=str(endpoint.user.id), text="q"))
     assert out["answer"] == "The long answer" and out["recommend_expert"] is True
+
+
+async def test_the_no_expert_note_is_kept_in_that_web_chat(endpoint, monkeypatch):
+    """Live 2026-12-15: the "stay tuned" note vanished on a reload; it is now Wi's message in the chat."""
+    from wi_common.security.gate import NO_EXPERT_YET
+    from wi_super_root.agent.memory.chat import threads
+
+    chat = SimpleNamespace(id=uuid.uuid4(), user_id=endpoint.user.id, channel="web")
+    endpoint.chats[chat.id] = chat
+    kept = []
+
+    async def record(user_id, from_number, text):
+        kept.append((threads.thread_id_for(user_id), text))
+
+    monkeypatch.setattr(api, "record_assistant_message", record)
+    out = await api.web_no_expert(api.WebNoExpertRequest(user_id=endpoint.user.id, chat_id=chat.id))
+    assert out == {"saved": True}
+    assert kept == [(threads.web_thread(chat.id), NO_EXPERT_YET)]
+
+
+async def test_no_note_goes_into_someone_elses_chat(endpoint, monkeypatch):
+    chat = SimpleNamespace(id=uuid.uuid4(), user_id=uuid.uuid4(), channel="web")
+    endpoint.chats[chat.id] = chat
+    kept = []
+
+    async def record(user_id, from_number, text):
+        kept.append(text)
+
+    monkeypatch.setattr(api, "record_assistant_message", record)
+    with pytest.raises(HTTPException) as refused:
+        await api.web_no_expert(api.WebNoExpertRequest(user_id=endpoint.user.id, chat_id=chat.id))
+    assert refused.value.status_code == 404 and kept == []

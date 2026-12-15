@@ -175,10 +175,28 @@ def test_no_fit_no_card_but_stay_tuned(signed_in, asha, super_root, expert_serve
     """Owner, 2026-12-15: important enough for an expert, but nobody listed fits."""
     from wi_common.security.gate import NO_EXPERT_YET
 
-    _researched(super_root[1])
+    calls, replies = super_root
+    _researched(replies)
+    replies["body"]["chat"] = {"id": "0b9a3f3e-2c1d-4c8f-9a7b-1e2d3c4b5a69"}
     expert_server["pick"] = False
-    assert signed_in.post("/api/chat/messages", json={"text": "hi"}).json() == {
-        "messages": [{"text": "Hi", "buttons": [], "no_expert": NO_EXPERT_YET}]}
+    body = signed_in.post("/api/chat/messages", json={"text": "hi"}).json()
+    assert body["messages"] == [{"text": "Hi", "buttons": [], "no_expert": NO_EXPERT_YET}]
+    # Kept in that chat, so a reload shows it again.
+    [note] = [c for c in calls if c.url.path == "/internal/web/no-expert"]
+    assert json.loads(note.content) == {"user_id": str(asha.id), "chat_id": "0b9a3f3e-2c1d-4c8f-9a7b-1e2d3c4b5a69"}
+
+
+@requires_db
+def test_the_history_shows_the_kept_note_under_its_answer(signed_in, asha, super_root, expert_server):
+    from wi_common.security.gate import NO_EXPERT_YET
+
+    _, replies = super_root
+    replies["body"] = {"messages": [{"role": "user", "text": "q", "at": None},
+                                    {"role": "wi", "text": "The answer", "at": None},
+                                    {"role": "wi", "text": NO_EXPERT_YET, "at": None}]}
+    messages = signed_in.get("/api/chat/messages").json()["messages"]
+    assert [(m["role"], m["text"], m.get("no_expert")) for m in messages] == [
+        ("user", "q", None), ("wi", "The answer", NO_EXPERT_YET)]
 
 
 @requires_db

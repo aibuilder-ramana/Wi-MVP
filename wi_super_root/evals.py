@@ -261,7 +261,7 @@ async def _run_turn(turn: Turn) -> dict[str, Any]:
 
 
 async def _invoke(graph: Any, message: str, from_number: str) -> dict[str, Any]:
-    return await graph.ainvoke(
+    result: dict[str, Any] = await graph.ainvoke(
         # A known time zone, like every real user (their setting, Google
         # Calendar or their phone's country - user/timezone.py): without one
         # the agent asks "which city are you in?" before any calendar or
@@ -270,6 +270,7 @@ async def _invoke(graph: Any, message: str, from_number: str) -> dict[str, Any]:
          "timezone": "Asia/Kolkata"},
         config={"configurable": {"user_id": USER_ID, "from_number": from_number, "thread_id": str(uuid.uuid4())}},
     )
+    return result
 
 
 def _score(turn: Turn, result: dict[str, Any]) -> dict[str, Any]:
