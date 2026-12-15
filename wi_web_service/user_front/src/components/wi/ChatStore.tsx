@@ -18,6 +18,8 @@ export type WiChatMessage = {
   error?: boolean;
   expert?: ExpertCard;
   noExpert?: string;
+  /** A reply just received: it is still appearing letter by letter. */
+  reveal?: boolean;
 };
 
 let counter = 0;
