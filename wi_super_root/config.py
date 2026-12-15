@@ -60,8 +60,7 @@ class AgentConfig(BaseSettings):
     # model chooses which tool, but can't answer from its own knowledge.
     require_tool_first: bool = Field(default=True, alias="AGENT_REQUIRE_TOOL_FIRST")
     # Open items (agent/waiting/open_items.py): every question Wi asks on
-    # one list, buttons that carry their item's id, parking, and
-    # "... still waiting - want to finish it?" [Finish it] [Drop it].
+    # one list, buttons that carry their item's id, and parking.
     open_items_enabled: bool = Field(default=True, alias="OPEN_ITEMS_ENABLED")
     max_tool_iterations: int = Field(default=6, ge=1)
     # How long a drafted write action (send_email/create_event) stays

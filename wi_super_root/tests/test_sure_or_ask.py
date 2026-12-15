@@ -372,32 +372,6 @@ async def test_a_sent_message_id_finds_its_item(monkeypatch):
         assert await open_items.by_sent_message(uuid.uuid4(), "wamid.1") is None      # never another user's
 
 
-# --- a skipped item is offered back after the answer, at most twice --------------------------------
-
-async def test_a_draft_skipped_for_something_new_is_offered_back_at_most_twice(store):
-    (ravi,) = _emails(store, "ravi")
-    items = pending.as_items([ravi])
-    for _ in range(3):
-        plan = await reply_handle.for_decision(confirm.Decision("new", sure=97), items, USER, CONFIG, "weather?")
-        assert plan.agent_runs
-    offers = [await open_items.resume_offer(USER) for _ in range(3)]
-    assert offers[0] == ("Email to ravi@x.test is still waiting for your answer - want to finish it?",
-                         [open_items.button(pending.ref(ravi), open_items.RESUME, "Finish it"),
-                          open_items.button(pending.ref(ravi), open_items.DROP, "Drop it")])
-    assert offers[1] is None                    # once per skip
-    await reply_handle.for_decision(confirm.Decision("new", sure=97), items, USER, CONFIG, "and tomorrow?")
-    assert await open_items.resume_offer(USER) is not None and ravi.payload["offers"] == 2
-    await reply_handle.for_decision(confirm.Decision("new", sure=97), items, USER, CONFIG, "and friday?")
-    assert await open_items.resume_offer(USER) is None                  # twice, then left alone
-
-
-async def test_something_new_on_the_ask_also_offers_the_item_back(store):
-    ravi, _, pick = await _asked(store, "what's the weather?")
-    await reply_handle.for_tap(USER, pending.ref(pick), pending.NEW_THING_ANSWER, CONFIG)
-    offer = await open_items.resume_offer(USER)
-    assert offer is not None and offer[0].startswith("Email to asha@x.test")    # the newest one waiting
-
-
 async def test_finish_it_on_a_draft_shows_it_again_with_its_buttons(store):
     (ravi,) = _emails(store, "ravi")
     plan = await reply_handle.for_tap(USER, pending.ref(ravi), open_items.RESUME, CONFIG)
@@ -405,8 +379,3 @@ async def test_finish_it_on_a_draft_shows_it_again_with_its_buttons(store):
     assert [b["title"] for b in plan.reply.messages[0].buttons] == ["Yes", "No"]
 
 
-async def test_undo_windows_and_wis_own_asks_are_never_offered_back(store):
-    store.add(pending.UNDO_EVENT_KIND, {"summary": "Focus"})
-    await reply_handle.for_decision(confirm.Decision("new", sure=97), [], USER, CONFIG, "hi")
-    await open_items.mark_skipped(USER)
-    assert await open_items.resume_offer(USER) is None
