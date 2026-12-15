@@ -14,6 +14,7 @@ from wi_common.db.models import (
     ExpertChatMessage,
     ExpertConsultation,
     ExpertOffering,
+    ExpertTimeOff,
     GoogleConnection,
     GoogleConnectionStatus,
     User,
@@ -61,6 +62,9 @@ async def test_the_calendar_chain(db, monkeypatch):  # noqa: F811, PLR0915 - one
                 ExpertAvailability(expert_id=expert.id, weekdays=31, start_minute=9 * 60, end_minute=18 * 60,
                                    max_per_day=5, min_notice_minutes=120, timezone="UTC"),
             ])
+            # Today off: with 2 hours' notice, a run after 07:00 UTC would start today's times later than 09:00.
+            today = datetime.now(UTC).date()
+            session.add(ExpertTimeOff(expert_id=expert.id, starts_on=today, ends_on=today))
             await session.flush()
             chat = await service.open_chat(session, consumer.id, expert.id, "My dog keeps shaking his head.",
                                            topic="ear scratching")
