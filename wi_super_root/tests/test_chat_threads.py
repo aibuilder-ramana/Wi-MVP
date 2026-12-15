@@ -149,3 +149,27 @@ async def test_a_connect_prompt_asked_for_on_the_web_stays_in_the_web_chat(monke
 
     assert await google.send_connect_prompt(USER) is not None             # outside a turn: WhatsApp
     assert sent == ["button"]
+
+
+async def test_on_the_website_a_missing_google_connection_is_a_connect_button(monkeypatch):
+    """Owner, 2026-12-15: not the WhatsApp token link - the site's own Connect Google."""
+    from langchain_core.messages import HumanMessage, ToolMessage
+
+    from wi_super_root.agent import graph
+    from wi_super_root.agent.connections import google
+
+    async def never(user_id):
+        raise AssertionError("no WhatsApp link or message on the website")
+
+    monkeypatch.setattr(google, "build_connect_link", never)
+    monkeypatch.setattr(google, "send_connect_prompt", never)
+    with threads.on_channel(threads.WEB, CHAT):
+        content, artifact = await google.not_connected_message(USER, None)
+        _, again = await google.not_connected_message(USER, SimpleNamespace(id="c"))
+    assert "http" not in content
+    assert artifact["buttons"] == [{"id": "connect:google", "title": "Connect Google", "url": "/connect/google"}]
+    assert again["buttons"][0]["title"] == "Reconnect Google"
+    # The button keeps its page all the way to the web reply.
+    reply = graph.reply_from_result({"messages": [
+        HumanMessage("read my email"), ToolMessage(content, tool_call_id="t", name="gmail", artifact=artifact)]})
+    assert reply.messages[0].buttons == [{"id": "connect:google", "title": "Connect Google", "url": "/connect/google"}]

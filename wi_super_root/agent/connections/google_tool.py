@@ -23,7 +23,13 @@ from typing import Any, Optional, Tuple
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import tool
 
-from wi_super_root.agent.connections.google import CONNECT_ARTIFACT_KIND, build_connect_link, send_connect_prompt
+from wi_super_root.agent.connections.google import (
+    CONNECT_ARTIFACT_KIND,
+    build_connect_link,
+    send_connect_prompt,
+    web_connect_prompt,
+)
+from wi_super_root.agent.memory.chat.threads import on_web
 
 # Free-text aliases a user might actually type, mapped to the one real
 # provider they resolve to. Extend this (and the branch in connect_account
@@ -63,6 +69,8 @@ async def connect_account(provider: str, config: RunnableConfig) -> tuple[str, d
     user_id = config["configurable"]["user_id"]
     resolved = resolve_provider(provider)
     if resolved == "GOOGLE":
+        if on_web():
+            return web_connect_prompt()
         sent = await send_connect_prompt(user_id)
         if sent is not None:
             # Already sent as the real wi_connect_google_v1 template -

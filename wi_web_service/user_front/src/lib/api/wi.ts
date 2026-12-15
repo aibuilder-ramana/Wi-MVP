@@ -3,7 +3,8 @@
 // (/api/workspace). One function per endpoint; no UI logic here.
 import { apiFetch, apiJson } from "./client";
 
-export type WiButton = { id: string; title: string; description?: string };
+/** `url`: a button that opens a page of this site (Connect Google) instead of answering. */
+export type WiButton = { id: string; title: string; description?: string; url?: string };
 /** One listed expert who fits the question, shown under Wi's answer (wi-expert decides). */
 export type ExpertCard = {
   expert_id: string;

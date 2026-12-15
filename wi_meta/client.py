@@ -32,6 +32,7 @@ class ReplyButton(TypedDict):
     id: str
     title: str
     description: NotRequired[str]     # list rows only (send_list)
+    url: NotRequired[str]             # the website only: a button that opens this page, not a tap
 
 
 class CarouselReplyCard(TypedDict):
