@@ -316,7 +316,7 @@ async def ainvoke_agent(  # noqa: PLR0913 - the message and what came with it
         plan = await reply_handle.for_decision(decision, items, user_id, config, question)
     # `follows`: this came in while the previous reply was being written (whatsapp/inbox.py).
     extra = follow_up_note(follows) if follows else ""
-    return await _carry_out(graph, config, [plan, *plan.more], plan.words or question, plan.rest, open_items_on, extra)
+    return await _carry_out(graph, config, [plan, *plan.more], plan.words or question, plan.rest, extra)
 
 
 async def _swiped(user_id: uuid.UUID, reply_to: str, question: str, config: RunnableConfig) -> reply_handle.Plan | None:
@@ -337,7 +337,7 @@ def follow_up_note(previous: str) -> str:
 
 
 async def _carry_out(  # noqa: PLR0913 - the turn's parts
-    graph: Any, config: RunnableConfig, plans: list[reply_handle.Plan], said: str, rest: str, open_items_on: bool,
+    graph: Any, config: RunnableConfig, plans: list[reply_handle.Plan], said: str, rest: str,
     extra_note: str = "",
 ) -> AgentReply:
     """Every answer in the message, in order ("yes send it, and tomorrow for
@@ -347,7 +347,7 @@ async def _carry_out(  # noqa: PLR0913 - the turn's parts
     message goes into the thread once."""
     notes = " ".join([*(p.note for p in plans if p.agent_runs and p.note), *([extra_note] if extra_note else [])])
     if all(p.agent_runs for p in plans):
-        reply = await _run_agent(graph, config, f"{notes} {said}" if notes else said, open_items_on)
+        reply = await _run_agent(graph, config, f"{notes} {said}" if notes else said)
         if plans[0].replaces:
             # "Make it 4pm": the agent drafted the new version; the old one's [Yes] must not send.
             await pending.supersede(config["configurable"]["user_id"], plans[0].replaces)
@@ -355,7 +355,7 @@ async def _carry_out(  # noqa: PLR0913 - the turn's parts
     messages: list[OutboundMessage] = []
     recorded = False
     if any(p.agent_runs for p in plans):
-        messages += (await _run_agent(graph, config, f"{notes} {said}".strip(), open_items_on)).messages
+        messages += (await _run_agent(graph, config, f"{notes} {said}".strip())).messages
         recorded, rest = True, ""
     for plan in plans:
         if plan.agent_runs:
@@ -368,7 +368,7 @@ async def _carry_out(  # noqa: PLR0913 - the turn's parts
             messages += (await _answer_in_code(graph, config, words, plan)).messages
         recorded = True
     if rest:
-        messages += (await _run_agent(graph, config, rest, open_items_on)).messages
+        messages += (await _run_agent(graph, config, rest)).messages
     return AgentReply(messages)
 
 
@@ -391,7 +391,7 @@ async def _turn_inputs(config: RunnableConfig, question: str) -> dict[str, Any]:
             "about_user": known, "memory": user_preferences.prompt_section(preferences) + user_memory.prompt_section(recall)}
 
 
-async def _run_agent(graph: Any, config: RunnableConfig, content: str, open_items_on: bool) -> AgentReply:
+async def _run_agent(graph: Any, config: RunnableConfig, content: str) -> AgentReply:
     # thread_id=str(user_id), not from_number - this is what makes the
     # account's history persist as one thread across separate webhook
     # calls AND across channels (memory/chat/checkpoints.py).
@@ -401,13 +401,9 @@ async def _run_agent(graph: Any, config: RunnableConfig, content: str, open_item
         {"messages": [thread_messages.user_message(content)], **inputs}, config=config,
     )
     log_tools_used(result.get("messages") or [])
-    reply = reply_from_result(result)
-    if open_items_on and not _asked_this_turn(result):
-        # Nothing new was asked: an interrupted question gets one plain offer.
-        offer = await open_items.resume_offer(config["configurable"]["user_id"])
-        if offer is not None:
-            reply.messages.append(OutboundMessage(text=offer[0], buttons=offer[1]))
-    return reply
+    # No "... still waiting - want to finish it?" after the answer (owner,
+    # 2026-12-15: don't show it). What waits stays on the waiting list.
+    return reply_from_result(result)
 
 
 def tools_used(messages: Sequence[BaseMessage]) -> list[dict[str, Any]]:
@@ -465,16 +461,6 @@ async def _record(graph: Any, config: RunnableConfig, said: str, text: str, call
                                _HISTORY_WRITE_TIMEOUT_SECONDS)
     except Exception:
         logger.warning("could not record a reply made in code in the agent thread", exc_info=True)
-
-
-def _asked_this_turn(result: dict[str, Any]) -> bool:
-    """This turn's reply asks the user something (questions, or a tool's
-    question)."""
-    messages: list[BaseMessage] = result["messages"]
-    start = max((i for i, m in enumerate(messages) if isinstance(m, HumanMessage)), default=-1) + 1
-    asking = {CLARIFY_ARTIFACT_KIND, TOOL_QUESTION_KIND}
-    return any(isinstance(getattr(m, "artifact", None), dict) and m.artifact.get("kind") in asking
-               for m in messages[start:] if isinstance(m, ToolMessage))
 
 
 def _run_config(user_id: uuid.UUID, from_number: str, inbound_message_id: str | None) -> RunnableConfig:
