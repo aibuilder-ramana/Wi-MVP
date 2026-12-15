@@ -207,6 +207,21 @@ async def send_connect_prompt(user_id: uuid.UUID) -> str | None:
     return None
 
 
+# The website's own Google connect flow (wi_web_service main.py /connect/google):
+# the signed-in browser needs no token link.
+WEB_CONNECT_PATH = "/connect/google"
+
+
+def web_connect_prompt(reconnect: bool = False) -> tuple[str, dict[str, Any]]:
+    """On the website: a Connect Google button in the chat, never the
+    WhatsApp token link (owner, 2026-12-15)."""
+    text = ("Your Google connection needs to be refreshed - reconnect it to continue." if reconnect
+            else "Connect your Google account so Wi can read your email and calendar.")
+    title = "Reconnect Google" if reconnect else "Connect Google"
+    return text, {"kind": CONNECT_ARTIFACT_KIND, "text": text,
+                  "buttons": [{"id": "connect:google", "title": title, "url": WEB_CONNECT_PATH}]}
+
+
 async def not_connected_message(user_id: uuid.UUID, connection: GoogleConnection | None) -> tuple[str, dict[str, Any]]:
     """Shared reply for every tool's `service is None` case - a real,
     clickable one-click connect/reconnect prompt (same mechanism as
@@ -224,6 +239,8 @@ async def not_connected_message(user_id: uuid.UUID, connection: GoogleConnection
     text is empty: the template is already the whole reply, and without
     this the model would still add its own sentence on top of it.
     """
+    if on_web():
+        return web_connect_prompt(reconnect=connection is not None)
     sent = await send_connect_prompt(user_id)
     if sent is not None:
         return sent, {"kind": CONNECT_ARTIFACT_KIND, "text": ""}

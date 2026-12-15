@@ -39,6 +39,7 @@ from langgraph.prebuilt import create_react_agent
 from llm_gateway.budget import usage_metadata
 from llm_gateway.usage import Feature, LLMUsage
 from wi_common.config import get_settings as get_data_access_settings
+from wi_meta import ReplyButton
 from wi_super_root import telemetry as agent_telemetry
 from wi_super_root.agent.answers import plan as answer_buttons
 from wi_super_root.agent.answers import run as answers
@@ -189,6 +190,13 @@ _VERBATIM_ARTIFACT_KINDS = {
 }
 
 
+def _button(b: dict[str, Any]) -> ReplyButton:
+    button = ReplyButton(id=b["id"], title=b["title"])
+    if b.get("url"):
+        button["url"] = b["url"]
+    return button
+
+
 def reply_from_result(result: dict[str, Any]) -> AgentReply:
     """Turns a finished graph run into what gets sent. A reply a tool
     produced as an artifact (manage_reminders, career_context's connect-
@@ -229,7 +237,8 @@ def reply_from_result(result: dict[str, Any]) -> AgentReply:
             if artifact.get("text"):
                 outbound.append(OutboundMessage(
                     text=artifact["text"],
-                    buttons=[{"id": b["id"], "title": b["title"]} for b in artifact.get("buttons", [])],
+                    # A url button (the website's Connect Google) opens that page instead of answering.
+                    buttons=[_button(b) for b in artifact.get("buttons", [])],
                 ))
             # A second message after it, with its own buttons (the plan offer:
             # a long answer can't carry buttons itself).

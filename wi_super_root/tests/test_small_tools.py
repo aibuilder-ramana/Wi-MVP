@@ -61,6 +61,16 @@ async def test_a_failed_template_falls_back_to_a_link(connect):
     assert artifact["text"] == content and connect.links == [USER]
 
 
+async def test_on_the_website_connecting_google_is_a_button_to_the_sites_own_flow(connect):
+    """Owner, 2026-12-15: no WhatsApp token link in the web chat - a Connect Google button."""
+    from wi_super_root.agent.memory.chat import threads
+
+    with threads.on_channel(threads.WEB, uuid.uuid4()):
+        content, artifact = await run(connector_tool.connect_account, provider="google")
+    assert "http" not in content and connect.links == []
+    assert artifact["buttons"] == [{"id": "connect:google", "title": "Connect Google", "url": "/connect/google"}]
+
+
 async def test_an_unsupported_provider_is_declined_without_a_link(connect):
     content, artifact = await run(connector_tool.connect_account, provider="Outlook")
     assert content.startswith("I can't connect Outlook yet") and artifact is None and connect.links == []

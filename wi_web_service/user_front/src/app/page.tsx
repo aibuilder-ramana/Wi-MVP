@@ -8,7 +8,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEve
 import { ArrowDownIcon, ArrowUpIcon, ChatMarkdown, CheckIcon, CopyIcon, GoogleMark, Spinner, cn } from "@/components/ui";
 import { useChatScroll } from "@/components/wi/useChatScroll";
 import { nextKey, useChatStore, type WiChatMessage } from "@/components/wi/ChatStore";
-import { buttonSecondary } from "@/components/wi/parts";
+import { buttonPrimary, buttonSecondary } from "@/components/wi/parts";
 import { useWaiting } from "@/components/wi/WaitingContext";
 import { ApiError } from "@/lib/api/client";
 import { GOOGLE_SIGN_IN, getWiHistory, sendToWi, type ExpertCard, type WiButton } from "@/lib/api/wi";
@@ -86,6 +86,9 @@ function mergeHistory(server: ServerMessage[], local: ChatMessage[]): ChatMessag
   });
   return keepTurn ? [...merged, ...local.slice(localCut)] : merged;
 }
+
+/** Only a page of this site ("/connect/google"), never another site or "//host". */
+const isSitePath = (url?: string): url is string => !!url && url.startsWith("/") && !url.startsWith("//");
 
 const reducedMotion = () =>
   typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
@@ -269,7 +272,11 @@ export default function WiChat() {
         <ChatMarkdown text={m.text} className={cn("answer text-ink", m.error && "text-danger-text")} />
         {!!m.buttons?.length && (
           <div className={cn("flex gap-2", m.buttons.some((b) => b.description) ? "max-w-[420px] flex-col" : "flex-wrap")}>
-            {m.buttons.map((b) => (
+            {m.buttons.map((b) => isSitePath(b.url) ? (
+              <a key={b.id} href={b.url} className={cn(buttonPrimary, "min-h-10 self-start sm:min-h-8")}>
+                {b.title}
+              </a>
+            ) : (
               <button
                 key={b.id}
                 type="button"
