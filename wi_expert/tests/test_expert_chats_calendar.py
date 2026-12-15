@@ -67,13 +67,16 @@ def test_finish_with_availability_offers_the_experts_free_times(live_db, client,
     world = _world(live_db, client, chats_on)
     _utc_timezones(live_db)
     _availability(live_db, world.expert.id)
+    # Today off: with 2 hours' notice, a run after 07:00 UTC would start today's times later than 09:00.
+    today = datetime.now(UTC).date()
+    live_db.add(ExpertTimeOff(expert_id=world.expert.id, starts_on=today, ends_on=today))
     assert _consult(client, world).status_code == 200
     _run_jobs(twin_jobs)
     slots = _slots(live_db, world.chat_id)
     assert slots.meta["timezone"] == "UTC"
     options = slots.meta["options"]
     assert len(options) == 3
-    # One free time per day: 09:00 in the expert's availability, whichever day it starts.
+    # One free time per day: 09:00 in the expert's availability, from tomorrow.
     assert [option["starts_at"][11:16] for option in options] == ["09:00", "09:00", "09:00"]
     assert all(option["starts_at"].endswith("+00:00") for option in options)
 
