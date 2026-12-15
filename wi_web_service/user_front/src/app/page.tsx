@@ -3,7 +3,7 @@
 // knows about the person is shared by both (wi_web_service/api/chat.py).
 // A message is answered by the same agent; Wi's buttons send their id back, so
 // a tap here goes exactly to its item, as on WhatsApp. The history is read
-// again every POLL_MS while the tab is open.
+// once when the chat opens, never on a timer.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { ArrowDownIcon, ArrowUpIcon, ChatMarkdown, CheckIcon, CopyIcon, GoogleMark, Spinner, cn } from "@/components/ui";
 import { useChatScroll } from "@/components/wi/useChatScroll";
@@ -15,7 +15,6 @@ import { GOOGLE_SIGN_IN, getWiHistory, sendToWi, type ExpertCard, type WiButton 
 import { EXPERT_CHATS_CHANGED, expertChatHref } from "@/lib/api/experts";
 import { isMember, useChatter } from "@/components/wi/ChatterContext";
 
-const POLL_MS = 20_000;
 const SUGGESTIONS = [
   "What's on my calendar today?",
   "Anything important in my email?",
@@ -151,15 +150,15 @@ export default function WiChat() {
     }
   }, [followIfAtBottom]);
 
+  // Read once when the chat opens, never again on a timer (owner, 2026-12-15:
+  // refreshing the chat is bad behaviour). Back from another page in the same
+  // visit, the chat as you left it is shown and not read again.
+  const readOnOpen = useRef(!cached?.loaded);
   useEffect(() => {
+    if (!readOnOpen.current) return;
+    readOnOpen.current = false;
     const first = window.setTimeout(() => void load(), 0);
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === "visible") void load();
-    }, POLL_MS);
-    return () => {
-      window.clearTimeout(first);
-      window.clearInterval(timer);
-    };
+    return () => window.clearTimeout(first);
   }, [load]);
 
   // Back on a chat: where you were (the scroll is kept when you leave it).
