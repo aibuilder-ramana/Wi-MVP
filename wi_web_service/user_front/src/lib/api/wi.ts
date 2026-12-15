@@ -18,7 +18,7 @@ export type ExpertCard = {
 };
 /** no_expert: an important question no listed expert fits yet ("stay tuned"). */
 export type WiReplyMessage = { text: string; buttons: WiButton[]; expert?: ExpertCard; no_expert?: string };
-export type WiHistoryMessage = { role: "user" | "wi"; text: string; at: string | null; expert?: ExpertCard };
+export type WiHistoryMessage = { role: "user" | "wi"; text: string; at: string | null; expert?: ExpertCard; no_expert?: string };
 export type WiWaitingItem = { ref: string; kind: string; title: string; text: string; buttons: WiButton[] };
 
 export type WiMe = {

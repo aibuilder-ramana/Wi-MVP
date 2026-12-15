@@ -56,7 +56,7 @@ function greeting(): string {
   return hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
 }
 
-type ServerMessage = { role: "user" | "wi"; text: string; expert?: ExpertCard };
+type ServerMessage = { role: "user" | "wi"; text: string; expert?: ExpertCard; no_expert?: string };
 
 const squash = (text: string) => text.replace(/\s+/g, " ").trim();
 const userCount = (xs: { role: string }[]) => xs.filter((x) => x.role === "user").length;
@@ -82,7 +82,7 @@ function mergeHistory(server: ServerMessage[], local: ChatMessage[]): ChatMessag
   const merged = older.map((m): ChatMessage => {
     const same = kept.get(`${m.role}:${squash(m.text)}`)?.shift();   // each shown message is used once
     return { key: same?.key ?? nextKey(), role: m.role, text: m.text, buttons: same?.buttons, used: same?.used,
-             expert: m.expert ?? same?.expert, noExpert: same?.noExpert };
+             expert: m.expert ?? same?.expert, noExpert: m.no_expert ?? same?.noExpert };
   });
   return keepTurn ? [...merged, ...local.slice(localCut)] : merged;
 }
