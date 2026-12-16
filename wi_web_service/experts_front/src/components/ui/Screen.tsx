@@ -1,6 +1,7 @@
 // design-system/README.md › Layout: every web screen has three parts —
 // header, scrolling content, sticky footer with the one main button.
 import type { ReactNode } from "react";
+import { ExpertSidebar } from "@/components/app/ExpertSidebar";
 
 export function Screen({
   header,
@@ -18,6 +19,33 @@ export function Screen({
   flush?: boolean;
   children: ReactNode;
 }) {
+  if (nav) {
+    // A tab screen (owner, 2026-12-17: a desktop view like the user app's). Phone:
+    // as before, the tab bar at the bottom. Wide screen (lg): the expert menu on
+    // the left instead of the tab bar, the content in a roomy centred column.
+    return (
+      <div className="flex h-dvh w-full bg-surface-page text-ink">
+        <aside className="hidden w-[248px] shrink-0 border-r border-border-subtle bg-surface-side lg:flex">
+          <ExpertSidebar />
+        </aside>
+        <div className="mx-auto flex h-dvh w-full max-w-screen-mobile min-w-0 flex-1 flex-col lg:max-w-none">
+          {header}
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+            <div className={flush ? "flex min-h-full flex-col lg:mx-auto lg:w-full lg:max-w-[880px]"
+              : "flex min-h-full flex-col gap-5 p-5 lg:mx-auto lg:w-full lg:max-w-[880px] lg:gap-6 lg:px-10 lg:py-8"}>
+              {children}
+            </div>
+          </div>
+          {footer && (
+            <footer className="flex flex-col gap-1 border-t border-border-subtle bg-surface-card px-5 pt-3 pb-4 shadow-footer lg:items-center">
+              <div className="flex w-full flex-col gap-1 lg:max-w-[880px] lg:px-5">{footer}</div>
+            </footer>
+          )}
+          <div className="lg:hidden">{nav}</div>
+        </div>
+      </div>
+    );
+  }
   return (
     // w-full + max-w: 390px on wide screens, never wider than a narrower phone (375px).
     <div className="flex h-dvh w-full max-w-screen-mobile flex-col bg-surface-page text-ink">

@@ -39,6 +39,8 @@
   --color-surface-page: var(--surface-page);
   --color-surface-card: var(--surface-card);
   --color-surface-subtle: var(--surface-subtle);
+  --color-surface-side: var(--surface-side, var(--surface-subtle));
+  --color-surface-sunk: var(--surface-sunk, var(--surface-subtle));
 
   --color-tint-blue: var(--tint-blue);
   --color-tint-blue-soft: var(--tint-blue-soft);

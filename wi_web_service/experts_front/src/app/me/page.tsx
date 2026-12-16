@@ -8,6 +8,7 @@ import { useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import { AppShell } from "@/components/app/AppShell";
 import { AppTabBar } from "@/components/app/AppTabBar";
+import { ExpertDashboard } from "@/components/app/ExpertDashboard";
 import {
   AwardIcon,
   Badge,
@@ -56,6 +57,7 @@ function ExpertArea({ chats }: { chats: boolean }) {
   const label = chats ? "Profile" : "Expert area";
   const nav = chats ? <AppTabBar active="me" /> : undefined;
   const [legalOpen, setLegalOpen] = useState(false);
+  const session = useSession();
 
   if (state.status === "loading" || !expert) {
     return (
@@ -100,6 +102,26 @@ function ExpertArea({ chats }: { chats: boolean }) {
   const todo = expert.expertises.filter(
     (item) => item.status !== "not_me" && (item.credential === "missing" || item.credential === "rejected"),
   );
+
+  const legal = legalOpen && (
+    <Sheet open onClose={() => setLegalOpen(false)} title="Terms and privacy">
+      <nav className="flex flex-col gap-3" aria-label="Terms and privacy">
+        <NavRow href="/legal/terms" icon={<ShieldIcon />} title="Terms" detail="The rules for using Wi" />
+        <NavRow href="/legal/privacy" icon={<LockIcon />} title="Privacy" detail="What we collect and why" />
+      </nav>
+    </Sheet>
+  );
+
+  if (v2) {
+    // The dashboard (owner, 2026-12-17): the canvas's, one column on a phone, two on a wide screen.
+    return (
+      <Screen header={<ScreenHeader label={label} logo={!chats} menuItems={menuItems} />} nav={nav}>
+        <ExpertDashboard expert={expert} verified={verified} onLegal={() => setLegalOpen(true)}
+                         twin={session.status === "ready" ? session.me.twin : null} />
+        {legal}
+      </Screen>
+    );
+  }
 
   return (
     <Screen
