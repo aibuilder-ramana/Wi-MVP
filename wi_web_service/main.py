@@ -379,7 +379,9 @@ async def google_callback(
     # cookie expiring during the round trip to Google and back, in which
     # case there's nowhere useful to land but /login.
     if await get_signed_in_user_or_none(request) is not None:
-        return RedirectResponse("/workspace", status_code=303)
+        # Back to the chat, which runs the request that was waiting for
+        # Google (owner, 2026-12-16; api/chat.py /replay).
+        return RedirectResponse("/?connected=google" if user_front.available() else "/workspace", status_code=303)
     return RedirectResponse("/login", status_code=303)
 
 

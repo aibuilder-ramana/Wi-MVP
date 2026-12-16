@@ -250,6 +250,12 @@ CASES: list[EvalCase] = [
         Turn("Here is my LinkedIn, what roles fit me? linkedin.com/in/someone", expect_any_of=["sign_up_first"],
              from_number="", web=True, visitor=True),
     ]),
+    # Owner, 2026-12-16: a short follow-up the router can't place ("send now")
+    # reaches the agent instead of "Sorry, I didn't get that"; with nothing
+    # before it, the agent asks what to send rather than guessing.
+    EvalCase("short_follow_up_reaches_the_agent", [
+        Turn("send now", expect_clarifying_question=True, forbid=["confirm_pending"]),
+    ]),
     EvalCase("plain_acknowledgment_no_tool", [
         # Nothing to act on - should just reply, not reach for a tool.
         Turn("thanks!", expect_any_of=[], forbid=[

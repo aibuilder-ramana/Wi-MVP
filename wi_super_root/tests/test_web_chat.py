@@ -347,3 +347,28 @@ async def test_no_note_goes_into_someone_elses_chat(endpoint, monkeypatch):
     with pytest.raises(HTTPException) as refused:
         await api.web_no_expert(api.WebNoExpertRequest(user_id=endpoint.user.id, chat_id=chat.id))
     assert refused.value.status_code == 404 and kept == []
+
+
+async def test_after_google_connects_the_web_request_waiting_for_it_runs_again_in_that_chat(endpoint):
+    """Live 2026-12-16: "send gmail to ..." on the website got the connect
+    prompt; after connecting, nothing ran (the replay was WhatsApp-only)."""
+    from langchain_core.messages import ToolMessage
+
+    chat = await _a_chat(endpoint)
+    endpoint.asked.clear()
+    endpoint.thread = [HumanMessage("send gmail to a@b.test"), AIMessage(""),
+                       ToolMessage("Connect Google", tool_call_id="c1", name="draft_send_email",
+                                   artifact={"kind": api.CONNECT_ARTIFACT_KIND, "text": "Connect Google"})]
+    reply = await api.web_replay(api.WebReplayRequest(user_id=endpoint.user.id))
+    assert endpoint.asked == ["send gmail to a@b.test"] and endpoint.answered_in == chat
+    assert reply["replayed"] is True and reply["question"] == "send gmail to a@b.test"
+    assert [m["text"] for m in reply["messages"]] == ["Sure", "More"]
+    assert endpoint.threads_read[-1] == f"web-{chat}"
+
+
+async def test_an_answered_web_question_is_never_run_again(endpoint):
+    await _a_chat(endpoint)
+    endpoint.asked.clear()
+    endpoint.thread = [HumanMessage("what's the weather"), AIMessage("Sunny")]
+    assert await api.web_replay(api.WebReplayRequest(user_id=endpoint.user.id)) == {"messages": [], "replayed": False}
+    assert endpoint.asked == []

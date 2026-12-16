@@ -11,7 +11,7 @@ import { nextKey, useChatStore, type WiChatMessage } from "@/components/wi/ChatS
 import { buttonPrimary, buttonSecondary } from "@/components/wi/parts";
 import { useWaiting } from "@/components/wi/WaitingContext";
 import { ApiError } from "@/lib/api/client";
-import { getWiHistory, sendToWi, type ExpertCard, type WiButton } from "@/lib/api/wi";
+import { getWiHistory, replayAfterConnect, sendToWi, type ExpertCard, type WiButton } from "@/lib/api/wi";
 import { SIGN_UP_BUTTON_ID, SignUpTerms, WhatsAppSignUp, openSignUp } from "@/components/wi/WhatsAppSignUp";
 import { EXPERT_CHATS_CHANGED, expertChatHref } from "@/lib/api/experts";
 import { isMember, useChatter } from "@/components/wi/ChatterContext";
@@ -215,6 +215,40 @@ export default function WiChat() {
     },
     [refresh, setFreeLeft, pinOnNextRender, refreshWebChat, signInNeeded],
   );
+
+  // Back from connecting Google (/?connected=google): the request that was
+  // waiting for it ("send an email to ...") runs again here, once the chat
+  // has been read (owner, 2026-12-16: it only ran again on WhatsApp).
+  const replayed = useRef(false);
+  useEffect(() => {
+    if (!member || !loaded || replayed.current) return;
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("connected") !== "google") return;
+    replayed.current = true;
+    url.searchParams.delete("connected");
+    window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+    sendingRef.current = true;
+    queueMicrotask(() => {
+      setSending(true);
+      pinOnNextRender();
+      replayAfterConnect()
+        .then((reply) => {
+          if (!reply.replayed || !reply.messages.length) return;
+          setMessages((m) => [
+            ...m,
+            { key: nextKey(), role: "user" as const, text: reply.question ?? "" },
+            ...reply.messages.map((r) => ({ key: nextKey(), role: "wi" as const, text: r.text, buttons: r.buttons,
+                                            expert: r.expert, noExpert: r.no_expert, reveal: !reducedMotion() })),
+          ].filter((x) => x.text));
+        })
+        .catch(() => {})
+        .finally(() => {
+          sendingRef.current = false;
+          setSending(false);
+          void refresh();
+        });
+    });
+  }, [member, loaded, pinOnNextRender, refresh]);
 
   // Signed up after the free messages: the message that was waiting is sent
   // on its own (owner, 2026-12-16), once the chat (with the free messages in

@@ -330,9 +330,8 @@ async def test_an_answer_with_a_new_request_runs_the_agent_on_the_rest(agent, st
 @pytest.mark.parametrize(("decision", "text"), [
     (confirm.Decision("ack", reply="You're welcome!"), "You're welcome!"),
     (confirm.Decision("ack"), reply_handle.ACK),
-    (confirm.Decision("rubbish"), reply_handle.RUBBISH),
 ])
-async def test_thanks_and_rubbish_never_reach_the_agent(agent, store, monkeypatch, decision, text):
+async def test_thanks_never_reach_the_agent(agent, store, monkeypatch, decision, text):
     waiting = _clarify(store)
 
     async def route(graph_, user_id, question):
@@ -342,6 +341,17 @@ async def test_thanks_and_rubbish_never_reach_the_agent(agent, store, monkeypatc
     reply = await graph_module.ainvoke_agent(USER, "910000000000", "thanks")
     assert reply.text == text and agent.graph.seen == []
     assert waiting.status == PendingActionStatus.PENDING                  # what was waiting stays waiting
+
+
+async def test_what_the_router_calls_rubbish_goes_to_the_agent_with_the_conversation(agent, store, monkeypatch):
+    """Live 2026-12-16: "send now", after an email that was waiting for Google,
+    was read as rubbish and answered "Sorry, I didn't get that" in code."""
+    async def route(graph_, user_id, question):
+        return confirm.Decision("rubbish"), []
+
+    monkeypatch.setattr(graph_module, "_route", route)
+    await graph_module.ainvoke_agent(USER, "910000000000", "send now")
+    assert agent.graph.seen == ["send now"]
 
 
 async def test_not_clear_which_item_code_asks_naming_them(agent, store, monkeypatch):
