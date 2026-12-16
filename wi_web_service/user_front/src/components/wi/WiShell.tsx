@@ -311,6 +311,16 @@ function SignInBox({ collapsed, freeLeft }: { collapsed: boolean; freeLeft: numb
   );
 }
 
+/** User | Expert: the expert app (/experts) is another app, so Expert is a full page load. */
+function ViewSwitch() {
+  return (
+    <div role="group" aria-label="Switch view" className="mr-1.5 inline-flex shrink-0 rounded-pill bg-surface-subtle p-0.5 text-[13px] font-medium lg:mr-0">
+      <span aria-current="page" className="rounded-pill bg-surface-card px-3.5 py-1.5 text-ink shadow-sm">User</span>
+      <a href="/experts/chats" className="rounded-pill px-3.5 py-1.5 text-text-secondary no-underline hover:text-ink">Expert</a>
+    </div>
+  );
+}
+
 function Frame({ children }: { children: ReactNode }) {
   const { me } = useChatter();
   const pathname = usePathname();
@@ -375,6 +385,12 @@ function Frame({ children }: { children: ReactNode }) {
           ) : (
             <h1 className="m-0 min-w-0 flex-1 truncate text-base font-semibold leading-6 text-ink">{titleOf(pathname)}</h1>
           )}
+          {/* User | Expert for experts; Become an expert for everyone else signed in (owner, 2026-12-16). */}
+          {me && isMember(me) && (me.is_expert ? <ViewSwitch /> : (
+            <a href="/expert-signup" className="hidden h-9 items-center rounded-pill border border-border-control px-3.5 text-[13px] font-medium text-ink no-underline hover:bg-surface-subtle hover:text-ink sm:inline-flex">
+              Become an expert
+            </a>
+          ))}
           {me && !isMember(me) && (
             <div className="flex items-center gap-1 pr-1.5 lg:pr-0">
               <button type="button" onClick={openSignUp} className="hidden h-9 items-center rounded-md px-3 text-sm font-medium text-text-secondary hover:bg-surface-subtle hover:text-ink sm:inline-flex">

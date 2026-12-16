@@ -13,6 +13,7 @@ import { refreshSession, useSession, type SessionState } from "@/lib/chats/sessi
 import { useChatEvents } from "@/lib/chats/use-events";
 import { AppTabBar, type TabId } from "./AppTabBar";
 import { LiveConnection } from "./LiveConnection";
+import { ViewSwitch } from "./ViewSwitch";
 
 /** Redirects to the login when there is no session. Returns the session for the screen to read. */
 export function useRequireSession(): SessionState {
@@ -83,6 +84,7 @@ export function AppShell({
       header={
         <>
           {header ?? <ScreenHeader label={title} logo={false} menuItems={menuItems} />}
+          {session.isExpert && <ViewSwitch />}
           <LiveConnection />
         </>
       }
