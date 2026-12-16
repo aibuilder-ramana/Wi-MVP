@@ -5,13 +5,18 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { AppShell } from "@/components/app/AppShell";
+import { ChatView } from "@/components/app/ChatView";
+import { WiChat } from "@/components/app/WiChat";
+import { useWide } from "@/lib/use-wide";
 import {
   Button,
   Callout,
   ChatListHeader,
   ChatListItem,
   ChatListSkeleton,
+  ChatPane,
   CheckIcon,
+  MessageCircleIcon,
   PinIcon,
   PinOffIcon,
   SelectionBar,
@@ -38,6 +43,16 @@ import { previewOf, useWiHistory, type WiHistory } from "@/lib/chats/wi-history"
 const isMyExpertChat = (row: ChatSummary) => row.kind === "expert" && row.role === "expert" && row.twin !== null;
 
 export default function Chats() {
+  const wide = useWide();
+  // The chat open in the right pane (two-pane chats on a wide screen; /chats?c=<id>).
+  const [openChat, setOpenChat] = useState<string | null>(null);
+  useEffect(() => {
+    const c = new URLSearchParams(window.location.search).get("c");
+    if (c) {
+      const later = window.setTimeout(() => setOpenChat(c), 0);
+      return () => window.clearTimeout(later);
+    }
+  }, []);
   const router = useRouter();
   const session = useSession();
   const isExpert = session.status === "ready" && session.isExpert;
@@ -215,7 +230,11 @@ export default function Chats() {
   );
 
   return (
-    <AppShell title="Chats" active="chats" header={header} flush>
+    <AppShell title="Chats" active="chats" header={header} flush
+              detail={wide ? <OpenChat chatId={openChat} onClose={() => {
+                setOpenChat(null);
+                window.history.replaceState(null, "", window.location.pathname);
+              }} /> : undefined}>
       <ChatRows
         rows={withWiPreview(rows, wiHistory)}
         needsRows={needsRows}
@@ -226,7 +245,13 @@ export default function Chats() {
         failed={listStatus === "error"}
         selecting={selecting}
         selected={selected}
-        onOpen={(id) => router.push(`/chat?c=${encodeURIComponent(id)}`)}
+        onOpen={(id) => {
+          // A wide screen: the chat opens in the right pane; a phone: its own screen.
+          if (wide) {
+            setOpenChat(id);
+            window.history.replaceState(null, "", `${window.location.pathname}?c=${encodeURIComponent(id)}`);
+          } else router.push(`/chat?c=${encodeURIComponent(id)}`);
+        }}
         onOpenConsultation={(id) => router.push(`/consultation?id=${encodeURIComponent(id)}`)}
         onToggle={toggleRow}
         onStartSelecting={(id) => {
@@ -234,6 +259,7 @@ export default function Chats() {
           setSelected(new Set([id]));
         }}
         error={error}
+        current={wide ? openChat : null}
       />
     </AppShell>
   );
@@ -250,6 +276,7 @@ function ChatRows({
   selecting,
   selected,
   error,
+  current,
   onOpen,
   onOpenConsultation,
   onToggle,
@@ -265,6 +292,8 @@ function ChatRows({
   selecting: boolean;
   selected: ReadonlySet<string>;
   error: string;
+  /** The chat open in the right pane (wide screen), highlighted. */
+  current?: string | null;
   onOpen: (id: string) => void;
   onOpenConsultation: (id: string) => void;
   onToggle: (id: string) => void;
@@ -316,6 +345,7 @@ function ChatRows({
             return (
               <ChatListItem
                 key={row.id}
+                current={!selecting && current === row.id}
                 name={row.title}
                 avatarSrc={row.avatar.url ?? undefined}
                 lastMessage={needsLine(row)}
@@ -357,6 +387,7 @@ function ChatRows({
             row={row}
             selecting={selecting}
             selected={selected.has(row.id)}
+            current={!selecting && current === row.id}
             onOpen={onOpen}
             onToggle={onToggle}
             onStartSelecting={onStartSelecting}
@@ -407,6 +438,7 @@ function ChatRow({
   row,
   selecting,
   selected,
+  current = false,
   onOpen,
   onToggle,
   onStartSelecting,
@@ -414,6 +446,7 @@ function ChatRow({
   row: ChatSummary;
   selecting: boolean;
   selected: boolean;
+  current?: boolean;
   onOpen: (id: string) => void;
   onToggle: (id: string) => void;
   onStartSelecting: (id: string) => void;
@@ -423,6 +456,7 @@ function ChatRow({
   const twin = row.twin;
   return (
     <ChatListItem
+      current={current}
       name={isWi ? "Wi" : row.title}
       avatarSrc={row.avatar.url ?? undefined}
       wi={isWi}
@@ -439,5 +473,28 @@ function ChatRow({
       onPress={() => (selecting ? onToggle(row.id) : onOpen(row.id))}
       onLongPress={() => (selecting ? onToggle(row.id) : onStartSelecting(row.id))}
     />
+  );
+}
+
+
+/** The right pane of the two-pane chats: the open chat, or a prompt to pick one. */
+function OpenChat({ chatId, onClose }: { chatId: string | null; onClose: () => void }) {
+  if (!chatId) {
+    return (
+      <div className="flex flex-1 flex-col items-center justify-center gap-3 bg-surface-page text-center">
+        <span className="flex size-14 items-center justify-center rounded-2xl border border-border-subtle bg-surface-card text-text-secondary shadow-card [&_svg]:size-6">
+          <MessageCircleIcon />
+        </span>
+        <h2 className="m-0 text-[17px] font-semibold text-ink">Select a chat</h2>
+        <p className="m-0 max-w-[280px] text-[14px] leading-5 text-text-secondary">
+          Pick a conversation on the left to read it and reply.
+        </p>
+      </div>
+    );
+  }
+  return (
+    <ChatPane.Provider value={{ close: onClose }}>
+      {chatId === "wi" ? <WiChat /> : <ChatView key={chatId} chatId={chatId} />}
+    </ChatPane.Provider>
   );
 }

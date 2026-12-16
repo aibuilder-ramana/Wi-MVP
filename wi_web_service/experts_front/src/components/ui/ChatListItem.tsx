@@ -27,6 +27,7 @@ export function ChatListItem({
   youAsked = false,
   selectionMode = false,
   selected = false,
+  current = false,
   action,
   onPress,
   onLongPress,
@@ -50,6 +51,8 @@ export function ChatListItem({
   youAsked?: boolean;
   selectionMode?: boolean;
   selected?: boolean;
+  /** The chat open in the right pane (two-pane chats on a wide screen). */
+  current?: boolean;
   /** An optional quiet action at the bottom-right of the row ("Open"); its own button, never nested. */
   action?: { label: string; onClick: () => void };
   /** Tap (open the chat, or toggle the row in selection mode). */
@@ -87,6 +90,7 @@ export function ChatListItem({
       <button
         type="button"
         aria-pressed={selectionMode ? selected : undefined}
+        aria-current={current ? "true" : undefined}
         onClick={() => {
           // The click that ends a long press must not also open the chat.
           if (fired.current) {
@@ -112,7 +116,7 @@ export function ChatListItem({
         className={cn(
           "flex min-h-touch w-full select-none items-center gap-3 border-b border-border-subtle px-4 py-3 text-left text-ink focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-blue",
           action && "pb-12",
-          selected ? "bg-tint-selected" : "bg-surface-card hover:bg-tint-selected",
+          selected || current ? "bg-tint-selected" : "bg-surface-card hover:bg-tint-selected",
         )}
       >
         <span className="relative shrink-0">

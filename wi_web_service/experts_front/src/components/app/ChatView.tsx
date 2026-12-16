@@ -4,8 +4,8 @@
 // It is not inside AppShell (no footer, its own header), so it does what AppShell does itself: the sign-in
 // redirect and the tab's realtime stream.
 import { useRouter } from "next/navigation";
-import { useEffect } from "react";
-import { Button, Callout, ChatHeaderSkeleton, ChatScreen, Spinner } from "@/components/ui";
+import { useContext, useEffect } from "react";
+import { Button, Callout, ChatHeaderSkeleton, ChatPane, ChatScreen, Spinner } from "@/components/ui";
 import { closeChat, openChat, useChatThread } from "@/lib/chats/store";
 import { useChatEvents } from "@/lib/chats/use-events";
 import { refreshSession } from "@/lib/chats/session";
@@ -34,7 +34,8 @@ export function ChatView({ chatId }: { chatId: string }) {
   const session = useRequireSession();
   useChatEvents(session.status === "ready");
   const thread = useChatThread(chatId);
-  const back = () => router.push("/chats");
+  const pane = useContext(ChatPane);
+  const back = () => (pane ? pane.close() : router.push("/chats"));
 
   // The chat starts loading with the session check, not after it: the first arrival is time-critical.
   useEffect(() => {

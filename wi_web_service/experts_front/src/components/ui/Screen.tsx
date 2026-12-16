@@ -2,12 +2,14 @@
 // header, scrolling content, sticky footer with the one main button.
 import type { ReactNode } from "react";
 import { ExpertSidebar } from "@/components/app/ExpertSidebar";
+import { cn } from "./cn";
 
 export function Screen({
   header,
   footer,
   nav,
   flush = false,
+  detail,
   children,
 }: {
   header?: ReactNode;
@@ -17,6 +19,8 @@ export function Screen({
   nav?: ReactNode;
   /** Edge-to-edge content (a list of full-width rows): no padding, no gap. */
   flush?: boolean;
+  /** A wide screen only: a pane on the right of the content (the open chat, two-pane chats). */
+  detail?: ReactNode;
   children: ReactNode;
 }) {
   if (nav) {
@@ -28,10 +32,12 @@ export function Screen({
         <aside className="hidden w-[248px] shrink-0 border-r border-border-subtle bg-surface-side lg:flex">
           <ExpertSidebar />
         </aside>
-        <div className="mx-auto flex h-dvh w-full max-w-screen-mobile min-w-0 flex-1 flex-col lg:max-w-none">
+        <div className={detail
+          ? "mx-auto flex h-dvh w-full max-w-screen-mobile min-w-0 flex-1 flex-col lg:mx-0 lg:w-[380px] lg:max-w-none lg:flex-none lg:border-r lg:border-border-subtle"
+          : "mx-auto flex h-dvh w-full max-w-screen-mobile min-w-0 flex-1 flex-col lg:max-w-none"}>
           {header}
           <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-            <div className={flush ? "flex min-h-full flex-col lg:mx-auto lg:w-full lg:max-w-[880px]"
+            <div className={flush ? cn("flex min-h-full flex-col", !detail && "lg:mx-auto lg:w-full lg:max-w-[880px]")
               : "flex min-h-full flex-col gap-5 p-5 lg:mx-auto lg:w-full lg:max-w-[880px] lg:gap-6 lg:px-10 lg:py-8"}>
               {children}
             </div>
@@ -43,6 +49,7 @@ export function Screen({
           )}
           <div className="lg:hidden">{nav}</div>
         </div>
+        {detail && <section className="hidden h-dvh min-w-0 flex-1 lg:flex">{detail}</section>}
       </div>
     );
   }
