@@ -166,6 +166,8 @@ def test_a_card_never_shows_the_question_to_the_expert_until_the_person_opens_th
     chat_id = client.post(EXPERT_SUGGEST_PATH, json=ASKED).json()["chat_id"]
     [message] = live_db.scalars(select(ExpertChatMessage))
     assert message.status == "held" and started == []
+    # Owner, 2026-12-16: not in the person's left bar either until they tap Chat or Book a call.
+    assert chat_id not in [c["id"] for c in client.get("/api/chats").json()["chats"]]
 
     # The expert: no chat in the list, and even by its id no message and nothing unread.
     sign_in(client, _expert_user_id(live_db, listed))
@@ -174,10 +176,11 @@ def test_a_card_never_shows_the_question_to_the_expert_until_the_person_opens_th
     assert client.get(f"/api/chats/{chat_id}/messages").status_code == 404
     assert live_db.get(ExpertChatMessage, message.id).status == "held"      # the expert can't release it
 
-    # The person opens the chat (Chat free / the WhatsApp link): now it is sent.
+    # The person opens the chat (Chat / Book a call / the WhatsApp link): now it is sent.
     sign_in(client, person)
     mine = client.get(f"/api/chats/{chat_id}").json()
     assert [m["body"] for m in mine["messages"]] == [ASKED["question"]]
+    assert chat_id in [c["id"] for c in client.get("/api/chats").json()["chats"]]       # now in the left bar
     assert live_db.get(ExpertChatMessage, message.id).status == "done"
     sign_in(client, _expert_user_id(live_db, listed))
     assert chat_id in [c["id"] for c in client.get("/api/chats").json()["chats"]]
@@ -193,7 +196,7 @@ def test_a_new_card_in_a_chat_already_going_waits_too_then_is_answered(live_db, 
     person = _consumer(live_db).id
     chat_id = client.post(EXPERT_SUGGEST_PATH, json=ASKED).json()["chat_id"]
     client.get(f"/api/chats/{chat_id}")                                       # opened: the first question is sent
-    live_db.sql(f"UPDATE expert_chats SET first_reply_at = now() WHERE id = '{chat_id}'")   # the chat got going
+    live_db.sql("UPDATE expert_chats SET first_reply_at = now() WHERE id = :id", id=chat_id)   # the chat got going
     client.post(EXPERT_SUGGEST_PATH, json={"question": "My cat sneezes a lot", "answer": "Sneezing can..."})
     newest = max(live_db.scalars(select(ExpertChatMessage)), key=lambda m: m.seq)
     assert newest.body == "My cat sneezes a lot" and newest.status == "held" and started == []

@@ -121,11 +121,16 @@ class _Row:
 async def _rows(session: AsyncSession, viewer: Viewer, chat_ids: list[uuid.UUID] | None) -> list[_Row]:
     expert_account = aliased(User)
     consulting = aliased(User)
+    # A chat an expert card prepared stays out of both lists until the person
+    # taps Chat or Book a call (owner, 2026-12-16: not in the left bar before),
+    # which opens it and releases the question: only held messages so far means
+    # nobody has started it yet. The person loading it by id (after
+    # access.load_chat_for) still gets it; the expert never does.
+    shown = exists().where(ExpertChatMessage.chat_id == ExpertChat.id, ExpertChatMessage.status != HELD)
     mine = ExpertChat.user_id == viewer.user_id
+    if chat_ids is None:
+        mine = and_(mine, shown)
     if viewer.expert_id is not None:
-        # A chat an expert card prepared stays out of the expert's list until the
-        # person opens it: only held messages so far means it isn't theirs to see.
-        shown = exists().where(ExpertChatMessage.chat_id == ExpertChat.id, ExpertChatMessage.status != HELD)
         mine = or_(mine, and_(ExpertChat.expert_id == viewer.expert_id, shown))
     query = (
         select(
