@@ -27,6 +27,7 @@ from wi_super_root.agent.tools.reminders.reminders_tool import manage_reminders
 from wi_super_root.agent.tools.user.about_me_tool import about_me
 from wi_super_root.agent.tools.user.memory_tool import forget, remember
 from wi_super_root.agent.tools.user.profile_tool import update_profile
+from wi_super_root.agent.tools.user.sign_up_tool import sign_up_first
 
 # Tools grouped by folder: user/ (what Wi knows about the user, connecting
 # accounts), answers/ (get_answer: web search or Exa research,
@@ -82,3 +83,8 @@ BASE_TOOLS = [
 REMINDER_TOOLS = [manage_reminders]
 
 ALL_TOOLS = BASE_TOOLS + REMINDER_TOOLS
+
+# A visitor (a website guest, before signing up): answers only. Anything that
+# acts, reads their accounts or keeps something is sign_up_first instead
+# (owner, 2026-12-16).
+VISITOR_TOOLS = [get_answer, sign_up_first]

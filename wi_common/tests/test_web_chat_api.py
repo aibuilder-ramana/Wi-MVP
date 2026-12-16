@@ -43,12 +43,18 @@ def super_root(monkeypatch):
     return calls, replies
 
 
-@pytest.mark.parametrize(("method", "path"), [
-    ("GET", "/api/chat/messages"), ("POST", "/api/chat/messages"), ("GET", "/api/chat/waiting"),
-])
 @requires_db
-def test_every_chat_route_needs_a_session(client, live_db, method, path):  # noqa: F811
-    assert client.request(method, path, json={"text": "hi"}).status_code == 401
+def test_without_a_session_the_chat_routes_show_nothing_of_anyone(client, live_db, monkeypatch):  # noqa: F811
+    """A visitor gets the chat page (owner, 2026-12-16: free messages, then
+    sign up with WhatsApp): empty reads, and with no free messages sending
+    asks to sign up - never someone's account."""
+    from wi_web_service.config import get_settings
+
+    monkeypatch.setattr(get_settings().app, "guest_free_messages", 0)
+    assert client.get("/api/chat/messages").json() == {"messages": []}
+    assert client.get("/api/chat/waiting").json() == {"items": []}
+    sent = client.post("/api/chat/messages", json={"text": "hi"})
+    assert sent.status_code == 403 and sent.json()["detail"]["code"] == "sign_in_required"
 
 
 @requires_db

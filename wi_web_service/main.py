@@ -3,6 +3,7 @@ import logging
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import List, Optional
 
@@ -23,7 +24,7 @@ from wi_common.security.service_auth import install_http_hardening
 from wi_common.security.whatsapp_signing import expires_at as whatsapp_token_expires_at
 from wi_common.security.whatsapp_signing import verify_token as verify_whatsapp_token
 from wi_common.utils.logging import configure_logging
-from wi_common.utils.phone import find_or_create_user_by_phone, find_user_by_phone, normalize_phone_number
+from wi_common.utils.phone import find_user_by_phone, normalize_phone_number
 
 from . import app_ui, ui, user_front
 from .api.chat import router as chat_router
@@ -39,6 +40,7 @@ from .api.workspace import router as workspace_router
 from .auth import expert_signin, google_signin, guest, invites, oauth, otp, rate_limit, store, swiggy_oauth
 from .auth.expert_signin import router as expert_signin_router
 from .auth.google_signin import router as google_signin_router
+from .auth.merge import merge_accounts
 from .auth.oauth import AVAILABLE_SOURCES
 from .auth.session import (
     CurrentUser,
@@ -190,13 +192,13 @@ async def health_check() -> dict[str, str]:
 @app.get("/", response_model=None)
 async def landing_page(request: Request) -> Response:
     """Signed in: the chat with Wi (user_front.py; the old workspace without
-    that build). A visitor gets the chat too while guests are on (Google
-    sign-in on, auth/guest.py): a few free messages, then Continue with
-    Google. Otherwise the welcome page - pick ChatGPT or WhatsApp; no
-    sign-up form (app_ui.render_welcome_page)."""
+    that build). A visitor gets the chat too (auth/guest.py): a few free
+    messages, then sign up with the WhatsApp code. Without the build, the
+    welcome page - pick ChatGPT or WhatsApp; no sign-up form
+    (app_ui.render_welcome_page)."""
     if await get_signed_in_user_or_none(request) is not None:
         return await user_front.page(request, "") or RedirectResponse("/workspace")
-    if google_signin.signin_available() and (chat := user_front.home_for_visitor()) is not None:
+    if (chat := user_front.home_for_visitor()) is not None:
         return chat
     settings = get_settings()
     return HTMLResponse(app_ui.render_welcome_page(
@@ -526,6 +528,8 @@ async def verify_otp_and_login(body: OTPVerifyBody, request: Request, response: 
         raise HTTPException(status_code=401, detail=str(error)) from error
 
     phone = normalize_phone_number(body.phone_number)
+    # A visitor's free chat (auth/guest.py) carries over into the account.
+    visitor = await guest.guest_or_none(request)
     async with db_manager.session() as session:
         invited_by_id = None
         if await find_user_by_phone(session, phone) is None:
@@ -533,11 +537,17 @@ async def verify_otp_and_login(body: OTPVerifyBody, request: Request, response: 
                 invited_by_id = await invites.resolve_inviter(session, phone, body.invite_code)
             except invites.SignupNotAllowed as error:
                 raise HTTPException(status_code=403, detail=str(error)) from error
-        user = await find_or_create_user_by_phone(session, body.phone_number, invited_by_id=invited_by_id)
-        await session.flush()
+        user, fold = await guest.adopt_or_merge(session, visitor, phone, invited_by_id)
+        user.last_login_at = datetime.now(UTC)
         user_id = user.id
         name = user.name
+        await session.commit()
+    if fold is not None:
+        await merge_accounts(fold, user_id)   # the guest's messages join the number's account
+    logger.info("signed in with whatsapp code", extra={"user_id": str(user_id), "from_guest": visitor is not None})
 
+    if visitor is not None:
+        guest.clear_guest_cookie(response)
     issue_session_cookie(response, user_id)
     return {"status": "signed_in", "name": name}
 
@@ -569,8 +579,8 @@ async def login_page(request: Request) -> RedirectResponse | str:
     # out even when signed in. Now skips straight past the form instead.
     if await get_signed_in_user_or_none(request) is not None:
         return RedirectResponse("/workspace")
-    free = get_settings().app.guest_free_messages if guest.guests_on() else 0
-    return app_ui.render_login_page(google_signin.signin_available(), free)
+    # The WhatsApp code is the only way in (owner, 2026-12-16), whatever GOOGLE_SIGNIN_MODE says.
+    return app_ui.render_login_page(google=False)
 
 
 @app.get("/settings", response_model=None)

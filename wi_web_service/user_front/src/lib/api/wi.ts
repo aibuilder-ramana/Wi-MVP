@@ -50,16 +50,13 @@ export type WiWorkspace = {
   connected_count: number;
 };
 
-/** Who is chatting: a signed-in member, a guest (free messages, then sign in with Google) or a visitor. */
+/** Who is chatting: a signed-in member, a guest (free messages, then sign up with WhatsApp) or a visitor. */
 export type ChatMe = {
   kind: "member" | "guest" | "visitor";
   name: string | null;
   free_left: number | null;
   has_whatsapp: boolean;
 };
-
-/** Where "Continue with Google" goes (wi_web_service/auth/google_signin.py). */
-export const GOOGLE_SIGN_IN = "/auth/google";
 
 export function getChatMe(): Promise<ChatMe> {
   return apiFetch<ChatMe>("/api/chat/me");
