@@ -21,6 +21,7 @@ import {
   Screen,
   ScreenHeader,
   SelectableCard,
+  MessageCircleIcon,
   SettingsIcon,
   SetupSteps,
   Sheet,
@@ -74,12 +75,19 @@ function ExpertArea({ chats }: { chats: boolean }) {
   }
 
   // With the calendar flag, Settings leaves the tab bar and lives here (D29).
+  // User view (owner, 2026-12-16): back to the chat with Wi - the user app, outside /experts.
+  const userView: MenuItem = {
+    id: "user-view", label: "User view", icon: <MessageCircleIcon />,
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- the user app, outside /experts
+    onSelect: () => window.location.assign("/"),
+  };
   const menuItems: MenuItem[] = expert.features.calendar
     ? [
+        userView,
         { id: "settings", label: "Settings", icon: <SettingsIcon />, onSelect: () => router.push("/settings") },
         { id: "legal", label: "Terms and privacy", icon: <ShieldIcon />, onSelect: () => setLegalOpen(true) },
       ]
-    : [];
+    : [userView];
 
   const v2 = Boolean(expert.features.onboarding_v2);
   const name = fullName(expert) || "Your Expert area";

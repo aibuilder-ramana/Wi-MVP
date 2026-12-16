@@ -98,8 +98,11 @@ from .topic_alias import TopicAlias
 from .topic_link import TopicLink
 from .user import User
 from .waitlist import WaitlistEntry
+from .whatsapp_verification import VERIFY_STATUSES, WhatsAppVerification
 
 __all__ = [
+    "VERIFY_STATUSES",
+    "WhatsAppVerification",
     "PROBLEM_CHANNELS",
     "PROBLEM_STATUSES",
     "Problem",

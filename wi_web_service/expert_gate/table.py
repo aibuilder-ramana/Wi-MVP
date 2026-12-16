@@ -111,6 +111,11 @@ _ROWS: tuple[tuple[str, str, str, Auth, tuple[Mark, ...]], ...] = (
     ("POST", "/api/me/expert/ai/profile", "expert_onboarding", Auth.USER, ()),
     ("POST", "/api/me/expert/ai/transcribe", "expert_onboarding", Auth.USER, (UPLOAD,)),
     ("POST", "/api/me/expert/consents", "expert_onboarding", Auth.USER, ()),
+    # v3, the sign-up canvas (expert_onboarding/v3.py)
+    ("PUT", "/api/me/expert/identity", "expert_onboarding", Auth.USER, ()),
+    ("POST", "/api/me/expert/cv/skip", "expert_onboarding", Auth.USER, ()),
+    ("POST", "/api/me/expert/links/search", "expert_onboarding", Auth.USER, ()),
+    ("PUT", "/api/me/expert/links", "expert_onboarding", Auth.USER, ()),
     ("PATCH", "/api/me/expert/expertises/{expertise}", "expert_onboarding", Auth.USER, ()),
     ("PUT", "/api/me/expert/source", "expert_onboarding", Auth.USER, ()),
     ("POST", "/api/me/expert/source/resume", "expert_onboarding", Auth.USER, (UPLOAD,)),

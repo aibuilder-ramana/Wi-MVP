@@ -25,8 +25,10 @@ from typing import Any
 import httpx
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, Field
+from sqlalchemy import select
 
-from wi_common.db.models import User
+from wi_common.db.models import Expert, User
+from wi_common.db.session import db_manager
 from wi_common.security.gate import NO_EXPERT_YET
 from wi_common.security.service_auth import service_headers
 
@@ -112,7 +114,14 @@ async def who(request: Request) -> dict[str, Any]:
             # Beside their messages: their Google photo when Google gave one,
             # else a generated avatar coloured by avatar_seed (owner, 2026-12-16).
             "avatar_url": None if is_guest else user.avatar_url,
-            "avatar_seed": user.id.hex[:8]}
+            "avatar_seed": user.id.hex[:8],
+            # The menu's Expert view / User view switch (owner, 2026-12-16).
+            "is_expert": False if is_guest else await _is_expert(user.id)}
+
+
+async def _is_expert(user_id: uuid.UUID) -> bool:
+    async with db_manager.session() as session:
+        return (await session.execute(select(Expert.id).where(Expert.user_id == user_id).limit(1))).first() is not None
 
 
 @router.post("/messages", response_model=dict)

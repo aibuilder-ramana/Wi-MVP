@@ -28,7 +28,8 @@ from .config import get_settings
 router = APIRouter(tags=["user-front"])
 
 PAGES = {"": "index.html", "circle": "circle.html", "connectors": "connectors.html",
-         "channels": "channels.html", "settings": "settings.html", "expert-chat": "expert-chat.html"}
+         "channels": "channels.html", "settings": "settings.html", "expert-chat": "expert-chat.html",
+         "expert-signup": "expert-signup.html"}
 _NEVER = ("api/", "auth/", "internal/", "experts/", "experts", "webhooks/", "mcp")
 
 
@@ -54,6 +55,15 @@ def home_for_visitor() -> Response | None:
     """The chat page for someone not signed in (the free guest messages), or
     None when the build isn't there."""
     return expert_front._serve(PAGES[""], _root()) if available() else None
+
+
+@router.api_route("/expert-signup", methods=["GET", "HEAD"], include_in_schema=False)
+async def expert_signup_page(request: Request) -> Response:
+    """Expert sign-up (owner, 2026-12-16): open to anyone - a visitor verifies
+    their WhatsApp number here; a signed-in user skips that step."""
+    if not available():
+        return RedirectResponse("/")
+    return expert_front._serve(PAGES["expert-signup"], _root())
 
 
 @router.api_route("/connectors", methods=["GET", "HEAD"], include_in_schema=False)

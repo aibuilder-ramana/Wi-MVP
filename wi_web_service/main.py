@@ -36,8 +36,9 @@ from .api.settings import router as settings_router
 from .api.usage import router as usage_router
 from .api.waitlist import router as waitlist_router
 from .api.whatsapp_number import router as whatsapp_number_router
+from .api.whatsapp_verify import router as whatsapp_verify_router
 from .api.workspace import router as workspace_router
-from .auth import expert_signin, google_signin, guest, invites, oauth, otp, rate_limit, store, swiggy_oauth
+from .auth import expert_signin, google_signin, guest, invites, oauth, otp, phone_signin, rate_limit, store, swiggy_oauth
 from .auth.expert_signin import router as expert_signin_router
 from .auth.google_signin import router as google_signin_router
 from .auth.merge import merge_accounts
@@ -151,6 +152,7 @@ app.include_router(invite_router)
 app.include_router(usage_router)
 app.include_router(chat_router)
 app.include_router(whatsapp_number_router)
+app.include_router(whatsapp_verify_router)
 app.include_router(waitlist_router)
 app.include_router(google_signin_router)
 app.include_router(expert_signin_router)  # public config; the Google round trip is V01's
@@ -529,28 +531,8 @@ async def verify_otp_and_login(body: OTPVerifyBody, request: Request, response: 
     except otp.OTPInvalid as error:
         raise HTTPException(status_code=401, detail=str(error)) from error
 
-    phone = normalize_phone_number(body.phone_number)
-    # A visitor's free chat (auth/guest.py) carries over into the account.
-    visitor = await guest.guest_or_none(request)
-    async with db_manager.session() as session:
-        invited_by_id = None
-        if await find_user_by_phone(session, phone) is None:
-            try:
-                invited_by_id = await invites.resolve_inviter(session, phone, body.invite_code)
-            except invites.SignupNotAllowed as error:
-                raise HTTPException(status_code=403, detail=str(error)) from error
-        user, fold = await guest.adopt_or_merge(session, visitor, phone, invited_by_id)
-        user.last_login_at = datetime.now(UTC)
-        user_id = user.id
-        name = user.name
-        await session.commit()
-    if fold is not None:
-        await merge_accounts(fold, user_id)   # the guest's messages join the number's account
-    logger.info("signed in with whatsapp code", extra={"user_id": str(user_id), "from_guest": visitor is not None})
-
-    if visitor is not None:
-        guest.clear_guest_cookie(response)
-    issue_session_cookie(response, user_id)
+    _, name = await phone_signin.sign_in_by_phone(request, response, body.phone_number, how="otp",
+                                                  invite_code=body.invite_code)
     return {"status": "signed_in", "name": name}
 
 
