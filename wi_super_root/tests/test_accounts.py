@@ -81,6 +81,85 @@ async def test_a_merge_moves_the_chat_the_rows_and_the_email(faked):
         assert gone is None and faked["deleted"] == [web]
 
 
+async def _guest(db):
+    guest = await add_user(db, phone_number=None)
+    async with db.session() as session:
+        (await session.get(User, guest)).preferences = {"guest": True, "guest_messages": 2}
+        await session.commit()
+    return guest
+
+
+class _Graph:
+    def __init__(self, state):
+        self.state = state
+
+    async def aupdate_state(self, config, values):
+        self.state["web_appended"].setdefault(config["configurable"]["thread_id"], []).extend(values["messages"])
+
+
+class _Saver:
+    def __init__(self, state):
+        self.state = state
+
+    async def adelete_thread(self, thread_id):
+        self.state["threads_deleted"].append(thread_id)
+
+
+@needs_db
+async def test_a_guests_free_chat_continues_the_accounts_latest_web_chat(faked, monkeypatch):
+    """Owner, 2026-12-16 (live): signing in after free messages showed them as a
+    separate chat, which looked like the earlier conversation was replaced."""
+    from wi_common.db.models import Problem, ProblemMessage
+    from wi_super_root.agent.memory.chat import threads
+
+    faked.update(web_appended={}, threads_deleted=[])
+    monkeypatch.setattr("wi_super_root.agent.graph.get_agent_graph", lambda *a, **k: _Graph(faked))
+    monkeypatch.setattr(accounts, "get_checkpointer", lambda: _Saver(faked))
+    async with bound_database(Problem, ProblemMessage) as db:
+        member = await add_user(db, phone_number="+918000000031")
+        guest = await _guest(db)
+        async with db.session() as session:
+            older = Problem(user_id=member, channel="web", title="Knee pain", last_message_at=THEN)
+            latest = Problem(user_id=member, channel="web", title="Visa", last_message_at=THEN + timedelta(hours=1))
+            free = Problem(user_id=guest, channel="web", title="Visa again")
+            session.add_all([older, latest, free])
+            await session.commit()
+            older_id, latest_id, free_id = older.id, latest.id, free.id
+        faked["threads"][threads.web_thread(free_id)] = [
+            HumanMessage("and the fee?", id=thread_messages.stamped_id(THEN)),
+            AIMessage("It is 160 USD", id=thread_messages.stamped_id(THEN))]
+
+        result = await accounts.merge(guest, member)
+
+        added = faked["web_appended"][threads.web_thread(latest_id)]
+        assert [m.content for m in added] == ["and the fee?", "It is 160 USD"] and result["web_messages"] == 2
+        assert faked["threads_deleted"] == [threads.web_thread(free_id)]
+        async with db.session() as session:
+            chats = {p.id: p for p in (await session.execute(select(Problem))).scalars()}
+        assert set(chats) == {older_id, latest_id}                       # no separate chat for the free messages
+        assert chats[latest_id].last_message_at > THEN + timedelta(hours=1)  # it opens first
+
+
+@needs_db
+async def test_a_guest_merged_into_an_account_without_web_chats_keeps_its_chat(faked):
+    from wi_common.db.models import Problem, ProblemMessage
+
+    async with bound_database(Problem, ProblemMessage) as db:
+        member = await add_user(db, phone_number="+918000000032")
+        guest = await _guest(db)
+        async with db.session() as session:
+            free = Problem(user_id=guest, channel="web", title="Visa")
+            session.add(free)
+            await session.commit()
+            free_id = free.id
+
+        result = await accounts.merge(guest, member)
+
+        assert result["web_messages"] == 0
+        async with db.session() as session:
+            assert (await session.get(Problem, free_id)).user_id == member
+
+
 @needs_db
 async def test_the_same_account_or_a_missing_one_is_refused(faked):
     async with bound_database() as db:

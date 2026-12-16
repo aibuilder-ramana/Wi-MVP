@@ -154,6 +154,18 @@ async def test_every_live_tool_asks_to_connect_google_first(world, tool):
 
 # --- create -------------------------------------------------------------------------
 
+async def test_without_google_an_event_is_the_connect_prompt_not_a_draft(world, monkeypatch):
+    """Live 2026-12-16: no Google, yet a draft - asked to connect first now."""
+    async def prompt(_user_id):
+        return "Connect your Google account so Wi can read your email and calendar.", {"kind": "connect_prompt"}
+
+    monkeypatch.setattr(cal, "connect_first", prompt)
+    text, _ = await run(cal.draft_create_event, summary="Lunch", start_iso="2026-11-20T13:00:00+05:30",
+                        when_said="20 Nov at 1pm", state={"messages": [HumanMessage("lunch on 20 Nov at 1pm")]},
+                        end_iso="2026-11-20T14:00:00+05:30")
+    assert text.startswith("Connect your Google account") and world.drafts == []
+
+
 async def test_drafting_an_event_creates_nothing_yet(world):
     text, _ = await run(cal.draft_create_event, summary="Lunch", start_iso="2026-11-20T13:00:00+05:30",
                         when_said="20 Nov at 1pm", state={"messages": [HumanMessage("lunch on 20 Nov at 1pm")]},
