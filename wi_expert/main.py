@@ -42,6 +42,7 @@ from .expert_onboarding.google import router as expert_google_router
 from .expert_onboarding.internal import router as expert_onboarding_internal_router
 from .expert_onboarding.router import router as expert_onboarding_router
 from .expert_onboarding.signin import router as expert_onboarding_signin_router
+from .expert_onboarding.v3 import router as expert_onboarding_v3_router
 from .expert_onboarding.verify import router as expert_onboarding_verify_router
 from .links import router as links_router
 from .summary import router as summary_router
@@ -95,6 +96,7 @@ instrument_app(app)  # request spans, HTTP metrics, X-Request-ID
 app.include_router(expert_onboarding_router)
 app.include_router(expert_twin_training_router)
 app.include_router(expert_onboarding_verify_router)
+app.include_router(expert_onboarding_v3_router)
 app.include_router(expert_onboarding_signin_router)
 app.include_router(expert_onboarding_internal_router)
 app.include_router(expert_chats_internal_router)

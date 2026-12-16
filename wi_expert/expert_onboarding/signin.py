@@ -21,7 +21,7 @@ from wi_common.db.session import db_manager
 from wi_common.security.service_auth import require_service_token
 
 from ..config import get_settings
-from . import rules
+from . import rules, state
 from .router import _out, fail, require_enabled
 from .schemas import ExpertOut, ExpertSigninIn
 
@@ -41,7 +41,10 @@ router = APIRouter(tags=["expert-onboarding-internal"],
 async def signin(body: ExpertSigninIn) -> ExpertOut:
     market = rules.market_of_timezone(body.tz)
     current_terms = rules.CURRENT_CONSENTS[market]["terms"]
-    if body.terms_version != current_terms:
+    # v3 (state.v3_on): the terms are accepted at the end of the sign-up, so none here.
+    if body.terms_version is not None and body.terms_version != current_terms:
+        fail(409, "terms_changed", current_version=current_terms)
+    if body.terms_version is None and not state.v3_on():
         fail(409, "terms_changed", current_version=current_terms)
 
     async with db_manager.session() as session:
@@ -66,11 +69,12 @@ async def signin(body: ExpertSigninIn) -> ExpertOut:
         )
         session.add(expert)
         await session.flush()
-        session.add_all([
-            ExpertConsent(expert_id=expert.id, kind="terms", market=market, version=body.terms_version,
-                          accepted_at=now),
-            ExpertConsent(expert_id=expert.id, kind="privacy_notice", market=market,
-                          version=rules.CURRENT_CONSENTS[market]["privacy_notice"], accepted_at=now),
-        ])
+        if body.terms_version is not None:
+            session.add_all([
+                ExpertConsent(expert_id=expert.id, kind="terms", market=market, version=body.terms_version,
+                              accepted_at=now),
+                ExpertConsent(expert_id=expert.id, kind="privacy_notice", market=market,
+                              version=rules.CURRENT_CONSENTS[market]["privacy_notice"], accepted_at=now),
+            ])
         logger.info("expert created by google sign-in", extra={"expert_id": str(expert.id), "market": market})
         return await _out(session, expert)

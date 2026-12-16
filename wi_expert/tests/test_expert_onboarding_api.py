@@ -186,6 +186,7 @@ def test_the_expert_out_carries_the_front_features(live_db, client, enabled, mon
     signed, _ = _onboarded(live_db, client)
     assert signed.get("/api/me/expert").json()["features"] == {
         "onboarding_v2": False,     # EXPERT_ONBOARDING_V2_ENABLED is off by default
+        "onboarding_v3": False,     # EXPERT_ONBOARDING_V3_ENABLED too
         "twin_training": False,
         "calendar": False,
         "sources": False,
@@ -198,6 +199,7 @@ def test_the_expert_out_carries_the_front_features(live_db, client, enabled, mon
     monkeypatch.setattr(enabled, "expert_google_calendar_enabled", True)
     assert signed.get("/api/me/expert").json()["features"] == {
         "onboarding_v2": True,
+        "onboarding_v3": False,     # v3 has its own switch
         "twin_training": True,
         "calendar": True,
         "sources": True,

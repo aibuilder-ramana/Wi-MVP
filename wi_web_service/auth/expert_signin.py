@@ -38,6 +38,7 @@ from fastapi.responses import RedirectResponse
 from pydantic import BaseModel
 
 from wi_common.config import get_settings as common_settings
+from wi_common.db.models import User
 from wi_common.db.session import db_manager
 from wi_common.google import GoogleProfile
 from wi_common.google import connections as google_connections
@@ -48,7 +49,7 @@ from ..expert_gate.proxy import CONNECT_SECONDS, get_client
 from . import store
 from .google_signin import find_or_create_account
 from .oauth import oauth_manager
-from .session import issue_session_cookie
+from .session import get_signed_in_user_or_none, issue_session_cookie
 
 logger = logging.getLogger("wi_web_service.auth.expert_signin")
 
@@ -59,6 +60,11 @@ MOCK_CODE = "mock"
 SIGNED_IN = "/experts/onboarding"
 START = "/experts/onboarding/start"
 SIGNIN_PATH = "/internal/experts/signin"
+# v3 (the sign-up canvas, owner 2026-12-16): Google connects to the account
+# already signed in with WhatsApp, asks for Gmail and Calendar, and the
+# person goes back to the sign-up page; the terms come at its end.
+V3_RETURN = "/expert-signup"
+V3_SOURCES = ["gmail", "calendar"]
 GOOGLE_TIMEOUT_SECONDS = 30.0
 # A fake refresh token for mock mode: nothing ever sends it to Google.
 MOCK_REFRESH_TOKEN = "mock-refresh-token"  # noqa: S105  # nosec B105 - a mock value
@@ -102,10 +108,17 @@ def _callback_path() -> str:
     return urlsplit(_redirect_uri()).path or "/auth/expert-google/signin-callback"
 
 
-def _issue_state(nonce: str, tz: str | None, terms: str, mock_email: str | None) -> str:
+def _v3() -> bool:
+    app = get_settings().app
+    return app.expert_onboarding_v2_enabled and app.expert_onboarding_v3_enabled
+
+
+def _issue_state(nonce: str, tz: str | None, terms: str, mock_email: str | None, uid: str | None = None) -> str:
     now = datetime.now(UTC)
     claims: dict[str, object] = {"aud": STATE_AUDIENCE, "nonce": nonce, "tz": tz, "terms": terms,
                                  "iat": now, "exp": now + STATE_TTL}
+    if uid:
+        claims["uid"] = uid          # v3: the signed-in account Google attaches to
     if mock_email:
         claims["mock_email"] = mock_email
     return jwt.encode(claims, get_settings().session.secret_key, algorithm="HS256")
@@ -134,8 +147,8 @@ def _clear_flow_cookie(response: Response) -> None:
     response.delete_cookie(FLOW_COOKIE, path=_callback_path(), secure=True, httponly=True, samesite="lax")
 
 
-def _to_start(error: str) -> RedirectResponse:
-    response = RedirectResponse(f"{START}?{urlencode({'google': error})}", status_code=303)
+def _to_start(error: str, v3: bool = False) -> RedirectResponse:
+    response = RedirectResponse(f"{V3_RETURN if v3 else START}?{urlencode({'google': error})}", status_code=303)
     _clear_flow_cookie(response)
     return response
 
@@ -151,10 +164,16 @@ def _mock_profile(claims: dict[str, object]) -> GoogleProfile:
 
 
 async def _store_user(profile: GoogleProfile, encrypted_refresh_token: str,
-                      scopes: list[str]) -> tuple[uuid.UUID, uuid.UUID]:
-    """The user (by verified email, casefolded) and its Google connection."""
+                      scopes: list[str], uid: str | None = None) -> tuple[uuid.UUID, uuid.UUID]:
+    """The user (v3: the signed-in account `uid`; else by verified email,
+    casefolded) and its Google connection."""
     async with db_manager.session() as session:
-        user, _created = await find_or_create_account(session, profile)
+        if uid:
+            user = await session.get(User, uuid.UUID(uid))
+            if user is None:
+                raise ValueError("the signed-in account is gone")
+        else:
+            user, _created = await find_or_create_account(session, profile)
         if user is None:
             raise TooManyUsers
         user.last_login_at = datetime.now(UTC)
@@ -171,13 +190,15 @@ async def _store_user(profile: GoogleProfile, encrypted_refresh_token: str,
 
 async def _connect(mode: str, claims: dict[str, object], code: str,
                    verifier: str) -> tuple[uuid.UUID, uuid.UUID, GoogleProfile]:
+    uid = str(claims["uid"]) if claims.get("uid") else None
+    sources = V3_SOURCES if uid else ["calendar"]
     if mode == "mock":
         profile = _mock_profile(claims)
-        scopes = [*oauth_manager.IDENTITY_SCOPES, *oauth_manager.get_required_scopes(["calendar"])]
+        scopes = [*oauth_manager.IDENTITY_SCOPES, *oauth_manager.get_required_scopes(sources)]
         encrypted = google_connections.encryption.encrypt({"refresh_token": MOCK_REFRESH_TOKEN})
-        user_id, connection_id = await _store_user(profile, encrypted, scopes)
+        user_id, connection_id = await _store_user(profile, encrypted, scopes, uid)
         return user_id, connection_id, profile
-    scopes = oauth_manager.get_required_scopes(["calendar"])
+    scopes = oauth_manager.get_required_scopes(sources)
     token_data = await asyncio.wait_for(
         oauth_manager.exchange_code_for_tokens(code, _redirect_uri(), scopes, verifier),
         timeout=GOOGLE_TIMEOUT_SECONDS,
@@ -186,7 +207,7 @@ async def _connect(mode: str, claims: dict[str, object], code: str,
     if not profile.email or not profile.email_verified:
         raise ValueError("Google did not return a verified email")
     encrypted = google_connections.encryption.encrypt({"refresh_token": token_data["refresh_token"] or ""})
-    user_id, connection_id = await _store_user(profile, encrypted, token_data["scopes"])
+    user_id, connection_id = await _store_user(profile, encrypted, token_data["scopes"], uid)
     return user_id, connection_id, profile
 
 
@@ -210,7 +231,7 @@ def _signin_body(profile: GoogleProfile, user_id: uuid.UUID, connection_id: uuid
         "user_id": str(user_id),
         "google_connection_id": str(connection_id),
         "tz": claims.get("tz"),
-        "terms_version": claims.get("terms"),
+        "terms_version": claims.get("terms") or None,       # v3: none here, accepted at the end
         "first_name": first,
         "last_name": last,
         "email": profile.email.strip().casefold(),
@@ -232,31 +253,65 @@ async def config(response: Response) -> ExpertSigninConfigOut:
 
 @router.get("/auth/expert-google", response_model=None)
 async def start(
+    request: Request,
     tz: str | None = Query(default=None, max_length=64),
-    terms: str = Query(min_length=1, max_length=32),
+    terms: str = Query(default="", max_length=32),
     mock_email: str | None = Query(default=None, max_length=320),
 ) -> RedirectResponse:
     """The Continue with Google button. `tz` and `terms` travel inside the
-    signed state: the market and the accepted text are decided on return."""
+    signed state: the market and the accepted text are decided on return.
+    v3: only for someone signed in (with WhatsApp); Google attaches to that
+    account and asks for Gmail and Calendar; no terms yet."""
     _require_v2()
     mode = _mode()
     if mode == "off":
         raise HTTPException(status_code=503, detail="Google sign-in is not available")
+    uid = None
+    if _v3():
+        user = await get_signed_in_user_or_none(request)
+        if user is None:
+            return RedirectResponse(V3_RETURN, status_code=303)
+        uid = str(user.id)
+    elif not terms:
+        raise HTTPException(status_code=422, detail="terms required")
     nonce = secrets.token_urlsafe(16)
     fake_email = (mock_email or "expert@example.com")[:320] if mode == "mock" else None
-    state = _issue_state(nonce, tz, terms, fake_email)
+    state = _issue_state(nonce, tz, terms, fake_email, uid)
     if mode == "mock":
         response = RedirectResponse(f"{_callback_path()}?{urlencode({'state': state, 'code': MOCK_CODE})}",
                                     status_code=307)
         verifier = ""
     else:
         try:
-            url, verifier = google_connections.build_authorization_url(["calendar"], _redirect_uri(), state)
+            url, verifier = google_connections.build_authorization_url(V3_SOURCES if uid else ["calendar"],
+                                                                       _redirect_uri(), state)
         except ValueError as error:
             raise HTTPException(status_code=503, detail="Google sign-in is not available") from error
         response = RedirectResponse(url, status_code=307)
     _set_flow_cookie(response, nonce, verifier)
     return response
+
+
+async def _refusal(request: Request, mode: str, claims: dict[str, object] | None, code: str | None,
+                   error: str | None) -> str:
+    """Why this return from Google can't be used ("" when it can): "denied"
+    when the person declined Google's consent (v3 shows its own screen),
+    else "failed" - a bad or reused state, a browser that didn't start it,
+    or (v3) an account other than the one that started it."""
+    if error:
+        return "denied" if error == "access_denied" else "failed"
+    nonce = (request.cookies.get(FLOW_COOKIE) or "").partition(".")[0]
+    if not code or claims is None or not nonce or not secrets.compare_digest(nonce, str(claims["nonce"])):
+        return "failed"
+    if (mode == "mock") != (code == MOCK_CODE and "mock_email" in claims):
+        return "failed"
+    if not await store.current().use_token(str(claims["nonce"]), datetime.now(UTC) + STATE_TTL):
+        return "failed"
+    if claims.get("uid"):
+        signed_in = await get_signed_in_user_or_none(request)
+        if signed_in is None or str(signed_in.id) != str(claims["uid"]):
+            return "failed"
+    return ""
 
 
 @router.get("/auth/expert-google/signin-callback", response_model=None)
@@ -274,20 +329,20 @@ async def signin_callback(
     if mode == "off":
         raise HTTPException(status_code=503, detail="Google sign-in is not available")
     claims = _read_state(state)
-    nonce, _, verifier = (request.cookies.get(FLOW_COOKIE) or "").partition(".")
-    if error or not code or claims is None or not nonce or not secrets.compare_digest(nonce, str(claims["nonce"])):
-        return _to_start("failed")
-    if (mode == "mock") != (code == MOCK_CODE and "mock_email" in claims):
-        return _to_start("failed")
-    if not await store.current().use_token(str(claims["nonce"]), datetime.now(UTC) + STATE_TTL):
-        return _to_start("failed")
+    v3 = bool(claims and claims.get("uid"))
+    verifier = request.cookies.get(FLOW_COOKIE, "").partition(".")[2]
+    refused = await _refusal(request, mode, claims, code, error)
+    if refused == "denied" and not v3:
+        refused = "failed"                  # the old start screen has one notice for both
+    if refused or claims is None or code is None:
+        return _to_start(refused or "failed", v3)
     try:
         user_id, connection_id, profile = await _connect(mode, claims, code, verifier)
     except TooManyUsers:
-        return _to_start("full")
+        return _to_start("full", v3)
     except Exception as failure:  # noqa: BLE001 - the message could carry the code; only its type is logged
         logger.warning("expert google sign-in failed", extra={"mode": mode, "error": type(failure).__name__})
-        return _to_start("failed")
+        return _to_start("failed", v3)
 
     try:
         response = await get_client().post(
@@ -296,14 +351,14 @@ async def signin_callback(
         )
     except httpx.HTTPError as failure:
         logger.error("expert server unavailable", extra={"route": SIGNIN_PATH, "error": type(failure).__name__})
-        return _to_start("failed")
+        return _to_start("failed", v3)
     if response.status_code == 409:
-        return _to_start("terms")
+        return _to_start("terms", v3)
     if response.status_code != 200:
         logger.error("expert server refused the sign-in", extra={"status": response.status_code})
-        return _to_start("failed")
+        return _to_start("failed", v3)
 
-    redirect = RedirectResponse(SIGNED_IN, status_code=303)
+    redirect = RedirectResponse(f"{V3_RETURN}?google=ok" if v3 else SIGNED_IN, status_code=303)
     _clear_flow_cookie(redirect)
     issue_session_cookie(redirect, user_id)
     logger.info("signed in as an expert with google", extra={"user_id": str(user_id), "mode": mode})

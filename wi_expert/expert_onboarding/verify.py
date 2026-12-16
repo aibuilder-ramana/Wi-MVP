@@ -47,10 +47,23 @@ async def complete_onboarding(user: User = CurrentUser) -> ExpertOut:
         expert = await _expert_of(session, user, lock=True)
         if expert.lifecycle != "onboarding":
             return await _out(session, expert)
-        missing = verification.missing_to_complete(await state.load(session, expert))
+        bundle = await state.load(session, expert)
+        now = datetime.now(UTC)
+        if state.v3_on():
+            # The sign-up canvas: done when every step is (state._next_action_v3).
+            # Only the expertise the expert confirmed counts; what they left
+            # unpicked is dropped. Prices come later, from the dashboard.
+            if state.next_action(bundle) != "complete":
+                fail(422, "incomplete", missing=[state.next_action(bundle)])
+            await session.execute(update(ExpertExpertise).where(
+                ExpertExpertise.expert_id == expert.id, ExpertExpertise.status == "proposed",
+            ).values(status="not_me", updated_at=now))
+            expert.lifecycle, expert.registered_at, expert.silver_at, expert.updated_at = "silver", now, now, now
+            logger.info("expert signed up (v3)", extra={"expert_id": str(expert.id), "market": expert.market})
+            return await _out(session, expert)
+        missing = verification.missing_to_complete(bundle)
         if missing:
             fail(422, "incomplete", missing=missing)
-        now = datetime.now(UTC)
         if get_settings().app.expert_onboarding_v2_enabled:
             # D42: finishing the short onboarding verifies the expert and
             # confirms every proposed expertise, so it is bookable and

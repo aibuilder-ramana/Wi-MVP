@@ -40,8 +40,8 @@ from .schemas import (
     IdentityCheckOut,
     IdentityOut,
     LinkOut,
-    OnboardingOut,
     OfferingOut,
+    OnboardingOut,
     PriceSuggestion,
     PricingOut,
     ProfileOut,
@@ -193,11 +193,16 @@ def _next_action_v3(b: ExpertBundle) -> str:
 
 def next_action(b: ExpertBundle) -> str:
     """The next step, in onboarding order. The front routes with it."""
-    e = b.expert
     if v3_on():
         return _next_action_v3(b)
     if get_settings().app.expert_onboarding_v2_enabled:
         return _next_action_v2(b)
+    return _next_action_v1(b)
+
+
+def _next_action_v1(b: ExpertBundle) -> str:
+    """The first onboarding (phone, identity check, payouts)."""
+    e = b.expert
     if e.lifecycle == "onboarding":
         if not (e.first_name and e.email):
             return "connect_google"

@@ -24,8 +24,8 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException
 
 from wi_common.db.models import User
-from wi_common.security.service_auth import service_headers
 from wi_common.db.session import db_manager
+from wi_common.security.service_auth import service_headers
 
 from ..auth import CurrentUser
 from ..config import get_settings
