@@ -43,7 +43,7 @@ from wi_common.security.gate import (
 from wi_expert.config import get_settings
 
 from ..auth import CurrentUser
-from . import hooks, service
+from . import service
 from .directory import directory_ids
 from .expert_profile import profile_of
 from .schemas import ExpertProfileOut
@@ -150,17 +150,17 @@ async def suggest(body: SuggestRequest, user: User = CurrentUser) -> ExpertCard 
         fresh = inserted.scalar_one_or_none() is not None
         opened = None
         if fresh:
-            # The conversation, with the question that led here (the chat is reused for this expert).
+            # The chat, with the question that led here, prepared but HELD: the expert
+            # sees nothing until the person opens it (service.release_held). Owner,
+            # 2026-12-15: a card must never share the question with an expert by itself.
             try:
-                opened = await service.open_chat_with_message(session, user.id, chosen.expert.id, body.question)
+                opened = await service.open_chat_with_message(session, user.id, chosen.expert.id, body.question,
+                                                              held=True)
             except service.OpenChatError as error:
                 logger.warning("expert chat not opened", extra={"code": error.code, "expert_id": str(chosen.expert.id)})
         chat_id = opened.chat.id if opened else (await session.execute(
             select(ExpertChat.id).where(ExpertChat.user_id == user.id, ExpertChat.expert_id == chosen.expert.id)
         )).scalar_one_or_none()
-    if opened is not None and opened.followed_up:
-        # A new question in a chat that already got going: answered like any message.
-        await hooks.notify_saved(opened.chat, [opened.message])
     logger.info("expert suggested", extra={"user_id": str(user.id), "expert_id": str(chosen.expert.id)})
     return _card(chosen, reason, digest, chat_id)
 

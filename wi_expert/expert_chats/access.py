@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
-from wi_common.db.models import Expert, ExpertChat, User
+from wi_common.db.models import Expert, ExpertChat, ExpertChatMessage, User
 from wi_expert.expert_onboarding.router import fail
 
 from .schemas import Role
@@ -68,6 +68,13 @@ def first_name_of(first_name: str | None, account_name: str | None) -> str:
     return "The expert"
 
 
+async def _shown_to_expert(session: AsyncSession, chat_id: uuid.UUID) -> bool:
+    """The chat has something besides a held question (service.release_held)."""
+    m = ExpertChatMessage
+    found = await session.scalar(select(m.id).where(m.chat_id == chat_id, m.status != "held").limit(1))
+    return found is not None
+
+
 async def load_chat_for(session: AsyncSession, user: User, chat_id: uuid.UUID, *, lock: bool = False) -> ChatAccess:
     """The chat and my role in it. 404 `chat_not_found` if it does not exist
     or I am neither its user nor the user of its expert. `lock`: SELECT ...
@@ -89,8 +96,10 @@ async def load_chat_for(session: AsyncSession, user: User, chat_id: uuid.UUID, *
     chat, expert_user_id, first_name, account_name = row
     if chat.user_id == user.id:
         role: Role = "user"
-    elif expert_user_id == user.id:
+    elif expert_user_id == user.id and await _shown_to_expert(session, chat.id):
         role = "expert"
     else:
+        # Not mine - or, for the expert, a chat an expert card prepared that the
+        # person hasn't opened yet (only held messages): it doesn't exist for them.
         fail(404, "chat_not_found")
     return ChatAccess(chat, role, first_name_of(first_name, account_name), expert_user_id)
