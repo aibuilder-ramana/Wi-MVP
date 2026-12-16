@@ -49,6 +49,16 @@ _REMINDERS_BULLET = """- manage_reminders for reminders: "remind me to...", "nud
 _SEARCH_BULLET = "- get_answer for any question"
 
 
+VISITOR_NOTE = """
+This person has not signed up yet: they are trying Wi on the website with a few free messages. You can only answer questions (get_answer). For anything else - a reminder, their email, calendar or meetings, an expert, LinkedIn, food, remembering something about them, connecting an account - call sign_up_first and add nothing: you can't do it for them until they sign up with their WhatsApp number. Never say you did or will do any of those. The other tools mentioned above are not available to you.
+"""
+
+
+def build_visitor_prompt() -> str:
+    """The prompt for a visitor (graph.VISITOR_TOOLS): the base prompt, then what a visitor can't do."""
+    return _BASE_PROMPT + VISITOR_NOTE
+
+
 def build_system_prompt(include_reminders: bool) -> str:
     if not include_reminders:
         return _BASE_PROMPT

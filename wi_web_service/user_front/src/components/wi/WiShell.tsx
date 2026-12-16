@@ -20,7 +20,8 @@ import {
   UsersIcon,
   cn,
 } from "@/components/ui";
-import { GOOGLE_SIGN_IN, signOut, type ChatMe } from "@/lib/api/wi";
+import { signOut, type ChatMe } from "@/lib/api/wi";
+import { SignUpDialog, openSignUp } from "./WhatsAppSignUp";
 import { EXPERT_CHATS_CHANGED, expertChatHref, getExpertChats, type ExpertChatSummary } from "@/lib/api/experts";
 import { ChatterProvider, isMember, useChatter } from "./ChatterContext";
 import { ChatStoreProvider } from "./ChatStore";
@@ -280,22 +281,22 @@ function Menu({
 function SignInBox({ collapsed, freeLeft }: { collapsed: boolean; freeLeft: number | null }) {
   if (collapsed) {
     return (
-      <a href={GOOGLE_SIGN_IN} aria-label="Sign in with Google" title="Sign in with Google"
-         className="flex size-10 items-center justify-center rounded-md bg-brand-blue text-white no-underline hover:bg-brand-blue-hover hover:text-white">
+      <button type="button" onClick={openSignUp} aria-label="Sign up or sign in" title="Sign up or sign in"
+         className="flex size-10 items-center justify-center rounded-md bg-brand-blue text-white hover:bg-brand-blue-hover">
         <LogInIcon size={16} />
-      </a>
+      </button>
     );
   }
   return (
     <div className="flex flex-col gap-2.5 rounded-xl border border-border-subtle bg-surface-card p-3">
       <p className="caption m-0 text-text-secondary">
         {freeLeft ? `${freeLeft} free ${freeLeft === 1 ? "message" : "messages"} left. ` : ""}
-        Sign in or sign up to chat with Wi, connect Gmail and Calendar, get reminders and talk to experts.
+        Sign up with WhatsApp to keep chatting, get reminders, connect Gmail and Calendar and talk to experts.
       </p>
-      <a href={GOOGLE_SIGN_IN}
-         className="inline-flex h-9 items-center justify-center gap-2 rounded-md bg-brand-blue px-4 text-sm font-medium text-white no-underline hover:bg-brand-blue-hover hover:text-white">
-        Sign in with Google
-      </a>
+      <button type="button" onClick={openSignUp}
+         className="inline-flex h-9 items-center justify-center gap-2 rounded-md bg-brand-blue px-4 text-sm font-medium text-white hover:bg-brand-blue-hover">
+        Sign up with WhatsApp
+      </button>
     </div>
   );
 }
@@ -366,16 +367,17 @@ function Frame({ children }: { children: ReactNode }) {
           )}
           {me && !isMember(me) && (
             <div className="flex items-center gap-1 pr-1.5 lg:pr-0">
-              <a href={GOOGLE_SIGN_IN} className="hidden h-9 items-center rounded-md px-3 text-sm font-medium text-text-secondary no-underline hover:bg-surface-subtle hover:text-ink sm:inline-flex">
+              <button type="button" onClick={openSignUp} className="hidden h-9 items-center rounded-md px-3 text-sm font-medium text-text-secondary hover:bg-surface-subtle hover:text-ink sm:inline-flex">
                 Sign in
-              </a>
-              <a href={GOOGLE_SIGN_IN} className="inline-flex h-9 items-center rounded-pill bg-brand-blue px-4 text-sm font-medium text-white no-underline hover:bg-brand-blue-hover hover:text-white">
+              </button>
+              <button type="button" onClick={openSignUp} className="inline-flex h-9 items-center rounded-pill bg-brand-blue px-4 text-sm font-medium text-white hover:bg-brand-blue-hover">
                 Get started
-              </a>
+              </button>
             </div>
           )}
         </header>
         <TitleContext.Provider value={setCustom}>{children}</TitleContext.Provider>
+        {me && !isMember(me) && <SignUpDialog />}
       </div>
     </div>
   );

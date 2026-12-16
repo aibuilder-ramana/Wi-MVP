@@ -91,15 +91,18 @@ class AppConfig(BaseSettings):
     # network. Since S04 there is no switch: the expert code lives only there.
     expert_server_url: str = Field(default="http://wi-expert.railway.internal:8000", alias="EXPERT_SERVER_URL")
 
-    # The free messages before signing in (auth/guest.py): a visitor's first
+    # The free messages before signing up (auth/guest.py): a visitor's first
     # message creates a guest account; after GUEST_FREE_MESSAGES Wi asks them
-    # to sign in with Google. One address may start GUEST_ACCOUNTS_PER_IP a
-    # day, and GUESTS_PER_DAY guests may start in a day in all (the LLM daily
-    # budget caps the spend in any case).
-    # Owner, 2026-12-15: no free messages - a visitor sees the chat and signs in with Google to send.
-    guest_free_messages: int = Field(default=0, alias="GUEST_FREE_MESSAGES")
+    # to sign up with their WhatsApp number (owner, 2026-12-16: 3 free
+    # messages, WhatsApp code is the only way in). One address may start
+    # GUEST_ACCOUNTS_PER_IP a day, GUESTS_PER_DAY guests may start in a day
+    # in all, and all visitors together may send GUEST_MESSAGES_PER_DAY a day:
+    # visitors' own daily cap, so they can't use up the LLM daily budget
+    # real users need.
+    guest_free_messages: int = Field(default=3, alias="GUEST_FREE_MESSAGES")
     guest_accounts_per_ip: int = Field(default=3, alias="GUEST_ACCOUNTS_PER_IP")
     guests_per_day: int = Field(default=300, alias="GUESTS_PER_DAY")
+    guest_messages_per_day: int = Field(default=150, alias="GUEST_MESSAGES_PER_DAY")
 
     def google_signin(self) -> str:
         """"live", "mock" or "off" (anything else, and mock in production)."""

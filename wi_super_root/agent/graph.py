@@ -39,6 +39,8 @@ from langgraph.prebuilt import create_react_agent
 from llm_gateway.budget import usage_metadata
 from llm_gateway.usage import Feature, LLMUsage
 from wi_common.config import get_settings as get_data_access_settings
+from wi_common.db.models import User
+from wi_common.db.session import db_manager
 from wi_meta import ReplyButton
 from wi_super_root import telemetry as agent_telemetry
 from wi_super_root.agent.answers import plan as answer_buttons
@@ -65,8 +67,8 @@ from wi_super_root.agent.memory.user_attributes import resolve_timezone
 from wi_super_root.agent.reply import handle as reply_handle
 from wi_super_root.agent.reply import router
 from wi_super_root.agent.state import AgentState
-from wi_super_root.agent.system_prompt import build_system_prompt, with_current_date
-from wi_super_root.agent.tools import ALL_TOOLS, BASE_TOOLS
+from wi_super_root.agent.system_prompt import build_system_prompt, build_visitor_prompt, with_current_date
+from wi_super_root.agent.tools import ALL_TOOLS, BASE_TOOLS, VISITOR_TOOLS
 from wi_super_root.agent.tools.reminders.reminders_tool import REMINDER_ARTIFACT_KIND
 from wi_super_root.agent.waiting import open_items
 from wi_super_root.agent.waiting import store as pending
@@ -82,7 +84,7 @@ logger = logging.getLogger("wi_super_root.agent.graph")
 # What create_react_agent builds (its own return type).
 AgentGraph = CompiledStateGraph[Any, None, Any, Any]
 
-_graphs: dict[bool, AgentGraph] = {}
+_graphs: dict[tuple[bool, bool], AgentGraph] = {}
 
 
 def reminders_on_for(from_number: str) -> bool:
@@ -95,8 +97,24 @@ def reminders_on_for(from_number: str) -> bool:
     return flags.nudges_enabled_for(from_number)
 
 
-def _prompt_with_date(include_reminders: bool) -> Callable[[AgentState], list[AnyMessage]]:
-    base = build_system_prompt(include_reminders)
+async def is_visitor(user_id: uuid.UUID) -> bool:
+    """A website guest that hasn't signed up (wi_web_service/auth/guest.py):
+    served by the visitor agent (VISITOR_TOOLS). Read from the account itself,
+    so nothing the caller says can widen it. If the account can't be read the
+    turn goes on as usual: the website reads the same row to let a guest in
+    at all (api/chat.py), so a guest never gets this far without it."""
+    try:
+        async with db_manager.session() as session:
+            user = await session.get(User, user_id)
+    except Exception:
+        logger.warning("could not read whether the account is a visitor", exc_info=True)
+        return False
+    # accounts.is_guest (accounts.py imports this module).
+    return user is not None and bool((user.preferences or {}).get("guest"))
+
+
+def _prompt_with_date(include_reminders: bool, visitor: bool = False) -> Callable[[AgentState], list[AnyMessage]]:
+    base = build_visitor_prompt() if visitor else build_system_prompt(include_reminders)
 
     def prompt(state: AgentState) -> list[AnyMessage]:
         # soul, then identity, preferences and memory, then the conversation.
@@ -140,21 +158,35 @@ def model_for_step(tools: Sequence[Any]) -> Callable[[Any, Any], Runnable[Any, B
     return select
 
 
-def build_agent_graph(include_reminders: bool = False) -> AgentGraph:
+def build_agent_graph(include_reminders: bool = False, visitor: bool = False) -> AgentGraph:
     """include_reminders=False is the agent exactly as it was before reminders
     existed (same tools, same prompt). True adds manage_reminders and its
-    prompt text - used only for numbers allowed to use reminders."""
-    tools = ALL_TOOLS if include_reminders else BASE_TOOLS
+    prompt text - used only for numbers allowed to use reminders. visitor:
+    a website guest - answers only (VISITOR_TOOLS), whatever include_reminders says."""
+    tools = VISITOR_TOOLS if visitor else ALL_TOOLS if include_reminders else BASE_TOOLS
     return create_react_agent(
-        model_for_step(tools), tools, state_schema=AgentState, prompt=_prompt_with_date(include_reminders),
+        model_for_step(tools), tools, state_schema=AgentState, prompt=_prompt_with_date(include_reminders, visitor),
         checkpointer=get_checkpointer(),
     )
 
 
 def get_agent_graph(include_reminders: bool = False) -> AgentGraph:
-    if include_reminders not in _graphs:
-        _graphs[include_reminders] = build_agent_graph(include_reminders)
-    return _graphs[include_reminders]
+    if (include_reminders, False) not in _graphs:
+        _graphs[(include_reminders, False)] = build_agent_graph(include_reminders)
+    return _graphs[(include_reminders, False)]
+
+
+def get_visitor_graph() -> AgentGraph:
+    """The agent for a visitor (is_visitor): VISITOR_TOOLS only. Same
+    checkpointer and thread as every other graph, so signing up keeps the chat."""
+    if (False, True) not in _graphs:
+        _graphs[(False, True)] = build_agent_graph(visitor=True)
+    return _graphs[(False, True)]
+
+
+async def graph_for(user_id: uuid.UUID, include_reminders: bool) -> AgentGraph:
+    """The agent that serves this account's turn."""
+    return get_visitor_graph() if await is_visitor(user_id) else get_agent_graph(include_reminders)
 
 
 def _text_of(content: object) -> str:
@@ -303,7 +335,7 @@ async def ainvoke_agent(  # noqa: PLR0913 - the message and what came with it
     # else is served by the unchanged agent (see FeatureFlags in
     # wi_common.config).
     include_reminders = reminders_on_for(from_number)
-    graph = get_agent_graph(include_reminders)
+    graph = await graph_for(user_id, include_reminders)
     # A run the last process didn't finish (a restart mid-tool) left a tool
     # call without a result; the model would refuse the whole thread.
     await _repair(graph, user_id)
@@ -506,7 +538,7 @@ async def resume_interrupted_run(user_id: uuid.UUID, from_number: str, inbound_m
     manage_reminders (which keys its writes off inbound_message_id) are
     safe to repeat - except _NOT_REPEATED_ON_RESUME."""
     include_reminders = reminders_on_for(from_number)
-    graph = get_agent_graph(include_reminders)
+    graph = await graph_for(user_id, include_reminders)
     config = _run_config(user_id, from_number, inbound_message_id)
     snapshot = await graph.aget_state(config)
     if not snapshot.next:

@@ -5,13 +5,14 @@
 // a tap here goes exactly to its item, as on WhatsApp. The history is read
 // once when the chat opens, never on a timer.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { ArrowDownIcon, ArrowUpIcon, ChatMarkdown, CheckIcon, CopyIcon, GoogleMark, Spinner, cn } from "@/components/ui";
+import { ArrowDownIcon, ArrowUpIcon, ChatMarkdown, CheckIcon, CopyIcon, Spinner, cn } from "@/components/ui";
 import { useChatScroll } from "@/components/wi/useChatScroll";
 import { nextKey, useChatStore, type WiChatMessage } from "@/components/wi/ChatStore";
 import { buttonPrimary, buttonSecondary } from "@/components/wi/parts";
 import { useWaiting } from "@/components/wi/WaitingContext";
 import { ApiError } from "@/lib/api/client";
-import { GOOGLE_SIGN_IN, getWiHistory, sendToWi, type ExpertCard, type WiButton } from "@/lib/api/wi";
+import { getWiHistory, sendToWi, type ExpertCard, type WiButton } from "@/lib/api/wi";
+import { SIGN_UP_BUTTON_ID, WhatsAppSignUp, openSignUp } from "@/components/wi/WhatsAppSignUp";
 import { EXPERT_CHATS_CHANGED, expertChatHref } from "@/lib/api/experts";
 import { isMember, useChatter } from "@/components/wi/ChatterContext";
 
@@ -28,7 +29,7 @@ const GUEST_SUGGESTIONS = [
   "My child struggles with maths",
   "Switching careers at 35",
 ];
-// A message typed before signing in waits here through Google sign-in,
+// A message typed before signing up waits here through the WhatsApp sign-up,
 // and is back in the box afterwards (this tab only).
 const PENDING_KEY = "wi.pending";
 
@@ -113,7 +114,7 @@ export default function WiChat() {
   const [draft, setDraft] = useState("");
   const { me, setFreeLeft } = useChatter();
   const name = isMember(me) ? me?.name ?? null : null;
-  // Not signed in: no free messages (owner, 2026-12-15) - sending asks to sign in or sign up first.
+  // Not signed up: 3 free messages (owner, 2026-12-16), then sending asks to sign up with WhatsApp.
   const signInNeeded = !!me && !isMember(me) && !me.free_left;
   const [askSignIn, setAskSignIn] = useState(false);
   const [failed, setFailed] = useState(false);   // the earlier messages couldn't be read
@@ -272,7 +273,11 @@ export default function WiChat() {
         <ChatMarkdown text={m.text} className={cn("answer text-ink", m.error && "text-danger-text")} />
         {!!m.buttons?.length && (
           <div className={cn("flex gap-2", m.buttons.some((b) => b.description) ? "max-w-[420px] flex-col" : "flex-wrap")}>
-            {m.buttons.map((b) => isSitePath(b.url) ? (
+            {m.buttons.map((b) => b.id === SIGN_UP_BUTTON_ID ? (
+              <button key={b.id} type="button" onClick={openSignUp} className={cn(buttonPrimary, "min-h-10 self-start sm:min-h-8")}>
+                {b.title}
+              </button>
+            ) : isSitePath(b.url) ? (
               <a key={b.id} href={b.url} className={cn(buttonPrimary, "min-h-10 self-start sm:min-h-8")}>
                 {b.title}
               </a>
@@ -321,10 +326,10 @@ export default function WiChat() {
       hint={
         guest ? (
           signInNeeded ? (
-            "Sign in or sign up with Google to chat with Wi"
+            "Sign up with WhatsApp to keep chatting with Wi"
           ) : (
             <>
-              {me?.free_left} free {me?.free_left === 1 ? "message" : "messages"} · no sign-up
+              {me?.free_left} free {me?.free_left === 1 ? "message" : "messages"} left · no sign-up
             </>
           )
         ) : empty ? (
@@ -520,32 +525,23 @@ function SendButton({ disabled }: { disabled: boolean }) {
   );
 }
 
-/** Before the first message: sign in or sign up with Google (one button); the message waits in the box. */
+/** Out of free messages (or straight away when there are none): sign up with WhatsApp here; the message waits in the box. */
 function SignInCard() {
   return (
     <div className="flex flex-col gap-3.5 rounded-xl border border-border-subtle bg-surface-card p-5">
-      <h2 className="h3 m-0 text-[15px]">Sign in to chat with Wi</h2>
+      <h2 className="h3 m-0 text-[15px]">Sign up with WhatsApp to keep chatting</h2>
       <p className="caption m-0 text-text-secondary">
-        New or returning, it&apos;s the same Google button. It&apos;s free, and your message will be waiting.
+        It&apos;s free. Your chat so far stays with you, and your message will be waiting.
       </p>
       <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
-        {["Wi keeps everything you've told it", "Connect Gmail and Calendar only if you want", "Add WhatsApp later for reminders"].map((t) => (
+        {["Same Wi here and on WhatsApp", "Reminders, email and calendar once you sign up", "Talk to experts"].map((t) => (
           <li key={t} className="caption flex items-center gap-2 text-text-secondary">
             <CheckIcon size={14} className="text-success" />
             {t}
           </li>
         ))}
       </ul>
-      <div className="flex flex-wrap items-center gap-3">
-        <a
-          href={GOOGLE_SIGN_IN}
-          className="inline-flex h-11 items-center gap-2.5 rounded-pill border border-border-control bg-surface-card px-5 text-sm font-medium text-ink no-underline hover:bg-surface-subtle hover:text-ink"
-        >
-          <GoogleMark />
-          Continue with Google
-        </a>
-        <span className="caption text-text-muted">Already on Wi? Same button.</span>
-      </div>
+      <WhatsAppSignUp />
     </div>
   );
 }
@@ -634,7 +630,7 @@ function ExpertMatch({ card }: { card: ExpertCard }) {
       )}
       <div className="flex gap-2 pt-0.5">
         <a href={href} className="inline-flex h-10 items-center rounded-md border border-border-control bg-surface-card px-3.5 text-sm font-medium text-ink no-underline hover:bg-surface-subtle hover:text-ink sm:h-9">
-          Chat free
+          Chat
         </a>
         <a href={href} className="inline-flex h-10 items-center rounded-pill bg-brand-blue px-4 text-sm font-medium text-white no-underline hover:bg-brand-blue-hover hover:text-white sm:h-9">
           Book a call

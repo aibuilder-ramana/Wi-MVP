@@ -72,9 +72,10 @@ def test_a_visitor_is_sent_to_login(visitor, path):
     assert response.status_code in (302, 303, 307) and response.headers["location"] == "/login"
 
 
-def test_a_visitor_still_gets_the_welcome_page(visitor):
+def test_a_visitor_gets_the_chat(visitor):
+    """Owner, 2026-12-16: free messages, then sign up with WhatsApp - whatever Google sign-in says."""
     response = visitor.get("/", follow_redirects=False)
-    assert response.status_code == 200 and "Welcome to Wi" in response.text
+    assert response.status_code == 200 and "HOME" in response.text
 
 
 def test_the_app_files_and_page_data_are_served(visitor):

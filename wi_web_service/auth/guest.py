@@ -1,4 +1,4 @@
-"""Guests: the free messages a visitor gets before signing in with Google.
+"""Guests: the free messages a visitor gets before signing up with WhatsApp.
 
 A visitor's first message on the chat (api/chat.py) creates a guest account:
 a normal users row with no email or phone, marked preferences.guest, that the
@@ -7,14 +7,19 @@ signed JWT with audience "wi-guest"), never in wi_session: no page, API or
 service that takes a signed-in user ever sees a guest (auth/session.py
 refuses guest rows as well).
 
-After GUEST_FREE_MESSAGES messages the chat answers sign_in_required. Signing
-in with Google (auth/google_signin.py) then turns the guest into that account,
-or, when the Google account already has one, folds the guest into it
-(wi-super-root's /internal/accounts/merge). Guests nobody uses for 7 days are
-deleted by wi-super-root's retention sweep (accounts.sweep_guests).
+After GUEST_FREE_MESSAGES messages the chat answers sign_in_required, and
+wi-super-root's visitor agent asks them to sign up straight away for anything
+past an answer (reminders, email, calendar, experts...). Signing up with the
+WhatsApp code (main.py /auth/otp/verify, adopt_or_merge below) then turns the
+guest into that number's new account, or, when the number already has one,
+folds the guest into it (wi-super-root's /internal/accounts/merge). Either
+way the free conversation stays. Guests nobody uses for 7 days are deleted
+by wi-super-root's retention sweep (accounts.sweep_guests).
 
-Abuse: one address may start GUEST_ACCOUNTS_PER_IP guests a day and
-GUESTS_PER_DAY may start in all; the LLM daily budget caps the spend anyway.
+Abuse and cost: one address may start GUEST_ACCOUNTS_PER_IP guests a day,
+GUESTS_PER_DAY may start in all, and all guests together may send
+GUEST_MESSAGES_PER_DAY messages a day (visitors' own cap, under the LLM
+daily budget).
 """
 import logging
 import uuid
@@ -24,11 +29,13 @@ import jwt
 from fastapi import Request, Response
 from jwt import PyJWTError
 from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from wi_common.db.models import User, UserStatus
 from wi_common.db.session import db_manager
 from wi_common.security.session import JWT_ALGORITHM
-from wi_common.utils.phone import generate_unique_invite_code
+from wi_common.utils.phone import find_or_create_user_by_phone, find_user_by_phone, generate_unique_invite_code
+from wi_common.utils.timezones import e164, phone_timezone
 
 from ..config import get_settings
 from . import rate_limit
@@ -46,15 +53,13 @@ class GuestsFull(Exception):
 
 
 def guests_on() -> bool:
-    """Free guest messages are offered only while visitors can then sign in
-    with Google (GOOGLE_SIGNIN_MODE) and some are allowed at all."""
-    from .google_signin import signin_available  # noqa: PLC0415 - google_signin imports this module
-
-    return signin_available() and get_settings().app.guest_free_messages > 0
+    """Free guest messages are offered when some are allowed at all; signing
+    up afterwards is the WhatsApp code, always available."""
+    return get_settings().app.guest_free_messages > 0
 
 
 def free_messages() -> int:
-    """How many a visitor may send before signing in (0: none, sign in first)."""
+    """How many a visitor may send before signing up (0: none, sign up first)."""
     return get_settings().app.guest_free_messages if guests_on() else 0
 
 
@@ -122,8 +127,14 @@ async def start_guest(client_ip: str) -> User:
 
 
 async def count_message(user: User) -> bool:
-    """Counts one free message; False when none are left (nothing counted).
-    One UPDATE, so two messages sent at once can't both take the last one."""
+    """Counts one free message; False when none are left (nothing counted)
+    or all visitors have used today's GUEST_MESSAGES_PER_DAY. One UPDATE, so
+    two messages sent at once can't both take the last one."""
+    if free_left(user) <= 0:
+        return False
+    if not await rate_limit.check_and_increment("guest-messages", get_settings().app.guest_messages_per_day, DAY_SECONDS):
+        logger.warning("visitors reached today's message cap")
+        return False
     async with db_manager.session() as session:
         result = await session.execute(_COUNT_MESSAGE, {"id": user.id, "limit": get_settings().app.guest_free_messages})
         await session.commit()
@@ -138,3 +149,28 @@ _COUNT_MESSAGE = text("""
     WHERE id = :id AND preferences ? 'guest'
       AND COALESCE((preferences->>'guest_messages')::int, 0) < :limit
 """)
+
+
+async def adopt_or_merge(session: AsyncSession, visitor: User | None, phone: str,
+                         invited_by_id: uuid.UUID | None) -> tuple[User, uuid.UUID | None]:
+    """The account this WhatsApp number signs in to, after its code was
+    verified. A guest browser carries its free chat over: a new number takes
+    the guest account itself (same id, so the conversation simply continues);
+    a number that already has an account gets the guest's id back as the
+    second value, to fold in once committed (merge.merge_accounts). The
+    caller commits."""
+    user = await find_user_by_phone(session, phone)
+    if user is None and visitor is not None:
+        guest_row = await session.get(User, visitor.id)
+        if guest_row is not None and is_guest(guest_row) and guest_row.status != UserStatus.DELETED:
+            guest_row.phone_number = phone
+            guest_row.invited_by_id = invited_by_id
+            guest_row.set_timezone(phone_timezone(e164(phone)), "phone")
+            guest_row.preferences = {k: v for k, v in (guest_row.preferences or {}).items()
+                                     if k not in ("guest", "guest_messages")}
+            await session.flush()
+            return guest_row, None
+    if user is None:
+        user = await find_or_create_user_by_phone(session, phone, invited_by_id=invited_by_id)
+    fold = visitor.id if visitor is not None and visitor.id != user.id else None
+    return user, fold
