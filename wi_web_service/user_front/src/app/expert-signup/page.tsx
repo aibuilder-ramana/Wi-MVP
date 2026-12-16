@@ -5,20 +5,20 @@
 // "Hi Wi! Ref 7K4M-2QXD" typed -> sent: verified (this browser is signed in) /
 // not received yet / sent from another number. Someone already signed in with
 // a number skips straight on. The steps after (Google, profile, expertise,
-// terms) are the expert app's (/experts/onboarding) until they move here.
+// terms) follow in ./steps.tsx.
 // Server: wi_web_service/api/whatsapp_verify.py.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { CheckIcon, Spinner, cn } from "@/components/ui";
 import { isMember, useChatter } from "@/components/wi/ChatterContext";
 import { PhoneInput, WhatsAppGlyph, primary, usePhone } from "@/components/wi/PhoneField";
+import { ExpertSteps } from "./steps";
 
-const NEXT = "/experts/onboarding";
 const DASHBOARD = "/experts/me";
 const POLL_MS = 2500;
 const NOT_YET_MS = 12_000;      // back from WhatsApp this long and still nothing: "we haven't got it yet"
 const PRIVACY = "https://getwi.app/privacy-policy.html";
 
-type Step = "welcome" | "phone" | "send" | "mismatch" | "verified";
+type Step = "welcome" | "phone" | "send" | "mismatch" | "verified" | "expert";
 type Started = { ref: string; text: string; whatsapp_url: string };
 type Status =
   | { status: "none" }
@@ -57,6 +57,16 @@ export default function ExpertSignUp() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const leftAt = useRef(0);
+
+  // Back from Google (?google=ok|denied|failed): the expert steps.
+  const [google] = useState<string | null>(() =>
+    typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("google"));
+  useEffect(() => {
+    if (!google) return;
+    window.history.replaceState(null, "", window.location.pathname);
+    const later = window.setTimeout(() => setStep("expert"), 0);
+    return () => window.clearTimeout(later);
+  }, [google]);
 
   // The resume link Wi sent on WhatsApp (#resume=...), opened on the phone.
   useEffect(() => {
@@ -108,7 +118,7 @@ export default function ExpertSignUp() {
 
   const getStarted = () => {
     if (me?.is_expert) return go(DASHBOARD);
-    if (isMember(me) && me?.has_whatsapp) return go(NEXT);       // a user already: no WhatsApp step
+    if (isMember(me) && me?.has_whatsapp) return setStep("expert");   // a user already: no WhatsApp step
     setStep("phone");
   };
 
@@ -142,12 +152,13 @@ export default function ExpertSignUp() {
     setStep("phone");
   };
 
-  const progress = step === "welcome" ? null : step === "verified" ? 1 : 0.5;
+  const progress = step === "welcome" || step === "expert" ? null : step === "verified" ? 1 : 0.5;
 
   return (
     <div className="flex min-h-[calc(100dvh-52px)] justify-center px-4 py-8 sm:py-14">
       <div className="flex w-full max-w-[440px] flex-col gap-6">
         {progress !== null && <Progress done={progress} />}
+        {step === "expert" && <ExpertSteps google={google} />}
 
         {step === "welcome" && (
           <>
@@ -249,7 +260,7 @@ export default function ExpertSignUp() {
               <div className="h-px bg-border-subtle" />
               <Done title="WhatsApp connected" detail="Notifications are on" />
             </Card>
-            <button type="button" onClick={() => go(NEXT)} className={primary}>Continue</button>
+            <button type="button" onClick={() => setStep("expert")} className={primary}>Continue</button>
           </>
         )}
       </div>

@@ -14,6 +14,7 @@ import {
   PanelLeftCloseIcon,
   PanelLeftOpenIcon,
   MessageCircleIcon,
+  AwardIcon,
   PlugIcon,
   SettingsIcon,
   SmartphoneIcon,
@@ -126,6 +127,7 @@ function NavRow({
   collapsed,
   onNavigate,
   badge,
+  external = false,
 }: {
   href: string;
   label: string;
@@ -133,12 +135,14 @@ function NavRow({
   collapsed: boolean;
   onNavigate?: () => void;
   badge?: number;
+  external?: boolean;
 }) {
   const pathname = usePathname();
   const active = isActive(pathname, href);
+  const Anchor = external ? "a" : Link;
   return (
     <li>
-      <Link
+      <Anchor
         href={href}
         onClick={onNavigate}
         aria-current={active ? "page" : undefined}
@@ -155,7 +159,7 @@ function NavRow({
         {!!badge && collapsed && (
           <span className="absolute right-1.5 top-1.5 size-2 rounded-pill bg-brand-blue" aria-label={`${badge} waiting on you`} />
         )}
-      </Link>
+      </Anchor>
     </li>
   );
 }
@@ -240,6 +244,12 @@ function Menu({
           {NAV.map((item) => (
             <NavRow key={item.href} {...item} collapsed={collapsed} onNavigate={onNavigate} />
           ))}
+          {/* Expert view / User view (owner, 2026-12-16): the expert app is another app, so a full load. */}
+          {me?.is_expert ? (
+            <NavRow href="/experts/me" label="Expert view" Icon={AwardIcon} collapsed={collapsed} external />
+          ) : (
+            <NavRow href="/expert-signup" label="Become an expert" Icon={AwardIcon} collapsed={collapsed} onNavigate={onNavigate} />
+          )}
         </ul>
       )}
 
