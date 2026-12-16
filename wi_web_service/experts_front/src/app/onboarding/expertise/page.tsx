@@ -1,5 +1,5 @@
 "use client";
-// D42: only when About you was skipped. The expert names their main expertise
+// D42: right after the LinkedIn or résumé (v2 has no About you). The expert names their main expertise
 // (one to five short items); the headline is written from it.
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";

@@ -147,9 +147,9 @@ def _next_action_v2(b: ExpertBundle) -> str:
     if b.source is None:
         return "add_source"
     about = e.about_you or {}
-    if not (about.get("answer") or about.get("skipped")):
-        return "about_you"
-    if about.get("skipped") and not about.get("main_expertise"):
+    # v2 no longer asks "Tell us about you": the expert names their main
+    # expertise instead. An answer given before the change still counts.
+    if not about.get("answer") and not (about.get("skipped") and about.get("main_expertise")):
         return "main_expertise"
     if e.profile is None:
         return "review_profile"

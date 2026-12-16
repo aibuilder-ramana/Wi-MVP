@@ -9,8 +9,8 @@ import { useExpert, type ExpertState } from "./store";
 import { useSigninConfig } from "./use-signin-config";
 
 const ENTRY_SLUGS = new Set<StepSlug>(["phone", "otp", "start"]);
-// With v2, these screens do not exist at all (never the twin).
-const V2_HIDDEN_SLUGS = new Set<StepSlug>(["phone", "otp", "google", "twin"]);
+// With v2, these screens do not exist at all (never the twin, nor About you).
+const V2_HIDDEN_SLUGS = new Set<StepSlug>(["phone", "otp", "google", "twin", "reading", "about-you"]);
 
 export function useStepGuard(slug: StepSlug): ExpertState {
   const router = useRouter();
