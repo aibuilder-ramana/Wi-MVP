@@ -579,7 +579,12 @@ async def login_page(request: Request) -> RedirectResponse | str:
     # out even when signed in. Now skips straight past the form instead.
     if await get_signed_in_user_or_none(request) is not None:
         return RedirectResponse("/workspace")
-    # The WhatsApp code is the only way in (owner, 2026-12-16), whatever GOOGLE_SIGNIN_MODE says.
+    # Owner, 2026-12-16: the first page is always the chat - free messages,
+    # and signing up (the WhatsApp code) happens inside it. So a visitor sent
+    # here (a bookmark, an expired session, a signed-in page) lands on the chat.
+    if user_front.available():
+        return RedirectResponse("/")
+    # Without the chat build: the WhatsApp code form, never Google (whatever GOOGLE_SIGNIN_MODE says).
     return app_ui.render_login_page(google=False)
 
 
