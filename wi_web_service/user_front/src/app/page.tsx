@@ -5,13 +5,13 @@
 // a tap here goes exactly to its item, as on WhatsApp. The history is read
 // once when the chat opens, never on a timer.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { ArrowDownIcon, ArrowUpIcon, ChatMarkdown, CheckIcon, CopyIcon, Spinner, cn } from "@/components/ui";
+import { ArrowDownIcon, ArrowUpIcon, ChatMarkdown, CheckIcon, CopyIcon, Spinner, UserIcon, WiAvatar, cn } from "@/components/ui";
 import { useChatScroll } from "@/components/wi/useChatScroll";
 import { nextKey, useChatStore, type WiChatMessage } from "@/components/wi/ChatStore";
 import { buttonPrimary, buttonSecondary } from "@/components/wi/parts";
 import { useWaiting } from "@/components/wi/WaitingContext";
 import { ApiError } from "@/lib/api/client";
-import { getWiHistory, replayAfterConnect, sendToWi, type ExpertCard, type WiButton } from "@/lib/api/wi";
+import { getWiHistory, replayAfterConnect, sendToWi, type ChatMe, type ExpertCard, type WiButton } from "@/lib/api/wi";
 import { SIGN_UP_BUTTON_ID, SignUpTerms, WhatsAppSignUp, openSignUp } from "@/components/wi/WhatsAppSignUp";
 import { EXPERT_CHATS_CHANGED, expertChatHref } from "@/lib/api/experts";
 import { isMember, useChatter } from "@/components/wi/ChatterContext";
@@ -285,6 +285,8 @@ export default function WiChat() {
   };
 
   const empty = loaded && messages.length === 0;
+  // Only the latest of Wi's messages takes answers to its questions.
+  const lastWiKey = [...messages].reverse().find((x) => x.role === "wi")?.key;
   const lastUser = messages.map((m) => m.role).lastIndexOf("user");
 
   const revealed = useCallback((key: string) => {
@@ -293,7 +295,25 @@ export default function WiChat() {
   // Several messages in one reply appear one after the other.
   const firstRevealing = messages.findIndex((m) => m.reveal);
 
-  const renderMessage = (m: ChatMessage, pin: boolean) =>
+  // Each message with who said it: Wi's logo on the left, the person's photo
+  // (or a generated avatar) on the right (owner, 2026-12-16).
+  const renderMessage = (m: ChatMessage, pin: boolean) => {
+    const body = renderBody(m, pin);
+    if (!body) return null;
+    return m.role === "user" ? (
+      <div key={m.key} className="flex items-start justify-end gap-2.5">
+        {body}
+        <UserAvatar me={me} />
+      </div>
+    ) : (
+      <div key={m.key} className="flex items-start gap-3">
+        <WiAvatar size={28} className="mt-0.5" />
+        <div className="flex min-w-0 flex-1 flex-col">{body}</div>
+      </div>
+    );
+  };
+
+  const renderBody = (m: ChatMessage, pin: boolean) =>
     m.reveal && messages[firstRevealing]?.key !== m.key ? null : m.reveal ? (
       <div key={m.key} className="group flex min-w-0 flex-col gap-3">
         <Reveal text={m.text} onDone={() => revealed(m.key)} />
@@ -308,10 +328,21 @@ export default function WiChat() {
       </div>
     ) : (
       <div key={m.key} className="group flex min-w-0 flex-col gap-3">
-        <ChatMarkdown text={m.text} className={cn("answer text-ink", m.error && "text-danger-text")} />
+        {(() => {
+          const questions = parseQuestions(m.text);
+          return questions ? (
+            <ClarifyForm questions={questions} disabled={!!m.used || sending || m.key !== lastWiKey}
+                         onSubmit={(text) => {
+                           setMessages((ms) => ms.map((x) => (x.key === m.key ? { ...x, used: true } : x)));
+                           void send(text);
+                         }} />
+          ) : (
+            <ChatMarkdown text={m.text} className={cn("answer text-ink", m.error && "text-danger-text")} />
+          );
+        })()}
         {!!m.buttons?.length && (
           <div className={cn("flex gap-2", m.buttons.some((b) => b.description) ? "max-w-[420px] flex-col" : "flex-wrap")}>
-            {m.buttons.map((b) => b.id === SIGN_UP_BUTTON_ID ? (
+            {m.buttons.filter((b) => !parseQuestions(m.text) || !isOptionButton(b)).map((b) => b.id === SIGN_UP_BUTTON_ID ? (
               <button key={b.id} type="button" onClick={openSignUp} className={cn(buttonPrimary, "min-h-10 self-start sm:min-h-8")}>
                 {b.title}
               </button>
@@ -672,5 +703,105 @@ function ExpertMatch({ card, member }: { card: ExpertCard; member: boolean }) {
         </a>
       </div>
     </div>
+  );
+}
+
+
+// --- Clarifying questions as choices (owner, 2026-12-16) ----------------------------
+// Wi's questions arrive as text (wi_super_root agent/clarify/question.py:
+// QUESTIONS_INTRO, then "N. question (option / option)" lines). Read from the
+// text, the choices also come back with the history after a reload.
+const QUESTIONS_INTRO = "To get this right for you, a few quick questions:";
+
+type Question = { ask: string; options: string[] };
+
+function parseQuestions(text: string): Question[] | null {
+  const lines = text.split("\n").map((l) => l.trim());
+  if (lines[0] !== QUESTIONS_INTRO) return null;
+  const questions: Question[] = [];
+  for (const line of lines.slice(1)) {
+    if (!line) break;
+    const body = line.replace(/^\d+\.\s*/, "");
+    const match = body.match(/^(.*?)\s*\(([^()]*)\)\s*$/);
+    questions.push(match ? { ask: match[1], options: match[2].split(" / ").map((o) => o.trim()).filter(Boolean) }
+                         : { ask: body, options: [] });
+  }
+  return questions.length ? questions : null;
+}
+
+/** A likely-answer button (the open item's option buttons): the form's chips stand in for them. */
+const isOptionButton = (b: WiButton) => /^oi:[^:]+:o[a-c]$/.test(b.id);
+
+function ClarifyForm({ questions, disabled, onSubmit }: {
+  questions: Question[]; disabled: boolean; onSubmit: (text: string) => void;
+}) {
+  const [picked, setPicked] = useState<string[]>(() => questions.map(() => ""));
+  const [other, setOther] = useState<string[]>(() => questions.map(() => ""));
+  const answer = (i: number) => (other[i].trim() || picked[i]).trim();
+  const ready = questions.some((_, i) => answer(i));
+  const submit = () => {
+    const parts = questions.map((q, i) => [q, answer(i)] as const).filter(([, a]) => a);
+    if (!parts.length) return;
+    onSubmit(questions.length === 1 ? parts[0][1]
+      : parts.map(([q, a]) => `${questions.indexOf(q) + 1}. ${a}`).join("\n"));
+  };
+  return (
+    <div className="flex max-w-[560px] flex-col gap-4">
+      <p className="m-0 text-[15px] leading-6 text-ink">{QUESTIONS_INTRO}</p>
+      {questions.map((q, i) => (
+        <fieldset key={q.ask} disabled={disabled} className="m-0 flex flex-col gap-2 border-0 p-0">
+          <legend className="mb-2 p-0 text-[15px] font-medium leading-6 text-ink">
+            {questions.length > 1 ? `${i + 1}. ` : ""}{q.ask}
+          </legend>
+          <div className="flex flex-wrap gap-2">
+            {q.options.map((o) => {
+              const on = picked[i] === o && !other[i].trim();
+              return (
+                <button key={o} type="button" aria-pressed={on}
+                        onClick={() => { setPicked((p) => p.map((x, j) => (j === i ? (on ? "" : o) : x))); setOther((p) => p.map((x, j) => (j === i ? "" : x))); }}
+                        className={cn("min-h-9 rounded-pill border px-3.5 text-[13.5px] font-medium transition-colors disabled:opacity-60",
+                                      on ? "border-ink bg-ink text-surface-card" : "border-border-control bg-surface-card text-ink hover:bg-surface-subtle")}>
+                  {o}
+                </button>
+              );
+            })}
+            <input aria-label={`Other answer: ${q.ask}`} value={other[i]} placeholder={q.options.length ? "Other…" : "Your answer"}
+                   onChange={(e) => setOther((p) => p.map((x, j) => (j === i ? e.target.value : x)))}
+                   onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); submit(); } }}
+                   className="min-h-9 min-w-[120px] flex-1 rounded-pill border border-border-control bg-surface-card px-3.5 text-[13.5px] text-ink outline-none focus:border-ink" />
+          </div>
+        </fieldset>
+      ))}
+      {!disabled && (
+        <div className="flex items-center gap-3">
+          <button type="button" disabled={!ready} onClick={submit} className={cn(buttonPrimary, "min-h-9 self-start")}>
+            Submit
+          </button>
+          <span className="caption text-text-muted">Skip any you like - Wi assumes the rest.</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** The person beside their messages: their Google photo, else their initials (or a
+ * person) on a colour of their own, the same every visit. */
+const AVATAR_COLOURS = ["#3B6FD8", "#1F8A70", "#B4572E", "#7A4FBF", "#C2410C", "#0E7490", "#9D174D", "#4D7C0F"];
+
+function UserAvatar({ me }: { me: ChatMe | null }) {
+  const size = 28;
+  if (me?.avatar_url) {
+    // eslint-disable-next-line @next/next/no-img-element -- a Google photo URL, not a local asset
+    return <img src={me.avatar_url} alt="" width={size} height={size} referrerPolicy="no-referrer"
+                className="mt-0.5 shrink-0 rounded-pill object-cover" style={{ width: size, height: size }} />;
+  }
+  const seed = me?.avatar_seed ?? "0";
+  const colour = AVATAR_COLOURS[[...seed].reduce((n, c) => n + c.charCodeAt(0), 0) % AVATAR_COLOURS.length];
+  const initials = (me?.name ?? "").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase()).join("");
+  return (
+    <span aria-hidden="true" className="mt-0.5 inline-flex shrink-0 items-center justify-center rounded-pill text-[11px] font-semibold text-white"
+          style={{ width: size, height: size, background: colour }}>
+      {initials || <UserIcon size={14} />}
+    </span>
   );
 }
