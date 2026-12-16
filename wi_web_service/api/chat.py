@@ -108,7 +108,11 @@ async def who(request: Request) -> dict[str, Any]:
                 "has_whatsapp": False}
     return {"kind": "guest" if is_guest else "member", "name": None if is_guest else user.name,
             "free_left": guest.free_left(user) if is_guest else None,
-            "has_whatsapp": bool(user.phone_number)}
+            "has_whatsapp": bool(user.phone_number),
+            # Beside their messages: their Google photo when Google gave one,
+            # else a generated avatar coloured by avatar_seed (owner, 2026-12-16).
+            "avatar_url": None if is_guest else user.avatar_url,
+            "avatar_seed": user.id.hex[:8]}
 
 
 @router.post("/messages", response_model=dict)
