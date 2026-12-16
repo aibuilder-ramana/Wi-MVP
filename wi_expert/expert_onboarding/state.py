@@ -39,6 +39,8 @@ from .schemas import (
     FeaturesOut,
     IdentityCheckOut,
     IdentityOut,
+    LinkOut,
+    OnboardingOut,
     OfferingOut,
     PriceSuggestion,
     PricingOut,
@@ -156,9 +158,44 @@ def _next_action_v2(b: ExpertBundle) -> str:
     return "complete"
 
 
+def v3_on() -> bool:
+    app = get_settings().app
+    return app.expert_onboarding_v2_enabled and app.expert_onboarding_v3_enabled
+
+
+def terms_accepted(b: ExpertBundle) -> bool:
+    accepted = active_consents(b)
+    return all(
+        (c := accepted.get(kind)) is not None and c.version == rules.CURRENT_CONSENTS[b.expert.market][kind]
+        for kind in ("terms", "privacy_notice"))
+
+
+def _next_action_v3(b: ExpertBundle) -> str:
+    """The sign-up canvas (owner, 2026-12-16), after Google: name and city,
+    a CV or not, the links, the expertise (at least one confirmed), the terms.
+    No about-you and no prices (those are set in the dashboard)."""
+    e = b.expert
+    if e.lifecycle != "onboarding":
+        return "none"
+    ob = e.onboarding or {}
+    if not ob.get("identity_confirmed_at"):
+        return "confirm_identity"
+    if b.source is None and not ob.get("cv_skipped"):
+        return "add_cv"
+    if not ob.get("links_reviewed_at"):
+        return "review_links"
+    if not any(row.status == "confirmed" for row, _, _ in b.expertises):
+        return "choose_expertise"
+    if not terms_accepted(b):
+        return "accept_terms"
+    return "complete"
+
+
 def next_action(b: ExpertBundle) -> str:
     """The next step, in onboarding order. The front routes with it."""
     e = b.expert
+    if v3_on():
+        return _next_action_v3(b)
     if get_settings().app.expert_onboarding_v2_enabled:
         return _next_action_v2(b)
     if e.lifecycle == "onboarding":
@@ -259,6 +296,18 @@ def summary(b: ExpertBundle) -> ExpertSummaryOut:
     )
 
 
+def _links(raw: Any) -> list[LinkOut]:
+    return [LinkOut(url=str(x.get("url", "")), label=str(x.get("label", "")), title=str(x.get("title", "")))
+            for x in raw or [] if isinstance(x, dict) and x.get("url")]
+
+
+def _onboarding_out(ob: dict[str, Any] | None) -> OnboardingOut:
+    ob = ob or {}
+    return OnboardingOut(city=str(ob.get("city") or ""), identity_confirmed=bool(ob.get("identity_confirmed_at")),
+                         cv_skipped=bool(ob.get("cv_skipped")), links_found=_links(ob.get("links_found")),
+                         links=_links(ob.get("links")), links_reviewed=bool(ob.get("links_reviewed_at")))
+
+
 def to_out(b: ExpertBundle) -> ExpertOut:
     e = b.expert
     profile = e.profile
@@ -271,8 +320,10 @@ def to_out(b: ExpertBundle) -> ExpertOut:
         bookable=bookable(b),
         blocked=e.blocked_reason is not None,
         next_action=action,  # type: ignore[arg-type]
+        onboarding=_onboarding_out(e.onboarding) if v3_on() else None,
         features=FeaturesOut(
             onboarding_v2=v2,
+            onboarding_v3=v3_on(),
             twin_training=get_settings().app.expert_twin_training_enabled,
             calendar=get_settings().app.expert_calendar_enabled,
             sources=get_settings().app.expert_twin_sources_enabled,

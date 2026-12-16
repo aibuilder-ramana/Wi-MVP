@@ -17,6 +17,8 @@ Meta webhook, so private networking alone is not the boundary.
     GET    /internal/web/messages/{user_id}    the conversation's latest messages, for the website
     GET    /internal/web/waiting/{user_id}     what Wi is waiting on the user for (open items)
     POST   /internal/accounts/merge            wi-web-service: fold one account into another (accounts.py)
+    POST   /internal/experts/find-links        wi-expert: an expert's public profiles, by name and city
+                                               (sign-up's "Here's what we found"; experts/find_links.py)
     DELETE /internal/users/{user_id}           wi-web-service: delete the account everywhere
     DELETE /internal/users/by-phone/{phone}    wi-web-service ops: the same, by phone number
 
@@ -55,6 +57,7 @@ from wi_super_root.agent.memory.chat.checkpoints import get_checkpointer
 from wi_super_root.agent.memory.user_attributes import sync_calendar_timezone
 from wi_super_root.agent.waiting import open_items
 from wi_super_root.demo import expert_booking
+from wi_super_root.experts import find_links
 from wi_super_root.whatsapp.reply import AgentReply
 from wi_super_root.whatsapp.send import send_reply_buttons_message, send_text_message
 from wi_super_root.whatsapp.turns import answer_on_web, send_agent_reply
@@ -354,6 +357,20 @@ async def web_message(body: WebMessageRequest) -> dict[str, object]:
     return {"messages": _web_messages(reply), "chat": chat_info, "recommend_expert": reply.researched,
             "question": reply.question if reply.researched else "",
             "answer": await _last_answer(chat_id) if reply.researched else ""}
+
+
+class FindLinksRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    city: str = Field(default="", max_length=120)
+    country: str | None = Field(default=None, max_length=2)
+    user_id: uuid.UUID | None = None
+
+
+@router.post("/experts/find-links", response_model=dict)
+async def find_expert_links(body: FindLinksRequest) -> dict[str, object]:
+    """wi-expert's sign-up: the expert's public profiles, for them to review."""
+    links = await find_links.find(body.name, body.city, body.country, body.user_id)
+    return {"links": [{"url": link.url, "label": link.label, "title": link.title} for link in links]}
 
 
 class WebReplayRequest(BaseModel):

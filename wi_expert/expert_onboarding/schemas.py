@@ -13,6 +13,8 @@ Lifecycle = Literal["onboarding", "registered", "silver", "gold"]
 NextAction = Literal[
     "connect_google", "add_source", "about_you", "main_expertise", "review_profile", "set_offerings",
     "complete", "verify_identity", "wait_identity", "add_payout", "wait_payout", "none",
+    # v3 (the sign-up canvas): name and city, CV or not, links, expertise, terms
+    "confirm_identity", "add_cv", "review_links", "choose_expertise", "accept_terms",
 ]
 Market = Literal["IN", "US"]
 Currency = Literal["INR", "USD"]
@@ -213,9 +215,48 @@ class ExpertiseOut(BaseModel):
     submitted: CredentialOut | None = None
 
 
+class LinkOut(BaseModel):
+    url: str
+    label: str
+    title: str = ""
+
+
+class LinkIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    url: Annotated[str, StringConstraints(strip_whitespace=True, min_length=8, max_length=512,
+                                          pattern=r"^https?://[^\s/$.?#].[^\s]*$")]
+    label: Annotated[str, StringConstraints(strip_whitespace=True, max_length=40)] = ""
+    title: Annotated[str, StringConstraints(strip_whitespace=True, max_length=120)] = ""
+
+
+class LinksIn(BaseModel):
+    """PUT /api/me/expert/links: the links the expert keeps (v3)."""
+    model_config = ConfigDict(extra="forbid")
+    links: Annotated[list[LinkIn], Field(max_length=10)]
+
+
+class IdentityConfirmIn(BaseModel):
+    """PUT /api/me/expert/identity: "Nice to meet you, <name>" confirmed or edited (v3)."""
+    model_config = ConfigDict(extra="forbid")
+    first_name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
+    last_name: Annotated[str, StringConstraints(strip_whitespace=True, max_length=60)] = ""
+    city: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=120)]
+
+
+class OnboardingOut(BaseModel):
+    """The sign-up's own steps (v3)."""
+    city: str
+    identity_confirmed: bool
+    cv_skipped: bool
+    links_found: list[LinkOut]
+    links: list[LinkOut]
+    links_reviewed: bool
+
+
 class FeaturesOut(BaseModel):
     """The flags the front needs to place the optional screens (X10)."""
     onboarding_v2: bool     # EXPERT_ONBOARDING_V2_ENABLED: the short, Google-only onboarding (D42)
+    onboarding_v3: bool = False  # EXPERT_ONBOARDING_V3_ENABLED: the sign-up canvas (owner, 2026-12-16)
     twin_training: bool
     calendar: bool          # EXPERT_CALENDAR_ENABLED: the four-tab bar and Calendar (D29/D30)
     sources: bool           # EXPERT_TWIN_SOURCES_ENABLED: "Add a source" in the Twin menu
@@ -245,6 +286,7 @@ class ExpertOut(BaseModel):
     consents: list[ConsentOut]
     expertises: list[ExpertiseOut]
     linkedin_guesses: list[str] = Field(default_factory=list)   # v2, only while add_source
+    onboarding: OnboardingOut | None = None
 
 
 class CreateExpertIn(BaseModel):
@@ -260,7 +302,8 @@ class ExpertSigninIn(BaseModel):
     user_id: uuid.UUID
     google_connection_id: uuid.UUID
     tz: str | None = Field(default=None, max_length=64)
-    terms_version: str = Field(max_length=32)
+    # None in v3: the terms are accepted at the end of the sign-up, not here.
+    terms_version: str | None = Field(default=None, max_length=32)
     first_name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
     last_name: Annotated[str, StringConstraints(strip_whitespace=True, max_length=60)] | None = None
     email: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=320)]

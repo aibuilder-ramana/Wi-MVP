@@ -65,6 +65,9 @@ class AppConfig(BaseSettings):
     # The short, Google-only expert onboarding (D42): the public config and
     # the Google sign-in routes. Off by default; with it off, nothing changes.
     expert_onboarding_v2_enabled: bool = Field(default=False, alias="EXPERT_ONBOARDING_V2_ENABLED")
+    # The sign-up at /expert-signup (wi_expert onboarding v3): Google connects to the
+    # account already signed in with WhatsApp, terms come at the end.
+    expert_onboarding_v3_enabled: bool = Field(default=False, alias="EXPERT_ONBOARDING_V3_ENABLED")
     # The expert's Google sign-in (D42): off / live / mock. mock is refused in
     # production (like expert_google()); live without GOOGLE_CLIENT_ID is off
     # too. EXPERT_SIGNIN_REDIRECT_URI is registered in the Google OAuth client.
