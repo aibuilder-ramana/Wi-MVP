@@ -36,9 +36,10 @@ import jwt
 from fastapi import APIRouter, HTTPException, Query, Request, Response
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel
+from sqlalchemy import select
 
 from wi_common.config import get_settings as common_settings
-from wi_common.db.models import User
+from wi_common.db.models import GoogleConnection, GoogleConnectionStatus, User
 from wi_common.db.session import db_manager
 from wi_common.google import GoogleProfile
 from wi_common.google import connections as google_connections
@@ -363,3 +364,69 @@ async def signin_callback(
     issue_session_cookie(redirect, user_id)
     logger.info("signed in as an expert with google", extra={"user_id": str(user_id), "mode": mode})
     return redirect
+
+
+CALENDAR_SCOPES = ("https://www.googleapis.com/auth/calendar.events", "https://www.googleapis.com/auth/calendar")
+
+
+class UseConnectedIn(BaseModel):
+    tz: str | None = None
+
+
+@router.get("/auth/expert-google/connected", response_model=None)
+async def connected_google(request: Request) -> dict[str, object]:
+    """v3: the Google account this signed-in person already connected (as a
+    user), and whether it can serve the expert side as it is (Calendar for
+    consultations). The sign-up offers "Continue with <email>" then."""
+    _require_v2()
+    user = await get_signed_in_user_or_none(request)
+    if user is None or not _v3():
+        return {"connected": False}
+    connection = await _active_connection(user.id)
+    if connection is None:
+        return {"connected": False}
+    return {"connected": True, "email": connection.google_email,
+            "ready": any(s in (connection.granted_scopes or []) for s in CALENDAR_SCOPES)}
+
+
+@router.post("/auth/expert-google/use-connected", response_model=None)
+async def use_connected_google(body: UseConnectedIn, request: Request) -> dict[str, object]:
+    """v3: become an expert with the Google account already connected as a
+    user (owner, 2026-12-17: one Google account serves both sides) - no
+    second consent. 409 when it lacks Calendar: the sign-up then asks Google
+    for it (Connect Google adds it to the same connection)."""
+    _require_v2()
+    if not _v3():
+        raise HTTPException(status_code=404, detail="Not Found")
+    user = await get_signed_in_user_or_none(request)
+    if user is None:
+        raise HTTPException(status_code=401, detail="Not signed in")
+    connection = await _active_connection(user.id)
+    if connection is None or not any(s in (connection.granted_scopes or []) for s in CALENDAR_SCOPES):
+        raise HTTPException(status_code=409, detail="Connect Google with Calendar first.")
+    parts = (connection.display_name or user.name or connection.google_email.split("@")[0]).strip().split(maxsplit=1)
+    payload = {
+        "user_id": str(user.id), "google_connection_id": str(connection.id), "tz": body.tz,
+        "terms_version": None, "first_name": (parts[0] if parts else "Expert")[:60],
+        "last_name": (parts[1] if len(parts) > 1 else None), "email": connection.google_email.strip().casefold(),
+        "avatar_url": (user.avatar_url or "")[:500] or None, "google_sub": connection.google_subject_id,
+    }
+    try:
+        response = await get_client().post(SIGNIN_PATH, json=payload, headers=service_headers(), timeout=_TIMEOUT)
+    except httpx.HTTPError as failure:
+        logger.error("expert server unavailable", extra={"route": SIGNIN_PATH, "error": type(failure).__name__})
+        raise HTTPException(status_code=503, detail="Please try again in a moment.") from failure
+    if response.status_code != 200:
+        logger.error("expert server refused the connected google", extra={"status": response.status_code})
+        raise HTTPException(status_code=502, detail="Something went wrong. Please try again.")
+    logger.info("expert made from the connected google", extra={"user_id": str(user.id)})
+    return {"status": "ok"}
+
+
+async def _active_connection(user_id: uuid.UUID) -> GoogleConnection | None:
+    async with db_manager.session() as session:
+        return (await session.execute(
+            select(GoogleConnection).where(GoogleConnection.user_id == user_id,
+                                           GoogleConnection.status == GoogleConnectionStatus.ACTIVE)
+            .order_by(GoogleConnection.connected_at.desc()).limit(1)
+        )).scalar_one_or_none()

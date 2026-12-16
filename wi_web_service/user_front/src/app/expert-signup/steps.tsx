@@ -72,7 +72,7 @@ export function ExpertSteps({ google }: { google: string | null }) {
 
   if (loading) return <Centre><Spinner size={22} className="text-text-muted" /></Centre>;
   if (error) return <Notice tone="error">{error}</Notice>;
-  if (!expert) return <GoogleStep result={google} />;
+  if (!expert) return <GoogleStep result={google} onDone={() => { setLoading(true); void load(); }} />;
   if (done) return <Centre><Spinner size={22} className="text-text-muted" /></Centre>;
   switch (expert.next_action) {
     case "confirm_identity": return <IdentityStep expert={expert} onDone={update} />;
@@ -94,12 +94,42 @@ export function stepOf(action: string | null): number {
 
 // --- Google -----------------------------------------------------------------------
 
-function GoogleStep({ result }: { result: string | null }) {
+type Connected = { connected: boolean; email?: string; ready?: boolean };
+
+function GoogleStep({ result, onDone }: { result: string | null; onDone: () => void }) {
   const tz = typeof Intl !== "undefined" ? Intl.DateTimeFormat().resolvedOptions().timeZone : "";
   const href = `/auth/expert-google?${new URLSearchParams({ tz: tz || "" }).toString()}`;
+  // One Google account serves both sides (owner, 2026-12-17): already connected as a user? Use it.
+  const [connected, setConnected] = useState<Connected | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    void call<Connected>("/auth/expert-google/connected").then((r) => setConnected(r.ok ? r.data : { connected: false }));
+  }, []);
+  const takeConnected = async () => {
+    setBusy(true);
+    const r = await call<{ status: string }>("/auth/expert-google/use-connected", json("POST", { tz }));
+    setBusy(false);
+    if (r.ok) onDone();
+    else setError(r.message);
+  };
+  if (!connected) return <Centre><Spinner size={22} className="text-text-muted" /></Centre>;
+  if (connected.connected && connected.ready) {
+    return (
+      <>
+        <Heading title="Use your Google account" lead="It's already connected to Wi. The same account serves you as an expert." />
+        <Card><Reason title={connected.email ?? "Google"} detail="Gmail and Calendar, as connected" /></Card>
+        {error && <Notice tone="error">{error}</Notice>}
+        <button type="button" disabled={busy} onClick={() => void takeConnected()} className={primary}>
+          {busy ? <Spinner size={16} /> : `Continue with ${connected.email ?? "Google"}`}
+        </button>
+      </>
+    );
+  }
   return (
     <>
-      <Heading title="Connect your Google account" />
+      <Heading title="Connect your Google account"
+               lead={connected.connected ? `We'll add Calendar to ${connected.email}, for your consultations.` : undefined} />
       {result && result !== "ok" && (
         <Notice tone="error">
           <strong className="font-semibold">Google isn&apos;t connected yet.</strong>{" "}
