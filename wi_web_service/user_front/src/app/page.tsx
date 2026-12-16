@@ -123,16 +123,7 @@ export default function WiChat() {
   const [turnPinned, setTurnPinned] = useState(false);
   const sendingRef = useRef(false);
 
-  // Signed in: the message typed before is back in the box.
   const member = isMember(me);
-  useEffect(() => {
-    if (!member) return;
-    const pending = readPending();
-    if (!pending) return;
-    writePending("");
-    const timer = window.setTimeout(() => setDraft((d) => d || pending), 0);
-    return () => window.clearTimeout(timer);
-  }, [member]);
 
   const load = useCallback(async () => {
     if (sendingRef.current) return;     // the reply on its way would be overwritten
@@ -224,6 +215,19 @@ export default function WiChat() {
     },
     [refresh, setFreeLeft, pinOnNextRender, refreshWebChat, signInNeeded],
   );
+
+  // Signed up after the free messages: the message that was waiting is sent
+  // on its own (owner, 2026-12-16), once the chat (with the free messages in
+  // it) has been read, so it lands after them. Once per visit.
+  const sentPending = useRef(false);
+  useEffect(() => {
+    if (!member || !loaded || sentPending.current) return;
+    const pending = readPending();
+    if (!pending) return;
+    sentPending.current = true;
+    writePending("");
+    queueMicrotask(() => void send(pending));
+  }, [member, loaded, send]);
 
   const tap = (message: ChatMessage, button: WiButton) => {
     if (sendingRef.current) return;
