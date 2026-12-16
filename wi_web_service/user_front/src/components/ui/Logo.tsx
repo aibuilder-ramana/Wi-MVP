@@ -12,7 +12,7 @@ export function Logo({ size = 28, className, alt = "Wi" }: { size?: number; clas
 }
 
 /** The menu's mark: the Wi logo (owner, 2026-12-16: the logo, not the letters "Wi"). */
-export function Wordmark({ size = 26, className }: { size?: number; className?: string }) {
+export function Wordmark({ size = 20, className }: { size?: number; className?: string }) {
   return <Logo size={size} className={className} />;
 }
 
@@ -22,7 +22,7 @@ export function WiAvatar({ size = 28, className }: { size?: number; className?: 
     <span aria-hidden="true"
           className={`inline-flex shrink-0 items-center justify-center overflow-hidden rounded-pill bg-surface-card ring-1 ring-border-subtle ${className ?? ""}`}
           style={{ width: size, height: size }}>
-      <Logo size={Math.round(size * 0.78)} alt="" />
+      <Logo size={Math.round(size * 0.62)} alt="" />
     </span>
   );
 }
