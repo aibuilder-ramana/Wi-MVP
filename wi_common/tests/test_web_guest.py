@@ -316,3 +316,32 @@ def test_the_login_page_never_offers_google(monkeypatch):
     monkeypatch.setattr(app, "env", "development")
     page = TestClient(main.app, base_url="https://testserver").get("/login").text
     assert "Continue with Google" not in page and "/auth/google" not in page
+
+
+@requires_db
+def test_a_visitors_researched_answer_gets_the_expert_card_too(live_db, client, guests_on, monkeypatch):  # noqa: F811
+    """Live 2026-12-16: a visitor's critical question (0.94) was researched,
+    but the card was skipped for guests - neither a card nor "no expert yet"."""
+    calls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.path)
+        if request.url.path == "/internal/web/messages":
+            return httpx.Response(200, json={"messages": [{"text": "Here is what to do", "buttons": []}],
+                                             "chat": {"id": str(uuid.uuid4())}, "recommend_expert": True,
+                                             "question": "admission for my child", "answer": "Here is what to do"})
+        return httpx.Response(200, json={"saved": True})
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(chat.httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(handler), **kw))
+    monkeypatch.setattr(chat, "service_headers", lambda: {"X-Service-Token": "test-token"})
+    asked: list[str] = []
+
+    async def suggest(user_id, question, answer):
+        asked.append(question)
+        return chat.expert_cards.NO_FIT
+
+    monkeypatch.setattr(chat.expert_cards, "suggest", suggest)
+    reply = _send(client, "admission for my child").json()
+    assert asked == ["admission for my child"]                          # wi-expert was asked, for a visitor
+    assert reply["messages"][-1]["no_expert"] == chat.NO_EXPERT_YET
