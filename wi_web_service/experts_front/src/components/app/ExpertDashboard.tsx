@@ -30,9 +30,10 @@ export function ExpertDashboard({ expert, twin, verified, onLegal }: {
     { icon: <WalletIcon />, title: "Set your consultation prices", href: "/onboarding/consultations",
       done: expert.offerings.length > 0,
       detail: expert.offerings.length ? prices.join("  ·  ") : "People can book you once your prices are set" },
-    { icon: <BotIcon />, title: "Teach your twin", href: "/twin", done: !!twin?.enabled && (twin?.to_teach ?? 0) === 0,
-      detail: twin?.enabled ? ((twin.to_teach ?? 0) > 0 ? `${twin.to_teach} things to teach` : "Answers people while you're away")
-        : "It answers people in your words while you're away" },
+    // Never "twin" in what people read (owner, 2026-12-13): "Set up your chat".
+    { icon: <BotIcon />, title: "Set up your chat", href: "/twin", done: !!twin?.enabled && (twin?.to_teach ?? 0) === 0,
+      detail: twin?.enabled ? ((twin.to_teach ?? 0) > 0 ? `${twin.to_teach} answers to check` : "Answers people in your words while you're away")
+        : "Answers people in your words while you're away" },
     ...(expert.features.calendar ? [{ icon: <CalendarIcon />, title: "Set your availability", href: "/calendar/availability",
       done: false, detail: "When people can book a call with you" }] : []),
   ];

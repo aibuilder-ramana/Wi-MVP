@@ -34,6 +34,7 @@ export function AppShell({
   header,
   menuItems,
   flush = false,
+  detail,
   children,
 }: {
   /** The header label: only the title ("Twin", "Profile", "Settings"). */
@@ -48,6 +49,8 @@ export function AppShell({
   menuItems?: MenuItem[];
   /** Edge-to-edge content (the chat list's rows). */
   flush?: boolean;
+  /** A wide screen: the pane on the right (the open chat). */
+  detail?: ReactNode;
   children: ReactNode;
 }) {
   const router = useRouter();
@@ -90,6 +93,7 @@ export function AppShell({
       }
       nav={active && <AppTabBar active={active} />}
       flush={flush}
+      detail={detail}
     >
       {children}
     </Screen>

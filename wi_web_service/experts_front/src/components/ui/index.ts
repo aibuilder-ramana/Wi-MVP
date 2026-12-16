@@ -13,7 +13,7 @@ export { ConsultationRow } from "./ConsultationRow";
 export { ConnectionBanner } from "./ConnectionBanner";
 export { ChatBubble } from "./ChatBubble";
 export { ChatMarkdown } from "./ChatMarkdown";
-export { ChatScreen } from "./ChatScreen";
+export { ChatPane, ChatScreen } from "./ChatScreen";
 export { ChatHeader, ChatHeaderSkeleton } from "./ChatHeader";
 export { ChatListHeader } from "./ChatListHeader";
 export { ChatListItem } from "./ChatListItem";
