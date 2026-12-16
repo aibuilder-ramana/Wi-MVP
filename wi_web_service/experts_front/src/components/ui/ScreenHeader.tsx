@@ -44,7 +44,7 @@ export function ScreenHeader({
             <ArrowLeftIcon size={24} />
           </button>
         ) : (
-          logo && <Logo size={28} />
+          logo && <Logo size={28} className="lg:hidden" />
         )}
         <span className="header-title flex-1 text-ink">{label}</span>
         <Menu items={menuItems} label={menuLabel} />

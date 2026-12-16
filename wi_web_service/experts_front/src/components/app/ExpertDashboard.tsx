@@ -87,7 +87,7 @@ export function ExpertDashboard({ expert, twin, verified, onLegal }: {
           <Panel title={left ? "Finish your setup" : "All set"}
                  aside={<span className="text-[12.5px] font-medium text-text-muted">{steps.length - left} of {steps.length}</span>}>
             <div className="h-1.5 overflow-hidden rounded-pill bg-surface-sunk">
-              <div className="h-1.5 rounded-pill bg-ink transition-[width] duration-500" style={{ width: `${((steps.length - left) / steps.length) * 100}%` }} />
+              <div className="h-1.5 rounded-pill bg-brand-blue transition-[width] duration-500" style={{ width: `${((steps.length - left) / steps.length) * 100}%` }} />
             </div>
             <ul className="m-0 flex list-none flex-col p-0">
               {steps.map((s, i) => (
