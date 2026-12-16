@@ -1,0 +1,187 @@
+"use client";
+// The expert's dashboard, the Profile tab (owner, 2026-12-17; the "Wi Expert
+// Onboarding" canvas's Dashboard, in the user app's look). A phone: one column.
+// A wide screen: two - who you are and your expertise on the left, what's left
+// to set up and your notifications on the right.
+//
+//   Welcome to Wi! (right after sign-up, until dismissed)
+//   profile card       | Finish your setup: prices, twin, calendar
+//   Your expertise     | Notifications (WhatsApp) · Terms and privacy
+import Link from "next/link";
+import { useEffect, useState, type ReactNode } from "react";
+import { AwardIcon, BotIcon, CalendarIcon, CheckIcon, ChevronRightIcon, CloseIcon, Logo, MessageCircleIcon,
+         ShieldIcon, WalletIcon, cn } from "@/components/ui";
+import type { ExpertOut } from "@/lib/api/types";
+import type { MeTwin } from "@/lib/chats/types";
+import { formatDuration, formatMoney } from "@/lib/onboarding/pricing";
+
+const WELCOME_KEY = "wi.expert.welcomed";
+
+export function ExpertDashboard({ expert, twin, verified, onLegal }: {
+  expert: ExpertOut; twin: MeTwin | null; verified: boolean; onLegal: () => void;
+}) {
+  const first = expert.identity?.first_name ?? "";
+  const name = [expert.identity?.first_name, expert.identity?.last_name].filter(Boolean).join(" ") || "Your profile";
+  const initials = name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase()).join("") || "?";
+  const areas = expert.expertises.filter((e) => e.status === "confirmed");
+  const prices = expert.offerings.map((o) => `${formatDuration(o.duration_minutes)} · ${formatMoney(o.price_minor / 100, o.currency)}`);
+
+  const steps: Step[] = [
+    { icon: <WalletIcon />, title: "Set your consultation prices", href: "/onboarding/consultations",
+      done: expert.offerings.length > 0,
+      detail: expert.offerings.length ? prices.join("  ·  ") : "People can book you once your prices are set" },
+    { icon: <BotIcon />, title: "Teach your twin", href: "/twin", done: !!twin?.enabled && (twin?.to_teach ?? 0) === 0,
+      detail: twin?.enabled ? ((twin.to_teach ?? 0) > 0 ? `${twin.to_teach} things to teach` : "Answers people while you're away")
+        : "It answers people in your words while you're away" },
+    ...(expert.features.calendar ? [{ icon: <CalendarIcon />, title: "Set your availability", href: "/calendar/availability",
+      done: false, detail: "When people can book a call with you" }] : []),
+  ];
+  const left = steps.filter((s) => !s.done).length;
+
+  return (
+    <div className="flex flex-col gap-5 lg:gap-6">
+      <Welcome first={first} silverAt={expert.silver_at} />
+
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] lg:gap-6">
+        <div className="flex flex-col gap-5 lg:gap-6">
+          <Panel>
+            <div className="flex items-center gap-4">
+              {expert.identity?.avatar_url ? (
+                // eslint-disable-next-line @next/next/no-img-element -- a Google photo URL
+                <img src={expert.identity.avatar_url} alt="" width={64} height={64} referrerPolicy="no-referrer"
+                     className="size-16 shrink-0 rounded-full object-cover ring-4 ring-surface-subtle" />
+              ) : (
+                <span className="flex size-16 shrink-0 items-center justify-center rounded-full bg-ink text-[22px] font-semibold text-surface-card ring-4 ring-surface-subtle">{initials}</span>
+              )}
+              <div className="flex min-w-0 flex-col gap-1">
+                <h1 className="m-0 truncate text-[22px] font-semibold leading-7 tracking-[-0.02em] text-ink">{name}</h1>
+                {expert.profile?.headline && <p className="m-0 line-clamp-2 text-[14px] text-text-secondary">{expert.profile.headline}</p>}
+                <div className="mt-1 flex flex-wrap gap-1.5">
+                  {verified && <Pill tone="success"><CheckIcon size={12} />Verified by Wi</Pill>}
+                  <Pill tone={expert.bookable ? "success" : "muted"}>{expert.bookable ? "Bookable" : "Not bookable yet"}</Pill>
+                  {expert.profile?.city && <Pill tone="muted">{expert.profile.city}</Pill>}
+                </div>
+              </div>
+            </div>
+            <Link href="/onboarding/profile" className="self-start text-[13px] font-medium text-text-secondary no-underline hover:text-ink">
+              Edit profile →
+            </Link>
+          </Panel>
+
+          <Panel title="Your expertise">
+            {areas.length ? (
+              <div className="flex flex-wrap gap-2">
+                {areas.map((a) => (
+                  <span key={a.expertise} className="inline-flex items-center gap-1.5 rounded-pill border border-border-subtle bg-surface-card px-3 py-1.5 text-[13.5px] font-medium text-ink">
+                    <AwardIcon size={14} className="text-text-muted" />{a.title}
+                  </span>
+                ))}
+              </div>
+            ) : (
+              <p className="m-0 text-[14px] text-text-muted">No areas yet.</p>
+            )}
+          </Panel>
+        </div>
+
+        <div className="flex flex-col gap-5 lg:gap-6">
+          <Panel title={left ? "Finish your setup" : "All set"}
+                 aside={<span className="text-[12.5px] font-medium text-text-muted">{steps.length - left} of {steps.length}</span>}>
+            <div className="h-1.5 overflow-hidden rounded-pill bg-surface-sunk">
+              <div className="h-1.5 rounded-pill bg-brand-blue transition-[width] duration-500" style={{ width: `${((steps.length - left) / steps.length) * 100}%` }} />
+            </div>
+            <ul className="m-0 flex list-none flex-col p-0">
+              {steps.map((s, i) => (
+                <li key={s.title} className={cn(i > 0 && "border-t border-border-subtle")}>
+                  <Link href={s.href} className="flex items-center gap-3 py-3 no-underline">
+                    <span className={cn("flex size-9 shrink-0 items-center justify-center rounded-xl [&_svg]:size-[17px]",
+                                        s.done ? "bg-success text-white" : "bg-surface-subtle text-ink")}>
+                      {s.done ? <CheckIcon /> : s.icon}
+                    </span>
+                    <span className="flex min-w-0 flex-1 flex-col">
+                      <span className={cn("text-[14.5px] font-medium", s.done ? "text-text-secondary" : "text-ink")}>{s.title}</span>
+                      <span className="truncate text-[12.5px] text-text-muted">{s.detail}</span>
+                    </span>
+                    <ChevronRightIcon size={16} className="text-text-muted" />
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </Panel>
+
+          <Panel title="Notifications">
+            <div className="flex items-center gap-3">
+              <span className="flex size-9 items-center justify-center rounded-xl bg-surface-subtle text-ink [&_svg]:size-[17px]"><MessageCircleIcon /></span>
+              <span className="flex flex-1 flex-col">
+                <span className="text-[14.5px] font-medium text-ink">WhatsApp</span>
+                <span className="text-[12.5px] text-text-muted">New chats and bookings arrive here</span>
+              </span>
+              <Pill tone="success">On</Pill>
+            </div>
+          </Panel>
+
+          <button type="button" onClick={onLegal}
+                  className="flex items-center gap-2 self-start text-[13px] font-medium text-text-secondary hover:text-ink">
+            <ShieldIcon size={14} />Terms and privacy
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+type Step = { icon: ReactNode; title: string; detail: string; href: string; done: boolean };
+
+/** "Welcome to Wi!" right after sign-up (within a day), until dismissed on this device. */
+function Welcome({ first, silverAt }: { first: string; silverAt: string | null }) {
+  const [show, setShow] = useState(false);
+  useEffect(() => {
+    const fresh = silverAt ? Date.now() - new Date(silverAt).getTime() < 24 * 3600 * 1000 : false;
+    let seen = false;
+    try { seen = window.localStorage.getItem(WELCOME_KEY) === "1"; } catch { /* private window */ }
+    const timer = window.setTimeout(() => setShow(fresh && !seen), 0);
+    return () => window.clearTimeout(timer);
+  }, [silverAt]);
+  if (!show) return null;
+  const close = () => {
+    setShow(false);
+    try { window.localStorage.setItem(WELCOME_KEY, "1"); } catch { /* private window */ }
+  };
+  return (
+    <section className="relative flex items-start gap-4 rounded-2xl border border-border-subtle bg-surface-card p-5 shadow-card">
+      <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-surface-subtle"><Logo size={24} /></span>
+      <div className="flex flex-1 flex-col gap-1 pr-6">
+        <h2 className="m-0 text-[17px] font-semibold text-ink">Welcome to Wi{first ? `, ${first}` : ""}!</h2>
+        <p className="m-0 text-[14px] leading-5 text-text-secondary">
+          You&apos;re all set. Your expert account is ready. Finish the steps below so people can book you.
+        </p>
+      </div>
+      <button type="button" aria-label="Dismiss" onClick={close}
+              className="absolute right-3 top-3 flex size-8 items-center justify-center rounded-lg text-text-muted hover:bg-surface-subtle hover:text-ink">
+        <CloseIcon size={16} />
+      </button>
+    </section>
+  );
+}
+
+function Panel({ title, aside, children }: { title?: string; aside?: ReactNode; children: ReactNode }) {
+  return (
+    <section className="flex flex-col gap-3.5 rounded-2xl border border-border-subtle bg-surface-card p-5">
+      {title && (
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="m-0 text-[15px] font-semibold text-ink">{title}</h2>
+          {aside}
+        </div>
+      )}
+      {children}
+    </section>
+  );
+}
+
+function Pill({ tone, children }: { tone: "success" | "muted"; children: ReactNode }) {
+  return (
+    <span className={cn("inline-flex items-center gap-1 rounded-pill px-2 py-0.5 text-[12px] font-medium",
+                        tone === "success" ? "bg-success-tint text-success-ink" : "bg-surface-subtle text-text-secondary")}>
+      {children}
+    </span>
+  );
+}

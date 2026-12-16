@@ -104,7 +104,7 @@ export function StepFrame({ step, icon, title, lead, children, footer }: {
       {step && <nav aria-label={`Step ${at + 1} of ${STEPS.length}: ${step}`} className="flex flex-col gap-2.5">
         <div className="flex gap-1.5">
           {STEPS.map((name, i) => (
-            <span key={name} className={cn("h-1 flex-1 rounded-pill transition-colors", i <= at ? "bg-ink" : "bg-surface-sunk")} />
+            <span key={name} className={cn("h-1 flex-1 rounded-pill transition-colors", i <= at ? "bg-brand-blue" : "bg-surface-sunk")} />
           ))}
         </div>
         <div className="flex justify-between text-[12px] font-medium">
@@ -178,7 +178,7 @@ function GoogleStep({ result, onDone }: { result: string | null; onDone: () => v
     <StepFrame step="Google" icon={<GoogleMark size={20} />} title="Connect your Google account"
                lead={connected.connected ? `We'll add Calendar to ${connected.email}, for your consultations.`
                  : "Wi uses it to run your consultations. You'll choose the account on Google's screen."}
-               footer={<a href={href} className={cn(primary, "no-underline hover:text-surface-card")}>
+               footer={<a href={href} className={cn(primary, "no-underline hover:text-white")}>
                  <span className="flex size-6 items-center justify-center rounded-full bg-white"><GoogleMark size={15} /></span>
                  Continue with Google
                </a>}>
@@ -510,9 +510,9 @@ function ExpertiseStep({ expert, onDone }: { expert: Expert; onDone: (e: Expert)
             <button key={item.expertise} type="button" role="checkbox" aria-checked={on}
                     onClick={() => setChosen((s) => { const n = new Set(s); if (on) n.delete(item.expertise); else n.add(item.expertise); return n; })}
                     className={cn("flex min-h-[60px] items-center gap-3.5 rounded-2xl border bg-surface-card px-4 text-left transition-colors",
-                                  on ? "border-ink shadow-card" : "border-border-subtle hover:border-border-control")}>
+                                  on ? "border-brand-blue bg-tint-selected" : "border-border-subtle hover:border-border-control")}>
               <span className={cn("flex size-[22px] shrink-0 items-center justify-center rounded-md border-[1.5px] transition-colors",
-                                  on ? "border-ink bg-ink text-surface-card" : "border-border-control bg-surface-card")}>
+                                  on ? "border-brand-blue bg-brand-blue text-white" : "border-border-control bg-surface-card")}>
                 {on && <CheckIcon size={14} />}
               </span>
               <span className="flex-1 text-[15px] font-medium text-ink">{item.title}</span>
@@ -556,7 +556,7 @@ function TermsStep({ onDone }: { onDone: (e: Expert) => void }) {
       </Card>
       <label className="flex cursor-pointer items-start gap-3 rounded-2xl border border-border-subtle bg-surface-card p-4 text-[15px] leading-6 text-ink">
         <span className={cn("mt-0.5 flex size-[22px] shrink-0 items-center justify-center rounded-md border-[1.5px]",
-                            accepted ? "border-ink bg-ink text-surface-card" : "border-border-control")}>
+                            accepted ? "border-brand-blue bg-brand-blue text-white" : "border-border-control")}>
           {accepted && <CheckIcon size={14} />}
         </span>
         <input type="checkbox" checked={accepted} onChange={(e) => setAccepted(e.target.checked)} className="sr-only" />
@@ -606,7 +606,7 @@ export function Row({ icon, title, detail, end }: { icon: ReactNode; title: Reac
 function Choice({ icon, title, detail, onClick, busy }: { icon: ReactNode; title: string; detail: string; onClick: () => void; busy?: boolean }) {
   return (
     <button type="button" onClick={onClick} disabled={busy}
-            className="flex min-h-[72px] items-center gap-3.5 rounded-2xl border border-border-subtle bg-surface-card px-4 text-left transition-colors hover:border-ink disabled:opacity-60">
+            className="flex min-h-[72px] items-center gap-3.5 rounded-2xl border border-border-subtle bg-surface-card px-4 text-left transition-colors hover:border-brand-blue disabled:opacity-60">
       <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-surface-subtle text-ink">{busy ? <Spinner size={16} /> : icon}</span>
       <span className="flex flex-1 flex-col">
         <span className="text-[15px] font-medium text-ink">{title}</span>

@@ -197,7 +197,7 @@ export default function ExpertSignUp() {
           <StepFrame step="Verify" icon={<ClockIcon size={20} />} title="We haven't got your message yet"
                      lead="Open WhatsApp again and send the message we typed for you. Opening the app alone doesn't verify your number."
                      footer={<>
-                       <a href={started.whatsapp_url} target="_blank" rel="noreferrer" className={cn(primary, "no-underline hover:text-surface-card")}>
+                       <a href={started.whatsapp_url} target="_blank" rel="noreferrer" className={cn(primary, "no-underline hover:text-white")}>
                          <WhatsAppGlyph size={17} />Open WhatsApp again
                        </a>
                        <button type="button" onClick={differentNumber} className={textButton}>Use a different number</button>
@@ -207,7 +207,7 @@ export default function ExpertSignUp() {
         ) : (
           <StepFrame step="Verify" icon={<WhatsAppGlyph size={20} />} title="Send the message on WhatsApp"
                      lead="WhatsApp opens with your message ready. Send it, then come back here."
-                     footer={<a href={started.whatsapp_url} target="_blank" rel="noreferrer" className={cn(primary, "no-underline hover:text-surface-card")}>
+                     footer={<a href={started.whatsapp_url} target="_blank" rel="noreferrer" className={cn(primary, "no-underline hover:text-white")}>
                        <WhatsAppGlyph size={17} />Open WhatsApp
                      </a>}>
             <Card title="Your message">
