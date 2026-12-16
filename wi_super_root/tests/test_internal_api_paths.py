@@ -249,7 +249,7 @@ def test_every_internal_route_in_the_app_needs_the_service_token():
     assert {r.path for r in api.router.routes} == {
         "/internal/agent/run", "/internal/google-connected", "/internal/expert-booked",
         "/internal/users/{user_id}", "/internal/users/by-phone/{phone_number}", "/internal/accounts/merge",
-        "/internal/web/messages", "/internal/web/messages/{user_id}", "/internal/web/waiting/{user_id}",
+        "/internal/web/messages", "/internal/web/messages/{user_id}", "/internal/web/waiting/{user_id}", "/internal/web/replay",
         "/internal/web/chats/{user_id}", "/internal/web/chats/{user_id}/{chat_id}", "/internal/web/no-expert",
         "/internal/claude/find-expert", "/internal/claude/profile", "/internal/claude/save-profile",
     }

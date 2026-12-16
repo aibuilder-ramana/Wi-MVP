@@ -356,6 +356,38 @@ async def web_message(body: WebMessageRequest) -> dict[str, object]:
             "answer": await _last_answer(chat_id) if reply.researched else ""}
 
 
+class WebReplayRequest(BaseModel):
+    user_id: uuid.UUID
+    chat_id: uuid.UUID | None = None
+
+
+@router.post("/web/replay", response_model=dict)
+async def web_replay(body: WebReplayRequest) -> dict[str, object]:
+    """Google just connected from the website: the request in this web chat
+    that was waiting for it ("send gmail to ...") runs again, answered here
+    like a typed message (owner, 2026-12-16: it was only replayed on
+    WhatsApp). Only when the chat's latest turn ended in the connect prompt
+    (question_awaiting_connection) - never an answered question twice."""
+    user = await _web_user(body.user_id)
+    chat_id = body.chat_id or await _the_web_chat(user.id)
+    if chat_id is None:
+        return {"messages": [], "replayed": False}
+    await _own_web_chat(user.id, chat_id)
+    question = question_awaiting_connection(
+        await memory_context.load_thread(get_agent_graph(), threads.web_thread(chat_id)))
+    if not question:
+        return {"messages": [], "replayed": False}
+    logger.info("web replay after google connected", extra={"user_id": str(user.id)})
+    reply = await answer_on_web(user, question, chat_id)
+    chat_info: dict[str, object] = {"id": str(chat_id)}
+    async with db_manager.session() as session:
+        found = await session.get(Problem, chat_id)
+        if found is not None:
+            found.last_message_at = datetime.now(UTC)
+            chat_info = _chat_out(found)
+    return {"messages": _web_messages(reply), "chat": chat_info, "replayed": True, "question": question}
+
+
 @router.post("/web/no-expert", response_model=dict)
 async def web_no_expert(body: WebNoExpertRequest) -> dict[str, object]:
     """No listed expert fits the answer Wi just gave in this web chat (the

@@ -83,6 +83,11 @@ export function sendToWi(
   return apiJson("/api/chat/messages", "POST", { text, conversation: conversation ?? null });
 }
 
+/** Back from connecting Google: the request that was waiting for it, run again (api/chat.py /replay). */
+export function replayAfterConnect(): Promise<{ messages: WiReplyMessage[]; replayed: boolean; question?: string; chat?: WebChat }> {
+  return apiJson("/api/chat/replay", "POST");
+}
+
 export async function getConversations(): Promise<WebChat[]> {
   return (await apiFetch<{ chats: WebChat[] }>("/api/chat/conversations")).chats;
 }

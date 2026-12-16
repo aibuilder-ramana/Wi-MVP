@@ -147,6 +147,17 @@ async def send_message(body: SendRequest, request: Request, response: Response) 
     return reply
 
 
+@router.post("/replay", response_model=dict)
+async def replay(request: Request) -> dict[str, Any]:
+    """Back from connecting Google (/?connected=google): the request in the
+    web chat that was waiting for it runs again here (super-root decides
+    whether one was waiting). {"messages": [], "replayed": false} when none."""
+    user, is_guest = await _chatter(request)
+    if user is None or is_guest:
+        raise HTTPException(status_code=401, detail="Not signed in")
+    return await _call("POST", "replay", SEND_TIMEOUT_SECONDS, {"user_id": str(user.id)})
+
+
 async def _attach_card(reply: dict[str, Any], user: User, question: str, stored: str = "") -> None:
     """A member's answer may come with one listed expert who fits (wi-expert
     decides, expert_gate/suggest.py), shown under the last message. Never
