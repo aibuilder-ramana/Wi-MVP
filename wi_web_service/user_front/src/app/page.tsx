@@ -338,7 +338,7 @@ export default function WiChat() {
             ))}
           </div>
         )}
-        {m.expert && <ExpertMatch card={m.expert} />}
+        {m.expert && <ExpertMatch card={m.expert} member={member} />}
         {m.noExpert && !m.expert && (
           <p className="caption m-0 max-w-[560px] rounded-xl border border-border-subtle bg-surface-card px-4 py-3 text-text-secondary">
             {m.noExpert}
@@ -636,8 +636,10 @@ function CopyButton({ text }: { text: string }) {
 }
 
 /** The listed expert who fits this question, under Wi's answer (the mockup's "Best match"). */
-function ExpertMatch({ card }: { card: ExpertCard }) {
+function ExpertMatch({ card, member }: { card: ExpertCard; member: boolean }) {
   const href = card.chat_id ? expertChatHref(card.chat_id) : "/";
+  // A visitor signs up first (WhatsApp); the card and its chat stay with them.
+  const ask = member ? undefined : (event: React.MouseEvent) => { event.preventDefault(); openSignUp(); };
   return (
     <div className="flex max-w-[560px] flex-col gap-3 rounded-xl border border-border-subtle bg-surface-card px-4 pb-3.5 pt-4">
       <span className="text-xs font-semibold text-brand-blue">Best match</span>
@@ -662,10 +664,10 @@ function ExpertMatch({ card }: { card: ExpertCard }) {
         </div>
       )}
       <div className="flex gap-2 pt-0.5">
-        <a href={href} className="inline-flex h-10 items-center rounded-md border border-border-control bg-surface-card px-3.5 text-sm font-medium text-ink no-underline hover:bg-surface-subtle hover:text-ink sm:h-9">
+        <a href={href} onClick={ask} className="inline-flex h-10 items-center rounded-md border border-border-control bg-surface-card px-3.5 text-sm font-medium text-ink no-underline hover:bg-surface-subtle hover:text-ink sm:h-9">
           Chat
         </a>
-        <a href={href} className="inline-flex h-10 items-center rounded-pill bg-brand-blue px-4 text-sm font-medium text-white no-underline hover:bg-brand-blue-hover hover:text-white sm:h-9">
+        <a href={href} onClick={ask} className="inline-flex h-10 items-center rounded-pill bg-brand-blue px-4 text-sm font-medium text-white no-underline hover:bg-brand-blue-hover hover:text-white sm:h-9">
           Book a call
         </a>
       </div>
