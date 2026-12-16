@@ -307,7 +307,7 @@ export default function WiChat() {
       </div>
     ) : (
       <div key={m.key} className="flex items-start gap-3">
-        <WiAvatar size={28} className="mt-0.5" />
+        <WiAvatar size={24} className="mt-0.5" />
         <div className="flex min-w-0 flex-1 flex-col">{body}</div>
       </div>
     );
