@@ -7,11 +7,11 @@
 // a number skips straight on. The steps after (Google, profile, expertise,
 // terms) follow in ./steps.tsx.
 // Server: wi_web_service/api/whatsapp_verify.py.
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { CheckIcon, Spinner, cn } from "@/components/ui";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { CheckIcon, ClockIcon, InfoIcon, LockIcon, Logo, SmartphoneIcon, SparkleIcon, Spinner, UserIcon, cn } from "@/components/ui";
 import { isMember, useChatter } from "@/components/wi/ChatterContext";
 import { PhoneInput, WhatsAppGlyph, primary, usePhone } from "@/components/wi/PhoneField";
-import { ExpertSteps } from "./steps";
+import { Card, Check, ExpertSteps, Hint, Notice, Row, StepFrame, textButton } from "./steps";
 
 const DASHBOARD = "/experts/me";
 const POLL_MS = 2500;
@@ -152,163 +152,105 @@ export default function ExpertSignUp() {
     setStep("phone");
   };
 
-  const progress = step === "welcome" || step === "expert" ? null : step === "verified" ? 1 : 0.5;
 
   return (
     <div className="flex min-h-[calc(100dvh-52px)] justify-center px-4 py-8 sm:py-14">
-      <div className="flex w-full max-w-[440px] flex-col gap-6">
-        {progress !== null && <Progress done={progress} />}
+      <div className="flex w-full max-w-[460px] flex-col">
         {step === "expert" && <ExpertSteps google={google} />}
 
         {step === "welcome" && (
-          <>
-            <div className="flex flex-col gap-2">
-              <h1 className="hero m-0 text-ink">Welcome to the Wi Expert Network</h1>
-              <p className="m-0 text-base leading-6 text-text-secondary">We&apos;re excited to have you onboard.</p>
-            </div>
-            <Card>
-              <h2 className="m-0 text-[15px] font-semibold text-ink">3 simple steps</h2>
-              <ol className="m-0 flex list-none flex-col gap-3.5 p-0">
-                {["Verify your mobile number & email", "Review your public profile", "Confirm your expertise"].map((t, i) => (
-                  <li key={t} className="flex items-center gap-3 text-[15px] text-ink">
-                    <span aria-hidden="true" className="flex size-8 shrink-0 items-center justify-center rounded-pill bg-surface-subtle text-[13px] font-semibold text-text-secondary">{i + 1}</span>
-                    {t}
-                  </li>
-                ))}
-              </ol>
+          <StepFrame step={null} icon={<Logo size={26} />} title="Welcome to the Wi Expert Network"
+                     lead="Share what you know with people who need it. We're excited to have you onboard."
+                     footer={<button type="button" onClick={getStarted} className={primary}>
+                       {me?.is_expert ? "Go to your expert dashboard" : "Get started"}
+                     </button>}>
+            <Card title="3 simple steps">
+              <Row icon={<SmartphoneIcon size={18} />} title="Verify your mobile number" detail="One WhatsApp message, then your email with Google" />
+              <div className="h-px bg-border-subtle" />
+              <Row icon={<UserIcon size={18} />} title="Review your public profile" detail="Your name, city and where people can find you" />
+              <div className="h-px bg-border-subtle" />
+              <Row icon={<SparkleIcon size={18} />} title="Confirm your expertise" detail="We suggest the areas; you keep the right ones" />
             </Card>
-            <button type="button" onClick={getStarted} className={primary}>
-              {me?.is_expert ? "Go to your expert dashboard" : "Get started"}
-            </button>
-          </>
+            <Hint icon={<ClockIcon size={15} />}>Takes about 3 minutes. You can stop and come back any time.</Hint>
+          </StepFrame>
         )}
 
         {step === "phone" && (
-          <>
-            <Heading title="Your mobile number" lead="We will send you a WhatsApp message to verify." />
-            <form className="flex flex-col gap-3" noValidate onSubmit={(e) => { e.preventDefault(); void verify(); }}>
-              <label htmlFor="wi-expert-number" className="text-[13px] font-medium text-ink">Mobile number</label>
+          <StepFrame step="Verify" icon={<SmartphoneIcon size={20} />} title="Your mobile number"
+                     lead="We'll verify it with one WhatsApp message."
+                     footer={<button type="button" disabled={busy || !phone.enough} onClick={() => void verify()} className={primary}>
+                       {busy ? <Spinner size={16} /> : <><WhatsAppGlyph size={17} />Verify on WhatsApp</>}
+                     </button>}>
+            <form className="flex flex-col gap-2" noValidate onSubmit={(e) => { e.preventDefault(); void verify(); }}>
+              <label htmlFor="wi-expert-number" className="text-[13px] font-medium text-text-secondary">Mobile number</label>
               <PhoneInput phone={phone} id="wi-expert-number" autoFocus invalid={!!error} onEdit={() => setError("")} />
               {error && <p role="alert" className="m-0 text-[13px] text-danger-text">{error}</p>}
-              <button type="submit" disabled={busy || !phone.enough} className={primary}>
-                {busy ? <Spinner size={16} /> : "Verify"}
-              </button>
             </form>
-            <Note>
-              Your number stays private. It&apos;s never shown on your profile. We&apos;ll also send your notifications on
-              WhatsApp, and you can stop any time. Read the <a href={PRIVACY} target="_blank" rel="noreferrer" className="font-medium text-ink underline underline-offset-2">Privacy Notice</a>.
-            </Note>
-          </>
+            <Hint icon={<LockIcon size={15} />}>
+              Your number stays private and is never shown on your profile. Your notifications come on WhatsApp; stop
+              any time. <a href={PRIVACY} target="_blank" rel="noreferrer" className="font-medium text-ink underline underline-offset-2">Privacy Notice</a>
+            </Hint>
+          </StepFrame>
         )}
 
-        {step === "send" && started && (
-          notYet ? (
-            <>
-              <Heading title="We haven't got your message yet"
-                       lead="Open WhatsApp again and send the message we typed for you. Opening the app alone doesn't verify your number." />
-              <a href={started.whatsapp_url} target="_blank" rel="noreferrer" className={cn(primary, "no-underline hover:text-surface-card")}>
-                <WhatsAppGlyph size={17} />Open WhatsApp again
-              </a>
-              <button type="button" onClick={differentNumber} className="self-center text-sm font-medium text-ink underline underline-offset-2">
-                Use a different number
-              </button>
-              <Note>Is WhatsApp on a different number? Go back and use that one.</Note>
-            </>
-          ) : (
-            <>
-              <Heading title="Send the message on WhatsApp" lead="WhatsApp opens with your message ready. Just send it, then come back here." />
-              <Card>
-                <span className="caption text-text-muted">Your message</span>
-                <span className="self-start rounded-2xl rounded-br-md bg-surface-subtle px-3.5 py-2.5 text-[15px] text-ink">{started.text}</span>
-              </Card>
-              <a href={started.whatsapp_url} target="_blank" rel="noreferrer" className={cn(primary, "no-underline hover:text-surface-card")}>
-                <WhatsAppGlyph size={17} />Open WhatsApp
-              </a>
-              <p className="m-0 flex items-center justify-center gap-2 text-[13px] text-text-muted" aria-live="polite">
-                <Spinner size={14} />Waiting for your message…
-              </p>
-            </>
-          )
-        )}
+        {step === "send" && started && (notYet ? (
+          <StepFrame step="Verify" icon={<ClockIcon size={20} />} title="We haven't got your message yet"
+                     lead="Open WhatsApp again and send the message we typed for you. Opening the app alone doesn't verify your number."
+                     footer={<>
+                       <a href={started.whatsapp_url} target="_blank" rel="noreferrer" className={cn(primary, "no-underline hover:text-surface-card")}>
+                         <WhatsAppGlyph size={17} />Open WhatsApp again
+                       </a>
+                       <button type="button" onClick={differentNumber} className={textButton}>Use a different number</button>
+                     </>}>
+            <Hint icon={<InfoIcon size={15} />}>Is WhatsApp on a different number? Go back and use that one.</Hint>
+          </StepFrame>
+        ) : (
+          <StepFrame step="Verify" icon={<WhatsAppGlyph size={20} />} title="Send the message on WhatsApp"
+                     lead="WhatsApp opens with your message ready. Send it, then come back here."
+                     footer={<a href={started.whatsapp_url} target="_blank" rel="noreferrer" className={cn(primary, "no-underline hover:text-surface-card")}>
+                       <WhatsAppGlyph size={17} />Open WhatsApp
+                     </a>}>
+            <Card title="Your message">
+              <span className="self-end rounded-2xl rounded-br-md bg-[#dcf8c6] px-3.5 py-2.5 text-[15px] text-[#111b21]">{started.text}</span>
+            </Card>
+            <p className="m-0 flex items-center justify-center gap-2 text-[13px] text-text-muted" aria-live="polite">
+              <Spinner size={14} />Waiting for your message…
+            </p>
+          </StepFrame>
+        ))}
 
         {step === "mismatch" && mismatch && (
-          <>
-            <Heading title="Use your WhatsApp number?" lead="Your message came from a different number than the one you entered." />
+          <StepFrame step="Verify" icon={<SmartphoneIcon size={20} />} title="Use your WhatsApp number?"
+                     lead="Your message came from a different number than the one you entered."
+                     footer={<>
+                       <button type="button" disabled={busy} onClick={() => void confirmSender()} className={primary}>
+                         {busy ? <Spinner size={16} /> : `Use ${mismatch.sent_from.replace(/^•+\s•+\s/, "••• ")}`}
+                       </button>
+                       <button type="button" onClick={differentNumber} className={textButton}>Enter a different number</button>
+                     </>}>
             <Card>
-              <dl className="m-0 flex flex-col gap-3 text-[15px]">
-                <div className="flex justify-between gap-3"><dt className="text-text-secondary">You entered</dt><dd className="m-0 font-medium text-ink">{mismatch.entered}</dd></div>
-                <div className="flex justify-between gap-3"><dt className="text-text-secondary">Message came from</dt><dd className="m-0 font-medium text-ink">{mismatch.sent_from}</dd></div>
-              </dl>
+              <Row icon={<SmartphoneIcon size={18} />} title={mismatch.entered} detail="The number you entered" />
+              <div className="h-px bg-border-subtle" />
+              <Row icon={<WhatsAppGlyph size={18} />} title={mismatch.sent_from} detail="The number your message came from" />
             </Card>
-            {error && <p role="alert" className="m-0 text-[13px] text-danger-text">{error}</p>}
-            <button type="button" disabled={busy} onClick={() => void confirmSender()} className={primary}>
-              {busy ? <Spinner size={16} /> : `Use ${mismatch.sent_from.replace(/^•+\s•+\s/, "••• ")}`}
-            </button>
-            <button type="button" onClick={differentNumber} className="self-center text-sm font-medium text-ink underline underline-offset-2">
-              Enter a different number
-            </button>
-            <Note>Sending a WhatsApp message verifies the number it came from, so that&apos;s the one we can confirm.</Note>
-          </>
+            {error && <Notice tone="error">{error}</Notice>}
+            <Hint icon={<InfoIcon size={15} />}>A WhatsApp message verifies the number it came from, so that&apos;s the one we can confirm.</Hint>
+          </StepFrame>
         )}
 
         {step === "verified" && (
-          <>
-            <span className="flex size-14 items-center justify-center rounded-pill bg-success text-white"><CheckIcon size={26} /></span>
-            <Heading title="You're verified" lead="Your number is confirmed, so you can carry on from here." />
+          <StepFrame step="Verify" icon={<span className="text-success"><CheckIcon size={22} /></span>} title="You're verified"
+                     lead="Your number is confirmed, so you can carry on from here."
+                     footer={<button type="button" onClick={() => setStep("expert")} className={primary}>Continue</button>}>
             <Card>
-              <Done title="Mobile number verified" detail={verifiedPhone} />
+              <Row icon={<SmartphoneIcon size={18} />} title="Mobile number verified" detail={verifiedPhone} end={<Check />} />
               <div className="h-px bg-border-subtle" />
-              <Done title="WhatsApp connected" detail="Notifications are on" />
+              <Row icon={<WhatsAppGlyph size={18} />} title="WhatsApp connected" detail="Notifications are on" end={<Check />} />
             </Card>
-            <button type="button" onClick={() => setStep("expert")} className={primary}>Continue</button>
-          </>
+          </StepFrame>
         )}
       </div>
     </div>
   );
 }
 
-/** Step 1 of 4 (Verify), as the canvas's header bar. */
-function Progress({ done }: { done: number }) {
-  return (
-    <div className="flex flex-col gap-2">
-      <span className="caption text-text-muted">Step 1 of 4 · Verify</span>
-      <div className="flex gap-1.5" role="img" aria-label="Step 1 of 4: Verify">
-        {[0, 1, 2, 3].map((i) => (
-          <span key={i} className="h-1 flex-1 overflow-hidden rounded-pill bg-surface-sunk">
-            <span className="block h-1 rounded-pill bg-ink transition-[width] duration-500" style={{ width: i === 0 ? `${done * 100}%` : "0%" }} />
-          </span>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function Heading({ title, lead }: { title: string; lead: string }) {
-  return (
-    <div className="flex flex-col gap-2">
-      <h1 className="m-0 text-[26px] font-semibold leading-8 tracking-[-0.01em] text-ink">{title}</h1>
-      <p className="m-0 text-[15px] leading-6 text-text-secondary">{lead}</p>
-    </div>
-  );
-}
-
-function Card({ children }: { children: ReactNode }) {
-  return <div className="flex flex-col gap-3 rounded-2xl border border-border-subtle bg-surface-card p-5">{children}</div>;
-}
-
-function Note({ children }: { children: ReactNode }) {
-  return <p className="m-0 rounded-xl bg-surface-subtle px-4 py-3 text-[13px] leading-5 text-text-secondary">{children}</p>;
-}
-
-function Done({ title, detail }: { title: string; detail: string }) {
-  return (
-    <div className="flex items-center gap-3">
-      <span className="flex size-6 shrink-0 items-center justify-center rounded-pill bg-success text-white"><CheckIcon size={14} /></span>
-      <span className="flex flex-col">
-        <span className="text-[15px] font-medium text-ink">{title}</span>
-        {detail && <span className="text-[13px] text-text-secondary">{detail}</span>}
-      </span>
-    </div>
-  );
-}

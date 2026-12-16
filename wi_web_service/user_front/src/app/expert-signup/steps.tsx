@@ -3,8 +3,14 @@
 // Onboarding" canvas; owner 2026-12-16), in this app's look. The server says
 // which step is next (wi_expert expert_onboarding/state.py _next_action_v3):
 // Google -> name and city -> CV or not -> links -> expertise -> terms -> done.
+// Every step sits in one frame (StepFrame): a named step tracker, an icon with
+// the heading, the content, and the main button - pinned to the bottom on a phone.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { CheckIcon, CloseIcon, PlusIcon, Spinner, cn } from "@/components/ui";
+import {
+  CalendarIcon, CheckIcon, ChevronRightIcon, CloseIcon, ExternalLinkIcon, FileTextIcon, GlobeIcon, GoogleMark,
+  LinkIcon, LockIcon, MailIcon, MapPinIcon, PlusIcon, ShieldCheckIcon, SparkleIcon, Spinner, UploadIcon,
+  UserIcon, cn,
+} from "@/components/ui";
 import { primary } from "@/components/wi/PhoneField";
 
 const DASHBOARD = "/experts/me";
@@ -70,10 +76,9 @@ export function ExpertSteps({ google }: { google: string | null }) {
     if (done) go(DASHBOARD);           // signed up: the expert dashboard
   }, [done]);
 
-  if (loading) return <Centre><Spinner size={22} className="text-text-muted" /></Centre>;
+  if (loading || done) return <Centre><Spinner size={22} className="text-text-muted" /></Centre>;
   if (error) return <Notice tone="error">{error}</Notice>;
   if (!expert) return <GoogleStep result={google} onDone={() => { setLoading(true); void load(); }} />;
-  if (done) return <Centre><Spinner size={22} className="text-text-muted" /></Centre>;
   switch (expert.next_action) {
     case "confirm_identity": return <IdentityStep expert={expert} onDone={update} />;
     case "add_cv": return <CvStep onDone={update} />;
@@ -85,12 +90,52 @@ export function ExpertSteps({ google }: { google: string | null }) {
   }
 }
 
-export function stepOf(action: string | null): number {
-  // The canvas's four: Verify, Profile (Google, name, CV, links), Expertise (+ terms).
-  if (!action) return 2;
-  if (["choose_expertise", "accept_terms", "complete"].includes(action)) return 3;
-  return 2;
+// --- The frame every step sits in ---------------------------------------------------
+
+const STEPS = ["Verify", "Google", "Profile", "Expertise"] as const;
+type StepName = (typeof STEPS)[number];
+
+export function StepFrame({ step, icon, title, lead, children, footer }: {
+  step: StepName | null; icon?: ReactNode; title: ReactNode; lead?: ReactNode; children?: ReactNode; footer?: ReactNode;
+}) {
+  const at = step ? STEPS.indexOf(step) : -1;
+  return (
+    <div className="flex flex-col gap-7">
+      {step && <nav aria-label={`Step ${at + 1} of ${STEPS.length}: ${step}`} className="flex flex-col gap-2.5">
+        <div className="flex gap-1.5">
+          {STEPS.map((name, i) => (
+            <span key={name} className={cn("h-1 flex-1 rounded-pill transition-colors", i <= at ? "bg-ink" : "bg-surface-sunk")} />
+          ))}
+        </div>
+        <div className="flex justify-between text-[12px] font-medium">
+          {STEPS.map((name, i) => (
+            <span key={name} className={i === at ? "text-ink" : i < at ? "text-text-secondary" : "text-text-muted"}>
+              {i < at ? "✓ " : ""}{name}
+            </span>
+          ))}
+        </div>
+      </nav>}
+      <div className="flex flex-col gap-3">
+        {icon && (
+          <span className="flex size-11 items-center justify-center rounded-xl border border-border-subtle bg-surface-card text-ink shadow-card">
+            {icon}
+          </span>
+        )}
+        <h1 className="m-0 text-[26px] font-semibold leading-8 tracking-[-0.02em] text-ink">{title}</h1>
+        {lead && <p className="m-0 text-[15px] leading-6 text-text-secondary">{lead}</p>}
+      </div>
+      {children && <div className="flex flex-col gap-4">{children}</div>}
+      {footer && (
+        // A phone: the main button stays at the bottom of the screen, as in the canvas.
+        <div className="sticky bottom-0 -mx-4 mt-auto flex flex-col gap-2.5 border-t border-border-subtle bg-surface-card/95 px-4 pb-4 pt-3 backdrop-blur sm:static sm:mx-0 sm:border-0 sm:bg-transparent sm:p-0 sm:backdrop-blur-none">
+          {footer}
+        </div>
+      )}
+    </div>
+  );
 }
+
+export const textButton = "self-center text-sm font-medium text-text-secondary underline-offset-4 hover:text-ink hover:underline";
 
 // --- Google -----------------------------------------------------------------------
 
@@ -114,51 +159,42 @@ function GoogleStep({ result, onDone }: { result: string | null; onDone: () => v
     else setError(r.message);
   };
   if (!connected) return <Centre><Spinner size={22} className="text-text-muted" /></Centre>;
+
   if (connected.connected && connected.ready) {
     return (
-      <>
-        <Heading title="Use your Google account" lead="It's already connected to Wi. The same account serves you as an expert." />
-        <Card><Reason title={connected.email ?? "Google"} detail="Gmail and Calendar, as connected" /></Card>
+      <StepFrame step="Google" icon={<GoogleMark size={20} />} title="Use your Google account"
+                 lead="It's already connected to Wi, so you don't need to connect it again."
+                 footer={<button type="button" disabled={busy} onClick={() => void takeConnected()} className={primary}>
+                   {busy ? <Spinner size={16} /> : "Continue"}
+                 </button>}>
+        <Card>
+          <Row icon={<GoogleMark size={18} />} title={connected.email ?? "Google"} detail="Gmail and Calendar, connected" end={<Check />} />
+        </Card>
         {error && <Notice tone="error">{error}</Notice>}
-        <button type="button" disabled={busy} onClick={() => void takeConnected()} className={primary}>
-          {busy ? <Spinner size={16} /> : `Continue with ${connected.email ?? "Google"}`}
-        </button>
-      </>
+      </StepFrame>
     );
   }
   return (
-    <>
-      <Heading title="Connect your Google account"
-               lead={connected.connected ? `We'll add Calendar to ${connected.email}, for your consultations.` : undefined} />
+    <StepFrame step="Google" icon={<GoogleMark size={20} />} title="Connect your Google account"
+               lead={connected.connected ? `We'll add Calendar to ${connected.email}, for your consultations.`
+                 : "Wi uses it to run your consultations. You'll choose the account on Google's screen."}
+               footer={<a href={href} className={cn(primary, "no-underline hover:text-surface-card")}>
+                 <span className="flex size-6 items-center justify-center rounded-full bg-white"><GoogleMark size={15} /></span>
+                 Continue with Google
+               </a>}>
       {result && result !== "ok" && (
         <Notice tone="error">
           <strong className="font-semibold">Google isn&apos;t connected yet.</strong>{" "}
-          {result === "denied" ? "You need to connect Google to continue. Please try again and allow access."
-            : "That didn't work. Please try again."}
+          {result === "denied" ? "You need to allow access to continue. Please try again." : "That didn't work. Please try again."}
         </Notice>
       )}
-      <Card>
-        <h2 className="m-0 text-[14px] font-semibold text-ink">What we&apos;ll ask for, and why</h2>
-        <Reason title="Gmail" detail="Send you reminders" />
-        <Reason title="Calendar" detail="When you're free for consultations" />
+      <Card title="What we'll ask for, and why">
+        <Row icon={<MailIcon size={18} />} title="Gmail" detail="To send you reminders about your consultations" />
+        <Divider />
+        <Row icon={<CalendarIcon size={18} />} title="Calendar" detail="To know when you're free and add bookings" />
       </Card>
-      <Note>Your Google data stays private. We only use it for the reasons above.</Note>
-      <a href={href} className={cn(primary, "no-underline hover:text-surface-card")}>Connect Google</a>
-    </>
-  );
-}
-
-function Reason({ title, detail }: { title: string; detail: string }) {
-  return (
-    <div className="flex items-center gap-3">
-      <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-surface-subtle text-[13px] font-semibold text-text-secondary">
-        {title[0]}
-      </span>
-      <span className="flex flex-col">
-        <span className="text-[15px] font-medium text-ink">{title}</span>
-        <span className="text-[13px] text-text-secondary">{detail}</span>
-      </span>
-    </div>
+      <Hint icon={<LockIcon size={15} />}>Your Google data stays private. We only use it for the reasons above.</Hint>
+    </StepFrame>
   );
 }
 
@@ -184,7 +220,7 @@ function IdentityStep({ expert, onDone }: { expert: Expert; onDone: (e: Expert) 
   }, [city]);
 
   const name = `${first} ${last}`.trim();
-  const initials = name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase()).join("") || "You";
+  const initials = name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase()).join("") || "?";
   const ready = !!first.trim() && city.trim().length >= 2;
 
   const confirm = async () => {
@@ -196,38 +232,40 @@ function IdentityStep({ expert, onDone }: { expert: Expert; onDone: (e: Expert) 
   };
 
   return (
-    <>
+    <StepFrame step="Profile" icon={<UserIcon size={20} />} title={editing ? "Your details" : "Is this you?"}
+               lead={editing ? "This is how people will see you on Wi." : "We took this from your Google account. Check it before people see it."}
+               footer={<>
+                 <button type="button" disabled={busy || !ready} onClick={() => void confirm()} className={primary}>
+                   {busy ? <Spinner size={16} /> : "Confirm"}
+                 </button>
+                 {!editing && <button type="button" onClick={() => setEditing(true)} className={textButton}>Edit details</button>}
+               </>}>
       {!editing ? (
-        <div className="flex items-center justify-between gap-5">
-          <h1 className="m-0 min-w-0 text-[30px] font-semibold leading-9 tracking-[-0.01em] text-ink">
-            <span className="mb-1 block text-base font-normal text-text-secondary">Nice to meet you,</span>
-            {name || "there"}
-          </h1>
-          <Avatar url={expert.identity?.avatar_url ?? null} initials={initials} />
-        </div>
+        <Card>
+          <div className="flex items-center gap-4">
+            <Avatar url={expert.identity?.avatar_url ?? null} initials={initials} />
+            <div className="flex min-w-0 flex-col gap-1">
+              <span className="text-[13px] text-text-secondary">Nice to meet you,</span>
+              <span className="truncate text-[22px] font-semibold leading-7 tracking-[-0.01em] text-ink">{name || "there"}</span>
+              <span className="flex items-center gap-1.5 text-[14px] text-text-secondary">
+                <MapPinIcon size={14} />
+                {city ? <>{city}{detected && <span className="rounded-pill bg-surface-subtle px-2 py-0.5 text-[11.5px] font-medium">Auto-detected</span>}</>
+                  : "Add your city"}
+              </span>
+            </div>
+          </div>
+        </Card>
       ) : (
-        <div className="flex flex-col gap-3">
-          <Field label="First name" value={first} onChange={setFirst} autoComplete="given-name" />
-          <Field label="Last name" value={last} onChange={setLast} autoComplete="family-name" />
+        <Card>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Field label="First name" value={first} onChange={setFirst} autoComplete="given-name" />
+            <Field label="Last name" value={last} onChange={setLast} autoComplete="family-name" />
+          </div>
           <Field label="City" value={city} onChange={(v) => { setCity(v); setDetected(false); }} autoComplete="address-level2" />
-        </div>
-      )}
-      {!editing && (
-        <p className="m-0 text-[17px] leading-7 text-text-secondary">
-          {city ? <>{detected ? "Looks like you're in" : "You're in"} <strong className="font-semibold text-ink">{city}</strong></>
-            : "Add your city so people near you can find you."}
-        </p>
+        </Card>
       )}
       {error && <Notice tone="error">{error}</Notice>}
-      <button type="button" disabled={busy || !ready} onClick={() => void confirm()} className={primary}>
-        {busy ? <Spinner size={16} /> : "Confirm"}
-      </button>
-      {!editing && (
-        <button type="button" onClick={() => setEditing(true)} className="self-center text-sm font-medium text-ink underline underline-offset-2">
-          Edit details
-        </button>
-      )}
-    </>
+    </StepFrame>
   );
 }
 
@@ -236,6 +274,7 @@ function IdentityStep({ expert, onDone }: { expert: Expert; onDone: (e: Expert) 
 function CvStep({ onDone }: { onDone: (e: Expert) => void }) {
   const [upload, setUpload] = useState(false);
   const [file, setFile] = useState<File | null>(null);
+  const [over, setOver] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -248,6 +287,7 @@ function CvStep({ onDone }: { onDone: (e: Expert) => void }) {
   };
 
   const choose = (f: File | undefined) => {
+    setOver(false);
     if (!f) return;
     if (!/\.(pdf|docx)$/i.test(f.name)) return setError("Please choose a PDF or Word (.docx) file.");
     if (f.size > 5 * 1024 * 1024) return setError("That file is over 5 MB. Please choose a smaller one.");
@@ -268,51 +308,42 @@ function CvStep({ onDone }: { onDone: (e: Expert) => void }) {
 
   if (!upload) {
     return (
-      <>
-        <Heading title="Do you have a CV / resume to upload?" lead="It helps us suggest your expertise." />
+      <StepFrame step="Profile" icon={<FileTextIcon size={20} />} title="Do you have a CV or resume?"
+                 lead="It helps us suggest your expertise. It's optional.">
+        <Choice icon={<UploadIcon size={18} />} title="Yes, upload my CV" detail="PDF or Word, up to 5 MB" onClick={() => setUpload(true)} />
+        <Choice icon={<ChevronRightIcon size={18} />} title="No, continue without" detail="We'll use your public profiles instead"
+                onClick={() => void skip()} busy={busy} />
         {error && <Notice tone="error">{error}</Notice>}
-        <button type="button" onClick={() => setUpload(true)} className={primary}>Yes</button>
-        <button type="button" disabled={busy} onClick={() => void skip()}
-                className="inline-flex h-12 w-full items-center justify-center rounded-xl border border-border-control bg-surface-card text-[15px] font-medium text-ink hover:bg-surface-subtle">
-          {busy ? <Spinner size={16} /> : "No"}
-        </button>
-      </>
+      </StepFrame>
     );
   }
   return (
-    <>
-      <Heading title="Upload your CV / resume" />
+    <StepFrame step="Profile" icon={<UploadIcon size={20} />} title="Upload your CV or resume"
+               footer={<>
+                 <button type="button" disabled={busy || !file} onClick={() => void send()} className={primary}>
+                   {busy ? <Spinner size={16} /> : "Continue"}
+                 </button>
+                 <button type="button" onClick={() => { setUpload(false); setFile(null); setError(""); }} className={textButton}>Back</button>
+               </>}>
       {!file ? (
-        <label className="relative flex h-56 cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-border-control bg-surface-card text-center hover:bg-surface-subtle">
-          <span className="text-[16px] font-medium text-ink">Drag and drop your file here</span>
-          <span className="text-[14px] text-text-secondary">or <span className="font-medium text-ink underline">choose a file</span></span>
-          <span className="caption text-text-muted">PDF or Word, up to 5 MB</span>
+        <label onDragEnter={() => setOver(true)} onDragLeave={() => setOver(false)}
+               className={cn("relative flex h-52 cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed text-center transition-colors",
+                             over ? "border-ink bg-surface-subtle" : "border-border-control bg-surface-card hover:bg-surface-subtle")}>
+          <span className="flex size-11 items-center justify-center rounded-full bg-surface-subtle text-ink"><UploadIcon size={20} /></span>
+          <span className="text-[15px] font-medium text-ink">Drop your file here, or <span className="underline underline-offset-4">browse</span></span>
+          <span className="caption text-text-muted">PDF or Word (.docx), up to 5 MB</span>
           <input type="file" accept=".pdf,.docx" aria-label="Choose your CV or resume file"
                  onChange={(e) => choose(e.target.files?.[0])} className="absolute inset-0 cursor-pointer opacity-0" />
         </label>
       ) : (
         <Card>
-          <div className="flex items-center gap-3">
-            <span className="flex min-w-0 flex-1 flex-col">
-              <span className="truncate text-[15px] font-medium text-ink">{file.name}</span>
-              <span className="text-[13px] text-success-ink">Ready · {Math.max(1, Math.round(file.size / 1024))} KB</span>
-            </span>
-            <button type="button" aria-label="Remove file" onClick={() => setFile(null)}
-                    className="flex size-9 items-center justify-center rounded-lg text-text-secondary hover:bg-surface-subtle">
-              <CloseIcon size={16} />
-            </button>
-          </div>
+          <Row icon={<FileTextIcon size={18} />} title={file.name}
+               detail={<span className="text-success-ink">Ready · {Math.max(1, Math.round(file.size / 1024))} KB</span>}
+               end={<IconButton label="Remove file" onClick={() => setFile(null)}><CloseIcon size={16} /></IconButton>} />
         </Card>
       )}
       {error && <Notice tone="error">{error}</Notice>}
-      <button type="button" disabled={busy || !file} onClick={() => void send()} className={primary}>
-        {busy ? <Spinner size={16} /> : "Continue"}
-      </button>
-      <button type="button" onClick={() => { setUpload(false); setFile(null); setError(""); }}
-              className="self-center text-sm font-medium text-ink underline underline-offset-2">
-        Back
-      </button>
-    </>
+    </StepFrame>
   );
 }
 
@@ -343,11 +374,12 @@ function LinksStep({ expert, onDone }: { expert: Expert; onDone: (e: Expert) => 
     try {
       const host = new URL(url).hostname.replace(/^www\./, "");
       if (!host.includes(".")) throw new Error("no host");
+      if (links.some((l) => l.url === url)) return setAdding("");
       setLinks((l) => [...l, { url, label: host, title: "" }]);
       setAdding("");
       setError("");
     } catch {
-      setError("That doesn't look like a web address");
+      setError("That doesn't look like a web address.");
     }
   };
 
@@ -361,50 +393,55 @@ function LinksStep({ expert, onDone }: { expert: Expert; onDone: (e: Expert) => 
 
   if (searching) {
     return (
-      <Centre>
-        <Spinner size={26} className="text-text-muted" />
-        <h1 className="m-0 text-[22px] font-semibold text-ink">Looking for your public profiles…</h1>
-        <p className="m-0 text-[15px] text-text-secondary">This saves you pasting links. We only look at public pages.</p>
-      </Centre>
+      <StepFrame step="Profile" icon={<Spinner size={20} />} title="Looking for your public profiles…"
+                 lead="This saves you pasting links. We only look at public pages.">
+        <Card>
+          {["LinkedIn", "Your website", "Articles and talks"].map((label, i) => (
+            <div key={label} className={cn("flex items-center gap-3", i > 0 && "border-t border-border-subtle pt-3")}>
+              <span className="size-9 animate-pulse rounded-lg bg-surface-subtle" />
+              <span className="flex flex-1 flex-col gap-1.5">
+                <span className="h-3 w-24 animate-pulse rounded bg-surface-subtle" />
+                <span className="h-2.5 w-40 animate-pulse rounded bg-surface-subtle" />
+              </span>
+            </div>
+          ))}
+        </Card>
+      </StepFrame>
     );
   }
   return (
-    <>
-      <Heading title={links.length ? "Here's what we found" : "Where can people find you?"}
-               lead={links.length ? "These came from a public search. Remove any that aren't right, or add more."
-                 : "We don't have any links for you yet. Add one below, or carry on without."} />
+    <StepFrame step="Profile" icon={<LinkIcon size={20} />}
+               title={links.length ? "Here's what we found" : "Where can people find you?"}
+               lead={links.length ? "From a public search. Remove anything that isn't you, or add more."
+                 : "We didn't find any links. Add one, or carry on without."}
+               footer={<button type="button" disabled={busy} onClick={() => void save()} className={primary}>
+                 {busy ? <Spinner size={16} /> : links.length ? `Continue with ${links.length} link${links.length === 1 ? "" : "s"}` : "Continue without links"}
+               </button>}>
       {!!links.length && (
         <Card>
           {links.map((link, i) => (
-            <div key={link.url} className={cn("flex items-center gap-3", i > 0 && "border-t border-border-subtle pt-3")}>
-              <span className="flex min-w-0 flex-1 flex-col">
-                <span className="text-[15px] font-medium text-ink">{link.label}</span>
-                <a href={link.url} target="_blank" rel="noreferrer" className="truncate text-[13px] text-text-secondary">
-                  {link.title || link.url}
-                </a>
-              </span>
-              <button type="button" aria-label={`Remove ${link.label}`} onClick={() => setLinks((l) => l.filter((x) => x.url !== link.url))}
-                      className="flex size-9 items-center justify-center rounded-lg text-text-secondary hover:bg-surface-subtle">
-                <CloseIcon size={16} />
-              </button>
+            <div key={link.url} className={cn(i > 0 && "border-t border-border-subtle pt-3")}>
+              <Row icon={<SiteBadge label={link.label} />} title={link.label}
+                   detail={<a href={link.url} target="_blank" rel="noreferrer" className="inline-flex max-w-full items-center gap-1 truncate text-text-secondary no-underline hover:text-ink">
+                     <span className="truncate">{link.title || link.url.replace(/^https?:\/\/(www\.)?/, "")}</span><ExternalLinkIcon size={12} />
+                   </a>}
+                   end={<IconButton label={`Remove ${link.label}`} onClick={() => setLinks((l) => l.filter((x) => x.url !== link.url))}><CloseIcon size={16} /></IconButton>} />
             </div>
           ))}
         </Card>
       )}
-      <div className="flex gap-2">
-        <input value={adding} onChange={(e) => setAdding(e.target.value)} placeholder="Add a link"
-               onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(); } }} aria-label="Add a link"
-               className="h-12 min-w-0 flex-1 rounded-xl border border-border-control bg-surface-card px-3.5 text-[15px] text-ink outline-none focus:border-ink" />
-        <button type="button" onClick={add} aria-label="Add"
-                className="flex h-12 items-center gap-1.5 rounded-xl border border-border-control bg-surface-card px-4 text-[15px] font-medium text-ink hover:bg-surface-subtle">
+      <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); add(); }}>
+        <label className="flex h-12 min-w-0 flex-1 items-center gap-2 rounded-xl border border-border-control bg-surface-card px-3.5 focus-within:border-ink">
+          <GlobeIcon size={16} className="shrink-0 text-text-muted" />
+          <input value={adding} onChange={(e) => { setAdding(e.target.value); setError(""); }} placeholder="Add a link, e.g. your website"
+                 aria-label="Add a link" className="min-w-0 flex-1 bg-transparent text-[15px] text-ink outline-none placeholder:text-text-muted" />
+        </label>
+        <button type="submit" disabled={!adding.trim()} className="inline-flex h-12 items-center gap-1.5 rounded-xl border border-border-control bg-surface-card px-4 text-[15px] font-medium text-ink hover:bg-surface-subtle disabled:text-text-muted">
           <PlusIcon size={16} />Add
         </button>
-      </div>
+      </form>
       {error && <Notice tone="error">{error}</Notice>}
-      <button type="button" disabled={busy} onClick={() => void save()} className={primary}>
-        {busy ? <Spinner size={16} /> : "Continue"}
-      </button>
-    </>
+    </StepFrame>
   );
 }
 
@@ -412,9 +449,11 @@ function LinksStep({ expert, onDone }: { expert: Expert; onDone: (e: Expert) => 
 
 function ExpertiseStep({ expert, onDone }: { expert: Expert; onDone: (e: Expert) => void }) {
   const asked = useRef(false);
-  const [items, setItems] = useState<Expertise[]>(expert.expertises.filter((e) => e.status !== "not_me"));
+  const initial = expert.expertises.filter((e) => e.status !== "not_me");
+  const [items, setItems] = useState<Expertise[]>(initial);
   const [thinking, setThinking] = useState(!expert.expertises.length);
-  const [chosen, setChosen] = useState<Set<string>>(() => new Set(expert.expertises.filter((e) => e.status === "confirmed").map((e) => e.expertise)));
+  // Suggestions start ticked: untick what isn't you.
+  const [chosen, setChosen] = useState<Set<string>>(() => new Set(initial.map((e) => e.expertise)));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -428,7 +467,7 @@ function ExpertiseStep({ expert, onDone }: { expert: Expert; onDone: (e: Expert)
       if (r.ok) {
         const found = r.data.expertises.filter((e) => e.status !== "not_me");
         setItems(found);
-        setChosen(new Set(found.map((e) => e.expertise)));    // all ticked: untick what isn't you
+        setChosen(new Set(found.map((e) => e.expertise)));
       } else setError(r.message);
       setThinking(false);
     })();
@@ -449,41 +488,41 @@ function ExpertiseStep({ expert, onDone }: { expert: Expert; onDone: (e: Expert)
 
   if (thinking) {
     return (
-      <Centre>
-        <Spinner size={26} className="text-text-muted" />
-        <h1 className="m-0 text-[22px] font-semibold text-ink">Finding your expertise…</h1>
-        <p className="m-0 text-[15px] text-text-secondary">From your CV and the links you kept.</p>
-      </Centre>
+      <StepFrame step="Expertise" icon={<SparkleIcon size={20} />} title="Finding your expertise…"
+                 lead="From your CV and the links you kept. This takes a few seconds.">
+        <Centre><Spinner size={24} className="text-text-muted" /></Centre>
+      </StepFrame>
     );
   }
   return (
-    <>
-      <span className="self-start rounded-pill bg-surface-subtle px-2.5 py-1 text-[12px] font-medium text-text-secondary">Suggested for you</span>
-      <Heading title="Select your expertise areas" lead="We found these from your profile. Confirm the ones you want to offer guidance on." />
+    <StepFrame step="Expertise" icon={<SparkleIcon size={20} />} title="Confirm your expertise"
+               lead="We suggested these from your profile. Keep the ones you want to offer guidance on."
+               footer={<>
+                 <button type="button" disabled={busy || !chosen.size} onClick={() => void save()} className={primary}>
+                   {busy ? <Spinner size={16} /> : chosen.size ? `Continue with ${chosen.size} area${chosen.size === 1 ? "" : "s"}` : "Select at least one area"}
+                 </button>
+               </>}>
       {error && <Notice tone="error">{error}</Notice>}
-      <div className="flex flex-col gap-2">
+      <div className="flex flex-col gap-2.5">
         {items.map((item) => {
           const on = chosen.has(item.expertise);
           return (
             <button key={item.expertise} type="button" role="checkbox" aria-checked={on}
                     onClick={() => setChosen((s) => { const n = new Set(s); if (on) n.delete(item.expertise); else n.add(item.expertise); return n; })}
-                    className={cn("flex min-h-14 items-center gap-3 rounded-xl border px-4 text-left text-[15px] font-medium text-ink",
-                                  on ? "border-ink bg-surface-card" : "border-border-control bg-surface-card hover:bg-surface-subtle")}>
-              <span className={cn("flex size-5 shrink-0 items-center justify-center rounded-md border",
-                                  on ? "border-ink bg-ink text-surface-card" : "border-border-control")}>
-                {on && <CheckIcon size={13} />}
+                    className={cn("flex min-h-[60px] items-center gap-3.5 rounded-2xl border bg-surface-card px-4 text-left transition-colors",
+                                  on ? "border-ink shadow-card" : "border-border-subtle hover:border-border-control")}>
+              <span className={cn("flex size-[22px] shrink-0 items-center justify-center rounded-md border-[1.5px] transition-colors",
+                                  on ? "border-ink bg-ink text-surface-card" : "border-border-control bg-surface-card")}>
+                {on && <CheckIcon size={14} />}
               </span>
-              {item.title}
+              <span className="flex-1 text-[15px] font-medium text-ink">{item.title}</span>
+              <span className="rounded-pill bg-surface-subtle px-2 py-0.5 text-[11.5px] font-medium text-text-secondary">Suggested</span>
             </button>
           );
         })}
-        {!items.length && !error && <Notice tone="info">We couldn&apos;t suggest any yet. Go back and add a CV or a link.</Notice>}
+        {!items.length && !error && <Notice tone="info">We couldn&apos;t suggest any yet. Add a CV or a link and try again.</Notice>}
       </div>
-      <button type="button" disabled={busy || !chosen.size} onClick={() => void save()} className={primary}>
-        {busy ? <Spinner size={16} /> : "Continue"}
-      </button>
-      {!chosen.size && <p className="caption m-0 text-center text-text-muted">Select at least one area</p>}
-    </>
+    </StepFrame>
   );
 }
 
@@ -505,22 +544,27 @@ function TermsStep({ onDone }: { onDone: (e: Expert) => void }) {
   };
 
   return (
-    <>
-      <Heading title="One last thing" lead="Please read these before you sign up." />
+    <StepFrame step="Expertise" icon={<ShieldCheckIcon size={20} />} title="One last thing"
+               lead="Please read these before you sign up."
+               footer={<button type="button" disabled={busy || !accepted} onClick={() => void signUp()} className={primary}>
+                 {busy ? <Spinner size={16} /> : "Sign up as an expert"}
+               </button>}>
       <Card>
-        <a href={TERMS_URL} target="_blank" rel="noreferrer" className="text-[15px] font-medium text-ink underline underline-offset-2">Terms &amp; Conditions</a>
-        <a href={PRIVACY_URL} target="_blank" rel="noreferrer" className="text-[15px] font-medium text-ink underline underline-offset-2">Privacy Notice</a>
+        <DocLink href={TERMS_URL} title="Terms & Conditions" detail="How Wi works for experts" />
+        <Divider />
+        <DocLink href={PRIVACY_URL} title="Privacy Notice" detail="What we keep and why" />
       </Card>
-      <label className="flex cursor-pointer items-start gap-3 text-[15px] leading-6 text-ink">
-        <input type="checkbox" checked={accepted} onChange={(e) => setAccepted(e.target.checked)} className="mt-1 size-4 accent-[var(--ink)]" />
+      <label className="flex cursor-pointer items-start gap-3 rounded-2xl border border-border-subtle bg-surface-card p-4 text-[15px] leading-6 text-ink">
+        <span className={cn("mt-0.5 flex size-[22px] shrink-0 items-center justify-center rounded-md border-[1.5px]",
+                            accepted ? "border-ink bg-ink text-surface-card" : "border-border-control")}>
+          {accepted && <CheckIcon size={14} />}
+        </span>
+        <input type="checkbox" checked={accepted} onChange={(e) => setAccepted(e.target.checked)} className="sr-only" />
         I accept the Terms &amp; Conditions and have read the Privacy Notice
       </label>
-      <p className="caption m-0 text-text-muted">Signing up creates your expert account. Checking your credentials and publishing your profile are separate steps.</p>
+      <Hint icon={<LockIcon size={15} />}>Signing up creates your expert account. Checking your credentials and publishing your profile are separate steps.</Hint>
       {error && <Notice tone="error">{error}</Notice>}
-      <button type="button" disabled={busy || !accepted} onClick={() => void signUp()} className={primary}>
-        {busy ? <Spinner size={16} /> : "Sign up to Wi"}
-      </button>
-    </>
+    </StepFrame>
   );
 }
 
@@ -537,24 +581,81 @@ function FinishStep({ onDone }: { onDone: (e: Expert) => void }) {
 
 // --- Parts ------------------------------------------------------------------------
 
-function Heading({ title, lead }: { title: string; lead?: string }) {
+export function Card({ title, children }: { title?: string; children: ReactNode }) {
   return (
-    <div className="flex flex-col gap-2">
-      <h1 className="m-0 text-[26px] font-semibold leading-8 tracking-[-0.01em] text-ink">{title}</h1>
-      {lead && <p className="m-0 text-[15px] leading-6 text-text-secondary">{lead}</p>}
+    <div className="flex flex-col gap-3 rounded-2xl border border-border-subtle bg-surface-card p-4 sm:p-5">
+      {title && <h2 className="m-0 text-[13px] font-semibold uppercase tracking-[0.04em] text-text-muted">{title}</h2>}
+      {children}
     </div>
   );
 }
 
-function Card({ children }: { children: ReactNode }) {
-  return <div className="flex flex-col gap-3 rounded-2xl border border-border-subtle bg-surface-card p-5">{children}</div>;
+export function Row({ icon, title, detail, end }: { icon: ReactNode; title: ReactNode; detail?: ReactNode; end?: ReactNode }) {
+  return (
+    <div className="flex items-center gap-3">
+      <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-surface-subtle text-ink">{icon}</span>
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="truncate text-[15px] font-medium text-ink">{title}</span>
+        {detail && <span className="min-w-0 truncate text-[13px] text-text-secondary">{detail}</span>}
+      </span>
+      {end}
+    </div>
+  );
 }
 
-function Note({ children }: { children: ReactNode }) {
-  return <p className="m-0 rounded-xl bg-surface-subtle px-4 py-3 text-[13px] leading-5 text-text-secondary">{children}</p>;
+function Choice({ icon, title, detail, onClick, busy }: { icon: ReactNode; title: string; detail: string; onClick: () => void; busy?: boolean }) {
+  return (
+    <button type="button" onClick={onClick} disabled={busy}
+            className="flex min-h-[72px] items-center gap-3.5 rounded-2xl border border-border-subtle bg-surface-card px-4 text-left transition-colors hover:border-ink disabled:opacity-60">
+      <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-surface-subtle text-ink">{busy ? <Spinner size={16} /> : icon}</span>
+      <span className="flex flex-1 flex-col">
+        <span className="text-[15px] font-medium text-ink">{title}</span>
+        <span className="text-[13px] text-text-secondary">{detail}</span>
+      </span>
+      <ChevronRightIcon size={18} className="text-text-muted" />
+    </button>
+  );
 }
 
-function Notice({ tone, children }: { tone: "error" | "info"; children: ReactNode }) {
+function DocLink({ href, title, detail }: { href: string; title: string; detail: string }) {
+  return (
+    <a href={href} target="_blank" rel="noreferrer" className="no-underline">
+      <Row icon={<FileTextIcon size={18} />} title={title} detail={detail} end={<ExternalLinkIcon size={16} className="text-text-muted" />} />
+    </a>
+  );
+}
+
+function SiteBadge({ label }: { label: string }) {
+  const known: Record<string, string> = { LinkedIn: "in", Medium: "M", GitHub: "GH", X: "X", YouTube: "▶" };
+  return <span className="text-[13px] font-bold">{known[label] ?? label.slice(0, 1).toUpperCase()}</span>;
+}
+
+function IconButton({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
+  return (
+    <button type="button" aria-label={label} onClick={onClick}
+            className="flex size-9 shrink-0 items-center justify-center rounded-lg text-text-muted hover:bg-surface-subtle hover:text-ink">
+      {children}
+    </button>
+  );
+}
+
+export function Check() {
+  return <span className="flex size-6 items-center justify-center rounded-full bg-success text-white"><CheckIcon size={14} /></span>;
+}
+
+function Divider() {
+  return <div className="h-px bg-border-subtle" />;
+}
+
+export function Hint({ icon, children }: { icon: ReactNode; children: ReactNode }) {
+  return (
+    <p className="m-0 flex gap-2.5 rounded-xl bg-surface-subtle px-4 py-3 text-[13px] leading-5 text-text-secondary">
+      <span className="mt-0.5 shrink-0 text-text-muted">{icon}</span>{children}
+    </p>
+  );
+}
+
+export function Notice({ tone, children }: { tone: "error" | "info"; children: ReactNode }) {
   return (
     <p role={tone === "error" ? "alert" : undefined}
        className={cn("m-0 rounded-xl px-4 py-3 text-[14px] leading-5", tone === "error" ? "bg-warning-tint text-danger-text" : "bg-surface-subtle text-text-secondary")}>
@@ -564,12 +665,12 @@ function Notice({ tone, children }: { tone: "error" | "info"; children: ReactNod
 }
 
 function Centre({ children }: { children: ReactNode }) {
-  return <div className="flex min-h-[50vh] flex-col items-center justify-center gap-3 text-center">{children}</div>;
+  return <div className="flex min-h-[40vh] flex-col items-center justify-center gap-3 text-center">{children}</div>;
 }
 
 function Field({ label, value, onChange, autoComplete }: { label: string; value: string; onChange: (v: string) => void; autoComplete: string }) {
   return (
-    <label className="flex flex-col gap-1.5 text-[13px] font-medium text-ink">
+    <label className="flex flex-col gap-1.5 text-[13px] font-medium text-text-secondary">
       {label}
       <input value={value} onChange={(e) => onChange(e.target.value)} autoComplete={autoComplete}
              className="h-12 rounded-xl border border-border-control bg-surface-card px-3.5 text-[15px] font-normal text-ink outline-none focus:border-ink" />
@@ -580,10 +681,10 @@ function Field({ label, value, onChange, autoComplete }: { label: string; value:
 function Avatar({ url, initials }: { url: string | null; initials: string }) {
   if (url) {
     // eslint-disable-next-line @next/next/no-img-element -- a Google photo URL
-    return <img src={url} alt="" width={88} height={88} referrerPolicy="no-referrer" className="size-[88px] shrink-0 rounded-pill object-cover" />;
+    return <img src={url} alt="" width={72} height={72} referrerPolicy="no-referrer" className="size-[72px] shrink-0 rounded-full object-cover ring-4 ring-surface-subtle" />;
   }
   return (
-    <span aria-hidden="true" className="flex size-[88px] shrink-0 items-center justify-center rounded-pill bg-surface-subtle text-[30px] font-semibold text-text-secondary">
+    <span aria-hidden="true" className="flex size-[72px] shrink-0 items-center justify-center rounded-full bg-ink text-[24px] font-semibold text-surface-card ring-4 ring-surface-subtle">
       {initials}
     </span>
   );

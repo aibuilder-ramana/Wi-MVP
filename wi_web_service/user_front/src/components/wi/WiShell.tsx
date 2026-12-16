@@ -53,6 +53,7 @@ const TITLES: Record<string, string> = {
   "/connectors": "Connectors",
   "/channels": "Channels",
   "/settings": "Settings",
+  "/expert-signup": "Become an expert",
 };
 
 function titleOf(pathname: string): string {
