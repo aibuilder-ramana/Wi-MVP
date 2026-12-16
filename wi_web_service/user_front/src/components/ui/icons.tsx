@@ -21,12 +21,16 @@ import {
   ChevronRight,
   Clock,
   EllipsisVertical,
+  ExternalLink,
+  FileText,
+  Globe,
   Folder,
   IdCard,
   Info,
   Landmark,
   Link,
   Lock,
+  MapPin,
   LogIn,
   LogOut,
   Mail,
@@ -127,3 +131,7 @@ export const PlugIcon = wi(Plug);
 export const SmartphoneIcon = wi(Smartphone);
 export const PanelLeftCloseIcon = wi(PanelLeftClose);
 export const PanelLeftOpenIcon = wi(PanelLeftOpen);
+export const MapPinIcon = wi(MapPin);
+export const FileTextIcon = wi(FileText);
+export const ExternalLinkIcon = wi(ExternalLink);
+export const GlobeIcon = wi(Globe);
