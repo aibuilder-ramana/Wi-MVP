@@ -2,8 +2,10 @@
 
 Merging happens when the website learns that two accounts are one person:
 
-- a guest (the free messages before signing in) signs in with a Google
-  account that already has a Wi account: the guest folds into it;
+- a guest (the free messages before signing up) signs in with a WhatsApp
+  number (or Google account) that already has a Wi account: the guest folds
+  into it, and its web chat continues the account's latest web chat (owner,
+  2026-12-16: the free messages are appended, never a separate chat);
 - a Google-signed-in account registers a WhatsApp number that already has a
   Wi account (someone who used Wi on WhatsApp first): the Google account
   folds into the WhatsApp one, which keeps its number, reminders and history.
@@ -11,7 +13,10 @@ Merging happens when the website learns that two accounts are one person:
 merge(from, into):
 
 1. The conversation: the words of `from`'s thread (the user's and Wi's,
-   with their times) are added at the end of `into`'s thread.
+   with their times) are added at the end of `into`'s thread. A guest's web
+   chats are added the same way to the end of `into`'s latest web chat, and
+   then removed (_fold_guest_web_chats); `into` without a web chat simply
+   takes them over (step 2).
 2. The rows: every row that points at `from` through a foreign key to
    users.id is moved to `into`. A row that would collide with one `into`
    already has (a unique constraint) stays behind and goes with `from`.
@@ -38,6 +43,7 @@ from wi_super_root.agent.graph import append_to_thread
 from wi_super_root.agent.memory.chat import messages as thread_messages
 from wi_super_root.agent.memory.chat import threads
 from wi_super_root.agent.memory.chat import window as memory_context
+from wi_super_root.agent.memory.chat.checkpoints import get_checkpointer
 
 logger = logging.getLogger("wi_super_root.accounts")
 
@@ -78,6 +84,49 @@ async def _thread_words(from_id: uuid.UUID) -> list[BaseMessage]:
         message.id = thread_messages.stamped_id(e.at)
         words.append(message)
     return words
+
+
+async def _words_of(thread_id: str) -> list[BaseMessage]:
+    """The words of one conversation (user's and Wi's, with their times)."""
+    from wi_super_root.agent.graph import get_agent_graph  # noqa: PLC0415 - the graph only when merging
+
+    words: list[BaseMessage] = []
+    for e in memory_context.exchanges(await memory_context.load_thread(get_agent_graph(), thread_id)):
+        message = thread_messages.user_message(e.text) if e.role == "user" else thread_messages.assistant_message(e.text)
+        message.id = thread_messages.stamped_id(e.at)
+        words.append(message)
+    return words
+
+
+async def _fold_guest_web_chats(from_id: uuid.UUID, into_id: uuid.UUID) -> int:
+    """A guest's web chats, appended in order to the end of `into`'s latest
+    web chat, which then opens first; the guest's chats are removed. Returns
+    how many messages were added (0: `into` has no web chat - the guest's
+    chats move over as they are, with the other rows)."""
+    from wi_super_root.agent.graph import get_agent_graph  # noqa: PLC0415 - the graph only when merging
+
+    async with db_manager.session() as session:
+        target = (await session.execute(text(
+            "SELECT id FROM problems WHERE user_id = :u AND channel = 'web' ORDER BY last_message_at DESC LIMIT 1"),
+            {"u": into_id})).scalar()
+        chats = (await session.execute(text(
+            "SELECT id FROM problems WHERE user_id = :u AND channel = 'web' ORDER BY created_at"),
+            {"u": from_id})).scalars().all()
+    if target is None or not chats:
+        return 0
+    words: list[BaseMessage] = []
+    for chat in chats:
+        words += await _words_of(threads.web_thread(chat))
+    if words:
+        graph = get_agent_graph()
+        await graph.aupdate_state({"configurable": {"thread_id": threads.web_thread(target)}}, {"messages": words})
+    for chat in chats:
+        await get_checkpointer().adelete_thread(threads.web_thread(chat))
+    async with db_manager.session() as session:
+        await session.execute(text("DELETE FROM problems WHERE id = ANY(:ids)"), {"ids": list(chats)})
+        await session.execute(text("UPDATE problems SET last_message_at = now() WHERE id = :t"), {"t": target})
+        await session.commit()
+    return len(words)
 
 
 async def _move_rows(from_id: uuid.UUID, into_id: uuid.UUID) -> dict[str, int]:
@@ -156,6 +205,7 @@ async def merge(from_id: uuid.UUID, into_id: uuid.UUID) -> dict[str, Any]:
     words = await _thread_words(from_id)
     if words:
         await append_to_thread(into_id, target.phone_number or "", words)
+    folded = await _fold_guest_web_chats(from_id, into_id) if is_guest(source) else 0
     moved = await _move_rows(from_id, into_id)
     await _copy_identity(from_id, into_id)
 
@@ -165,8 +215,8 @@ async def merge(from_id: uuid.UUID, into_id: uuid.UUID) -> dict[str, Any]:
         source = await session.get(User, from_id)
     await delete_account_everywhere(source, None)
     logger.info("accounts merged", extra={"from_user_id": str(from_id), "into_user_id": str(into_id),
-                                          "messages": len(words), "moved": moved})
-    return {"status": "merged", "messages": len(words), "moved": moved}
+                                          "messages": len(words), "web_messages": folded, "moved": moved})
+    return {"status": "merged", "messages": len(words), "web_messages": folded, "moved": moved}
 
 
 async def sweep_guests(now: datetime | None = None) -> int:

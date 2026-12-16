@@ -258,7 +258,8 @@ def test_the_no_number_reminder_case_runs_as_a_number_less_account():
 
     case = next(c for c in evals.CASES if c.name == "no_number_reminder_asks_for_whatsapp")
     assert [t.from_number for t in case.turns] == [""]
-    assert all(t.from_number == evals.FROM_NUMBER for c in evals.CASES if c is not case for t in c.turns)
+    # The visitor cases (website guests, test_visitor_agent.py) are number-less too.
+    assert all(t.from_number == evals.FROM_NUMBER for c in evals.CASES if c is not case for t in c.turns if not t.visitor)
 
 
 def test_the_web_linkedin_case_runs_as_a_website_turn():
@@ -267,4 +268,5 @@ def test_the_web_linkedin_case_runs_as_a_website_turn():
     case = next(c for c in evals.CASES if c.name == "linkedin_prompt_on_the_web_stays_on_the_web")
     assert [t.web for t in case.turns] == [True]
     assert case.turns[0].expect_any_of == ["career_context"]
-    assert all(not t.web for c in evals.CASES if c is not case for t in c.turns)
+    # The visitor cases (website guests, test_visitor_agent.py) are website turns too.
+    assert all(not t.web for c in evals.CASES if c is not case for t in c.turns if not t.visitor)

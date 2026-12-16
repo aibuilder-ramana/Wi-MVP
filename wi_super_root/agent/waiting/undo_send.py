@@ -102,6 +102,16 @@ async def send_due(action_id: uuid.UUID, now: datetime | None = None) -> str | N
             return None
         text, _ = await _executors()[KIND](claimed, session, claimed.user_id)
         user_id, from_number = claimed.user_id, str(claimed.payload.get("from_number") or "")
+        if claimed.status == PendingActionStatus.PENDING:
+            # Not sent (Google disconnected, no permission to send...): the
+            # user is told why once. Left waiting, the sweep sent that
+            # message again every minute (live 2026-12-16).
+            claimed.status = PendingActionStatus.CANCELLED
+            claimed.payload = {**(claimed.payload or {}), "failed": True}
+            await session.commit()
+            telemetry.email_undo.add(1, {"outcome": "failed"})
+            await _tell(user_id, from_number, text)
+            return text
     telemetry.email_undo.add(1, {"outcome": "sent"})
     await _tell(user_id, from_number, text)
     return text

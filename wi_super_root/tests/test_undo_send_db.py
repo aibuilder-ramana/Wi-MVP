@@ -129,3 +129,22 @@ async def test_with_the_window_off_a_yes_sends_at_once(db, world, monkeypatch):
     item = await _draft(db, user_id)
     text, _ = await drafts.carry_out(_config(user_id), pa.ref(item))
     assert text == "Sent the email to a@b.test." and world.sent == [item.id] and world.timers == []
+
+
+async def test_a_send_that_fails_tells_the_user_once_and_is_never_retried(db, world, monkeypatch):
+    """Live 2026-12-16: with no Google the send returned the connect prompt but
+    left the email waiting, so the minute sweep sent the prompt again and again."""
+    async def not_connected(action, session, user_id):
+        return "Connect your Google account so Wi can read your email and calendar.", None
+
+    monkeypatch.setattr(drafts, "_executors", lambda: {"send_email": not_connected})
+    user_id = await add_user(db)
+    item = await _draft(db, user_id)
+    await drafts.carry_out(_config(user_id), pa.ref(item))
+    later = datetime.now(UTC) + timedelta(seconds=2)
+
+    assert await undo_send.sweep(later) == 1
+    assert await undo_send.sweep(later + timedelta(minutes=1)) == 0          # not again
+    assert world.told == ["Connect your Google account so Wi can read your email and calendar."]
+    row = await _row(db, item)
+    assert row.status == PendingActionStatus.CANCELLED and row.payload["failed"] is True
