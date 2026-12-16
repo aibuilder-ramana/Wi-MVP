@@ -18,7 +18,7 @@ carries out the Plan.
     a likely answer's button on a question            that answer, as if typed
     show it again                                     the item once more, with its buttons
     thanks, ok, hi                                    a short reply
-    rubbish                                           "Sorry, I didn't get that..."
+    rubbish                                           the agent, which has the conversation
     a change to a draft, a new request                the agent, with the message as it is
 """
 import logging
@@ -43,7 +43,6 @@ from wi_super_root.whatsapp.reply import AgentReply, OutboundMessage
 
 logger = logging.getLogger("wi_super_root.agent.reply.handle")
 
-RUBBISH = "Sorry, I didn't get that - what can I help with?"
 ACK = "Anytime!"
 JUST_SUGGEST_DETAILS = "The user said just suggest: assume anything that's missing and say what you assumed."
 # The words a tap stands for, written to the chat as the user's message.
@@ -440,7 +439,11 @@ async def _not_an_answer(decision: Decision, items: Sequence[Item], user_id: uui
     if decision.decision == "ack":
         return Plan(reply=_text(decision.reply or ACK), tool="ack")
     if decision.decision == "rubbish":
-        return Plan(reply=_text(RUBBISH), tool="rubbish")
+        # The agent, with the conversation: "send now" after an email that
+        # was waiting for Google was read as rubbish and answered "Sorry, I
+        # didn't get that" in code (live 2026-12-16). What looks like nothing
+        # alone often means something after what was said before.
+        return Plan()
     if decision.decision == "modify":
         return Plan(replaces=decision.item)
     return Plan()

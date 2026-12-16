@@ -83,9 +83,10 @@ async def test_a_sure_new_request_goes_to_the_agent(store):
 async def test_thanks_and_rubbish_never_ask(store):
     (ravi,) = _emails(store, "ravi")
     items = pending.as_items([ravi])
-    for decision in (confirm.Decision("ack", reply="Anytime!", sure=40), confirm.Decision("rubbish", sure=30)):
-        plan = await reply_handle.for_decision(decision, items, USER, CONFIG, "ok")
-        assert plan.tool in ("ack", "rubbish")
+    plan = await reply_handle.for_decision(confirm.Decision("ack", reply="Anytime!", sure=40), items, USER, CONFIG, "ok")
+    assert plan.tool == "ack"
+    plan = await reply_handle.for_decision(confirm.Decision("rubbish", sure=30), items, USER, CONFIG, "send now")
+    assert plan.agent_runs and plan.reply is None                        # the agent, never a "which one?" question
 
 
 async def test_with_nothing_waiting_nothing_is_asked(store):
