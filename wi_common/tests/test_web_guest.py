@@ -151,7 +151,7 @@ def test_a_member_chats_as_before(live_db, client, super_root, guests_on):  # no
     asha = live_db.user(name="Asha", email="asha@example.com")
     member = sign_in(client, asha.id)
     assert member.get("/api/chat/me").json() == {"kind": "member", "name": "Asha", "free_left": None,
-                                                 "has_whatsapp": False}
+                                                 "has_whatsapp": False, "is_expert": False}
     for _ in range(5):
         assert _send(member).status_code == 200
     assert set(_sent_as(super_root)) == {str(asha.id)}
@@ -280,7 +280,8 @@ def test_a_guest_signing_up_with_a_new_whatsapp_number_becomes_it(live_db, clien
     assert account.phone_number == "+918000000021"
     assert "guest" not in account.preferences and "guest_messages" not in account.preferences
     assert account.timezone == "Asia/Kolkata"
-    assert client.get("/api/chat/me").json() == {"kind": "member", "name": None, "free_left": None, "has_whatsapp": True}
+    assert client.get("/api/chat/me").json() == {"kind": "member", "name": None, "free_left": None, "has_whatsapp": True,
+                                                 "is_expert": False}
     assert not [c for c in super_root if c.url.path == "/internal/accounts/merge"]
     _send(client)
     assert set(_sent_as(super_root)) == {guest_id}       # chats on, no limit, as the same account

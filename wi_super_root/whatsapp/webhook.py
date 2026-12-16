@@ -30,6 +30,7 @@ from typing import Any, Dict, List, Optional, TypeVar
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
 from fastapi.responses import PlainTextResponse
 
+from wi_common import whatsapp_verify
 from wi_common.config import get_settings as get_data_access_settings
 from wi_common.db.models import User
 from wi_common.db.session import db_manager
@@ -46,7 +47,7 @@ from wi_super_root.agent.tools.reminders import reminders_tool
 from wi_super_root.agent.waiting import open_items
 from wi_super_root.config import get_settings
 from wi_super_root.onboarding import WELCOME_BUTTON_QUERIES
-from wi_super_root.whatsapp import inbound
+from wi_super_root.whatsapp import inbound, verify_ref
 from wi_super_root.whatsapp.cards import expert_template
 from wi_super_root.whatsapp.cards.carousel_cards import build_circle_cards, build_expert_cards, expert_page_url
 from wi_super_root.whatsapp.reply import AgentReply, OutboundMessage
@@ -515,6 +516,10 @@ async def _handle_tap(delivery: _Delivery) -> None:
 async def _handle_text(delivery: _Delivery, body: str) -> None:
     """A typed message: a link code, a deadline answer, or a question for the agent."""
     from_number, message_id, plumbing = delivery.from_number, delivery.message_id, delivery.plumbing
+    if (ref := whatsapp_verify.ref_in(body)) is not None:
+        # "Hi Wi! Ref 7K4M-2QXD": the website's number check (expert sign-up), not a question.
+        _schedule(delivery.background_tasks, plumbing, message_id, verify_ref.handle, from_number, ref)
+        return
     link_token_match = _LINK_TOKEN_RE.search(body)
     if link_token_match:
         # Likely a demo.getwi.app linking message ("Hi Wi, connect my

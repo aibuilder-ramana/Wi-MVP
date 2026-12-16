@@ -19,7 +19,7 @@ from fastapi.testclient import TestClient
 from wi_common.security.whatsapp_signing import mint_token
 from wi_meta import Sent
 from wi_web_service import main
-from wi_web_service.auth import guest, invites, otp, session, store
+from wi_web_service.auth import guest, invites, otp, phone_signin, session, store
 from wi_web_service.config import get_settings
 
 PHONE = "+918000000001"
@@ -161,6 +161,7 @@ def test_the_per_ip_limit_covers_every_public_auth_route(client, users, monkeypa
 def existing_user(monkeypatch, users):
     monkeypatch.setattr(main, "find_user_by_phone", AsyncMock(return_value=users[USER_ID]))
     monkeypatch.setattr(guest, "find_user_by_phone", AsyncMock(return_value=users[USER_ID]))
+    monkeypatch.setattr(phone_signin, "find_user_by_phone", AsyncMock(return_value=users[USER_ID]))
     return users[USER_ID]
 
 
@@ -229,6 +230,7 @@ def test_codes_are_random_and_a_new_one_replaces_the_last(client, existing_user,
 
 def test_a_new_number_cannot_sign_up_when_signups_are_closed(client, users, monkeypatch):
     monkeypatch.setattr(main, "find_user_by_phone", AsyncMock(return_value=None))
+    monkeypatch.setattr(phone_signin, "find_user_by_phone", AsyncMock(return_value=None))
     monkeypatch.setattr(invites, "resolve_inviter", AsyncMock(side_effect=invites.SignupNotAllowed("invite needed")))
     adopt = AsyncMock()
     monkeypatch.setattr(guest, "adopt_or_merge", adopt)
