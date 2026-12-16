@@ -18,7 +18,6 @@ import {
   PlugIcon,
   SettingsIcon,
   SmartphoneIcon,
-  UsersIcon,
   cn,
 } from "@/components/ui";
 import { signOut, type ChatMe } from "@/lib/api/wi";
@@ -32,7 +31,7 @@ import { WaitingProvider } from "./WaitingContext";
 
 // The rest of the app, at the bottom of the menu (they need an account).
 const NAV = [
-  { href: "/circle", label: "Circle Intelligence", Icon: UsersIcon },
+  // Circle Intelligence hidden for now (owner, 2026-12-17); the page stays at /circle.
   { href: "/connectors", label: "Connectors", Icon: PlugIcon },
   { href: "/channels", label: "Channels", Icon: SmartphoneIcon },
   { href: "/settings", label: "Settings", Icon: SettingsIcon },
