@@ -12,7 +12,7 @@ import { buttonPrimary, buttonSecondary } from "@/components/wi/parts";
 import { useWaiting } from "@/components/wi/WaitingContext";
 import { ApiError } from "@/lib/api/client";
 import { getWiHistory, sendToWi, type ExpertCard, type WiButton } from "@/lib/api/wi";
-import { SIGN_UP_BUTTON_ID, WhatsAppSignUp, openSignUp } from "@/components/wi/WhatsAppSignUp";
+import { SIGN_UP_BUTTON_ID, SignUpTerms, WhatsAppSignUp, openSignUp } from "@/components/wi/WhatsAppSignUp";
 import { EXPERT_CHATS_CHANGED, expertChatHref } from "@/lib/api/experts";
 import { isMember, useChatter } from "@/components/wi/ChatterContext";
 
@@ -528,20 +528,15 @@ function SendButton({ disabled }: { disabled: boolean }) {
 /** Out of free messages (or straight away when there are none): sign up with WhatsApp here; the message waits in the box. */
 function SignInCard() {
   return (
-    <div className="flex flex-col gap-3.5 rounded-xl border border-border-subtle bg-surface-card p-5">
-      <h2 className="h3 m-0 text-[15px]">Sign up with WhatsApp to keep chatting</h2>
-      <p className="caption m-0 text-text-secondary">
-        It&apos;s free. Your chat so far stays with you, and your message will be waiting.
-      </p>
-      <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
-        {["Same Wi here and on WhatsApp", "Reminders, email and calendar once you sign up", "Talk to experts"].map((t) => (
-          <li key={t} className="caption flex items-center gap-2 text-text-secondary">
-            <CheckIcon size={14} className="text-success" />
-            {t}
-          </li>
-        ))}
-      </ul>
+    <div className="flex w-full max-w-[440px] flex-col gap-4 self-center rounded-2xl border border-border-subtle bg-surface-card px-6 pb-5 pt-6 shadow-card">
+      <div className="flex flex-col gap-1">
+        <h2 className="m-0 text-[17px] font-semibold leading-6 text-ink">Continue with WhatsApp</h2>
+        <p className="m-0 text-[13.5px] leading-5 text-text-secondary">
+          Sign up or sign in to keep chatting. It&apos;s free, and your conversation so far is kept.
+        </p>
+      </div>
       <WhatsAppSignUp />
+      <SignUpTerms />
     </div>
   );
 }
