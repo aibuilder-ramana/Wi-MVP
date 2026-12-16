@@ -31,7 +31,6 @@ from wi_common.security.gate import NO_EXPERT_YET
 from wi_common.security.service_auth import service_headers
 
 from ..auth import guest, rate_limit
-from ..auth.google_signin import signin_available
 from ..auth.session import get_signed_in_user_or_none
 from ..config import get_settings
 from ..expert_gate import suggest as expert_cards
@@ -76,12 +75,13 @@ async def _call(method: str, path: str, timeout: float, payload: dict[str, Any] 
 
 
 SIGN_IN_REQUIRED = {"code": "sign_in_required",
-                    "message": "Sign in or sign up with Google to chat with Wi - it's free."}
+                    "message": "Sign up with your WhatsApp number to keep chatting with Wi - it's free."}
 
 
 def _visitors_see_the_chat() -> bool:
-    """A visitor gets the chat page (empty) whenever Google sign-in is on; sending needs an account."""
-    return signin_available()
+    """A visitor always gets the chat page: free messages while guests are
+    on, then (or straight away) sign up with the WhatsApp code."""
+    return True
 
 
 def _client_ip(request: Request) -> str:
@@ -116,7 +116,7 @@ async def send_message(body: SendRequest, request: Request, response: Response) 
     user, is_guest = await _chatter(request)
     if user is None:
         if not guest.guests_on():
-            # No free messages: sign in (or sign up) with Google first - the page asks.
+            # No free messages: sign up with WhatsApp first - the page asks.
             raise HTTPException(status_code=403 if _visitors_see_the_chat() else 401,
                                 detail=SIGN_IN_REQUIRED if _visitors_see_the_chat() else "Not signed in")
         try:
