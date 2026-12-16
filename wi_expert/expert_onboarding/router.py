@@ -428,12 +428,18 @@ async def set_about_you(body: AboutYouIn, user: User = CurrentUser) -> ExpertOut
 @router.put("/main-expertise", response_model=ExpertOut)
 async def set_main_expertise(body: MainExpertiseIn, user: User = CurrentUser) -> ExpertOut:
     """The main expertise the expert named after skipping About you (D42 v2).
-    Lives in about_you, so no migration; a new source still resets it."""
+    Lives in about_you, so no migration; a new source still resets it.
+    v2 no longer shows About you, so naming it without an answer marks About
+    you as skipped (verification and the profile read it that way)."""
     if not get_settings().app.expert_onboarding_v2_enabled:
         raise HTTPException(status_code=404, detail="Not Found")
     async with db_manager.session() as session:
         expert = await _expert_of(session, user, lock=True)
-        expert.about_you = {**(expert.about_you or {}), "main_expertise": body.items}
+        current = expert.about_you or {}
+        about = {"answer": "", "input_mode": None, "ideas": [], **current, "main_expertise": body.items}
+        if not about.get("answer"):
+            about["skipped"] = True
+        expert.about_you = about
         expert.updated_at = datetime.now(UTC)
         return await _out(session, expert)
 

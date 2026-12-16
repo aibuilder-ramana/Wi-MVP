@@ -11,6 +11,8 @@ export function actionTarget(action: NextAction, expert: ExpertOut | null): Step
     case "add_source":
       return "linkedin";
     case "about_you":
+      // v2 has no About you: the server asks for the main expertise instead.
+      if (expert?.features?.onboarding_v2) return "expertise";
       return expert?.about_you?.ideas?.length ? "about-you" : "reading";
     case "main_expertise":
       return "expertise";
@@ -47,7 +49,10 @@ export function canVisit(slug: StepSlug, expert: ExpertOut): boolean {
   if (slug === "twin" && !expert.features?.twin_training) return false;
   // "Later" on the optional twin round goes straight to the end.
   if (slug === "ready" && target === "twin") return true;
-  return stepIndex(slug, expert.features) <= stepIndex(target, expert.features);
+  const index = stepIndex(slug, expert.features);
+  // A screen that isn't part of this flow (e.g. About you in v2) can't be visited.
+  if (index === -1) return false;
+  return index <= stepIndex(target, expert.features);
 }
 
 /** The screen after this one, when the server still allows it. */

@@ -126,12 +126,10 @@ def test_the_v2_chain_from_google_to_the_expert_area(live_db, client, stack):  #
 
     # 2. LinkedIn: one of the guesses.
     me = client.put("/api/me/expert/source", json={"kind": "linkedin", "linkedin_url": me["linkedin_guesses"][0]}).json()
-    assert me["next_action"] == "about_you"
+    assert me["next_action"] == "main_expertise"
 
-    # 3. About you with the main expertise in the answer: the headline comes from it.
-    assert client.post("/api/me/expert/ai/ideas").status_code == 200
-    me = client.put("/api/me/expert/about-you",
-                    json={"answer": "Veterinary medicine for dogs.", "input_mode": "text"}).json()
+    # 3. The main expertise (no About you in v2): the headline comes from it.
+    me = client.put("/api/me/expert/main-expertise", json={"items": ["Veterinary medicine"]}).json()
     assert me["next_action"] == "review_profile"
 
     # 4. Profile and expertises: nothing about credentials or verification.
