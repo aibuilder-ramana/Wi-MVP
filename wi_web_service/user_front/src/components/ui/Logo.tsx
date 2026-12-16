@@ -11,28 +11,18 @@ export function Logo({ size = 28, className, alt = "Wi" }: { size?: number; clas
   return <Image src={logo} alt={alt} width={size} height={size} className={className} priority />;
 }
 
-/** The calm look's wordmark: "Wi" in the text colour with the logo's green dot. */
-export function Wordmark({ size = 19, className }: { size?: number; className?: string }) {
-  return (
-    <span
-      className={`inline-flex items-baseline font-bold text-ink ${className ?? ""}`}
-      style={{ fontSize: size, letterSpacing: "-0.04em", lineHeight: 1 }}
-    >
-      Wi
-      <i aria-hidden="true" className="ml-0.5 inline-block size-1.5 rounded-pill bg-brand-green" />
-    </span>
-  );
+/** The menu's mark: the Wi logo (owner, 2026-12-16: the logo, not the letters "Wi"). */
+export function Wordmark({ size = 20, className }: { size?: number; className?: string }) {
+  return <Logo size={size} className={className} />;
 }
 
-/** Wi beside its messages: a dark circle with "Wi", so its answers read apart from the user's. */
+/** Wi beside its messages: the logo in a round frame, so its answers read apart from the user's. */
 export function WiAvatar({ size = 28, className }: { size?: number; className?: string }) {
   return (
-    <span
-      aria-hidden="true"
-      className={`inline-flex shrink-0 items-center justify-center rounded-pill bg-ink font-semibold text-white ${className ?? ""}`}
-      style={{ width: size, height: size, fontSize: Math.round(size * 0.43), letterSpacing: "-0.03em" }}
-    >
-      Wi
+    <span aria-hidden="true"
+          className={`inline-flex shrink-0 items-center justify-center overflow-hidden rounded-pill bg-surface-card ring-1 ring-border-subtle ${className ?? ""}`}
+          style={{ width: size, height: size }}>
+      <Logo size={Math.round(size * 0.62)} alt="" />
     </span>
   );
 }

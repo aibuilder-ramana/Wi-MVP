@@ -56,6 +56,10 @@ export type ChatMe = {
   name: string | null;
   free_left: number | null;
   has_whatsapp: boolean;
+  /** Their Google photo, when Google gave one (owner, 2026-12-16). */
+  avatar_url?: string | null;
+  /** Colours the generated avatar when there is no photo. */
+  avatar_seed?: string;
   /** Has an expert profile: the menu offers the Expert view (owner, 2026-12-16). */
   is_expert?: boolean;
 };

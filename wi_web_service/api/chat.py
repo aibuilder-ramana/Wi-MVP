@@ -111,6 +111,10 @@ async def who(request: Request) -> dict[str, Any]:
     return {"kind": "guest" if is_guest else "member", "name": None if is_guest else user.name,
             "free_left": guest.free_left(user) if is_guest else None,
             "has_whatsapp": bool(user.phone_number),
+            # Beside their messages: their Google photo when Google gave one,
+            # else a generated avatar coloured by avatar_seed (owner, 2026-12-16).
+            "avatar_url": None if is_guest else user.avatar_url,
+            "avatar_seed": user.id.hex[:8],
             # The menu's Expert view / User view switch (owner, 2026-12-16).
             "is_expert": False if is_guest else await _is_expert(user.id)}
 
@@ -151,7 +155,10 @@ async def send_message(body: SendRequest, request: Request, response: Response) 
         reply["free_left"] = max(guest.free_left(user) - 1, 0)   # `user` was read before this message counted
     # The answer as the history keeps it (no test note under it), else the last message.
     stored = str(reply.pop("answer", "") or "").strip()
-    if not is_guest and recommend:
+    # Visitors too (owner, 2026-12-16: a visitor's researched answer showed
+    # neither a card nor "no expert yet"); their card's buttons ask them to
+    # sign up first, and the card and its chat move with them into the account.
+    if recommend:
         await _attach_card(reply, user, question, stored)
     return reply
 
@@ -168,9 +175,9 @@ async def replay(request: Request) -> dict[str, Any]:
 
 
 async def _attach_card(reply: dict[str, Any], user: User, question: str, stored: str = "") -> None:
-    """A member's answer may come with one listed expert who fits (wi-expert
-    decides, expert_gate/suggest.py), shown under the last message. Never
-    for guests: talking to an expert needs an account."""
+    """An answer may come with one listed expert who fits (wi-expert decides,
+    expert_gate/suggest.py), shown under the last message - for visitors too:
+    the card's buttons ask them to sign up before the chat opens."""
     messages = [m for m in reply.get("messages") or [] if isinstance(m, dict)]
     # Keyed by the answer's text as the history shows it, so the history finds
     # the card again after a reload (a test note sent after it is not kept).
@@ -224,12 +231,11 @@ async def get_messages(request: Request, conversation: uuid.UUID | None = None) 
     path = f"messages/{user.id}" + (f"?chat={conversation}" if conversation else "")
     history = await _call("GET", path, READ_TIMEOUT_SECONDS)
     history["messages"] = _fold_notes(list(history.get("messages") or []))
-    if not guest.is_guest(user):
-        cards = await expert_cards.cards_by_digest(user.id)
-        if cards:
-            for message in history.get("messages") or []:
-                if message.get("role") == "wi" and (card := cards.get(expert_cards.answer_digest(str(message.get("text") or "")))):
-                    message["expert"] = expert_cards.card_json(card)
+    cards = await expert_cards.cards_by_digest(user.id)
+    if cards:
+        for message in history.get("messages") or []:
+            if message.get("role") == "wi" and (card := cards.get(expert_cards.answer_digest(str(message.get("text") or "")))):
+                message["expert"] = expert_cards.card_json(card)
     return history
 
 

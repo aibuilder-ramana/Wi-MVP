@@ -151,7 +151,8 @@ def test_a_member_chats_as_before(live_db, client, super_root, guests_on):  # no
     asha = live_db.user(name="Asha", email="asha@example.com")
     member = sign_in(client, asha.id)
     assert member.get("/api/chat/me").json() == {"kind": "member", "name": "Asha", "free_left": None,
-                                                 "has_whatsapp": False, "is_expert": False}
+                                                 "has_whatsapp": False, "avatar_url": None,
+                                                 "avatar_seed": asha.id.hex[:8], "is_expert": False}
     for _ in range(5):
         assert _send(member).status_code == 200
     assert set(_sent_as(super_root)) == {str(asha.id)}
@@ -280,8 +281,9 @@ def test_a_guest_signing_up_with_a_new_whatsapp_number_becomes_it(live_db, clien
     assert account.phone_number == "+918000000021"
     assert "guest" not in account.preferences and "guest_messages" not in account.preferences
     assert account.timezone == "Asia/Kolkata"
-    assert client.get("/api/chat/me").json() == {"kind": "member", "name": None, "free_left": None, "has_whatsapp": True,
-                                                 "is_expert": False}
+    me = client.get("/api/chat/me").json()
+    assert me["kind"] == "member" and me["name"] is None and me["has_whatsapp"] is True and me["avatar_url"] is None
+    assert me["is_expert"] is False
     assert not [c for c in super_root if c.url.path == "/internal/accounts/merge"]
     _send(client)
     assert set(_sent_as(super_root)) == {guest_id}       # chats on, no limit, as the same account
@@ -317,3 +319,32 @@ def test_the_login_page_never_offers_google(monkeypatch):
     monkeypatch.setattr(app, "env", "development")
     page = TestClient(main.app, base_url="https://testserver").get("/login").text
     assert "Continue with Google" not in page and "/auth/google" not in page
+
+
+@requires_db
+def test_a_visitors_researched_answer_gets_the_expert_card_too(live_db, client, guests_on, monkeypatch):  # noqa: F811
+    """Live 2026-12-16: a visitor's critical question (0.94) was researched,
+    but the card was skipped for guests - neither a card nor "no expert yet"."""
+    calls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.path)
+        if request.url.path == "/internal/web/messages":
+            return httpx.Response(200, json={"messages": [{"text": "Here is what to do", "buttons": []}],
+                                             "chat": {"id": str(uuid.uuid4())}, "recommend_expert": True,
+                                             "question": "admission for my child", "answer": "Here is what to do"})
+        return httpx.Response(200, json={"saved": True})
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(chat.httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(handler), **kw))
+    monkeypatch.setattr(chat, "service_headers", lambda: {"X-Service-Token": "test-token"})
+    asked: list[str] = []
+
+    async def suggest(user_id, question, answer):
+        asked.append(question)
+        return chat.expert_cards.NO_FIT
+
+    monkeypatch.setattr(chat.expert_cards, "suggest", suggest)
+    reply = _send(client, "admission for my child").json()
+    assert asked == ["admission for my child"]                          # wi-expert was asked, for a visitor
+    assert reply["messages"][-1]["no_expert"] == chat.NO_EXPERT_YET
