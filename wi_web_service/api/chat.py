@@ -107,15 +107,28 @@ async def who(request: Request) -> dict[str, Any]:
             raise HTTPException(status_code=401, detail="Not signed in")
         return {"kind": "visitor", "name": None, "free_left": guest.free_messages(),
                 "has_whatsapp": False}
-    return {"kind": "guest" if is_guest else "member", "name": None if is_guest else user.name,
+    name, avatar = (None, None) if is_guest else await _shown_identity(user)
+    return {"kind": "guest" if is_guest else "member", "name": name,
             "free_left": guest.free_left(user) if is_guest else None,
             "has_whatsapp": bool(user.phone_number),
             # Beside their messages: their Google photo when Google gave one,
             # else a generated avatar coloured by avatar_seed (owner, 2026-12-16).
-            "avatar_url": None if is_guest else user.avatar_url,
+            "avatar_url": avatar,
             "avatar_seed": user.id.hex[:8],
             # The menu's Expert view / User view switch (owner, 2026-12-16).
             "is_expert": False if is_guest else await _is_expert(user.id)}
+
+
+async def _shown_identity(user: User) -> tuple[str | None, str | None]:
+    """The name and photo the app shows: the account's, else the expert profile's (an expert
+    who connected Google before 2026-12-18 had them only there)."""
+    if user.name and user.avatar_url:
+        return user.name, user.avatar_url
+    async with db_manager.session() as session:
+        expert = (await session.execute(select(Expert).where(Expert.user_id == user.id).limit(1))).scalar_one_or_none()
+    expert_name = " ".join(x for x in (expert.first_name, expert.last_name) if x) if expert else ""
+    return (user.name or expert_name or None,
+            user.avatar_url or (expert.avatar_url if expert else None))
 
 
 async def _is_expert(user_id: uuid.UUID) -> bool:

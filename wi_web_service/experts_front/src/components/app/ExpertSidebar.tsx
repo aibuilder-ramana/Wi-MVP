@@ -5,10 +5,31 @@
 // the account. On a phone the tab bar stays and this is not shown.
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useEffect, useState } from "react";
 import { Logo, cn } from "@/components/ui";
 import { useSession } from "@/lib/chats/session";
 import { useExpert } from "@/lib/expert/store";
 import { tabsFor } from "./AppTabBar";
+import { AccountChip, ViewSwitch, type AccountPerson } from "./Account";
+
+/** The account as the user app shows it (/api/chat/me: name, Google photo, avatar colour), so both
+ *  apps show the same person; null until read. */
+function useAccount(): AccountPerson | null {
+  const [account, setAccount] = useState<AccountPerson | null>(null);
+  useEffect(() => {
+    let live = true;
+    fetch("/api/chat/me", { credentials: "same-origin" })
+      .then((r) => (r.ok ? (r.json() as Promise<AccountPerson>) : null))
+      .then((me) => { if (live && me) setAccount(me); }, () => {});
+    return () => { live = false; };
+  }, []);
+  return account;
+}
+
+async function signOut() {
+  await fetch("/auth/logout", { method: "POST", credentials: "same-origin" }).catch(() => {});
+  window.location.replace("/");     // the user app, signed out
+}
 
 export function ExpertSidebar() {
   const pathname = usePathname() ?? "";
@@ -19,6 +40,7 @@ export function ExpertSidebar() {
     : [];
   const user = session.status === "ready" ? session.me.user : null;
   const isExpert = session.status === "ready" && session.isExpert;
+  const account = useAccount();
 
   return (
     <nav aria-label="Main" className="flex h-full w-full flex-col gap-6 px-3 py-4">
@@ -54,24 +76,9 @@ export function ExpertSidebar() {
 
       <div className="flex-1" />
 
-      {isExpert && (
-        <div role="group" aria-label="Switch view" className="mx-1 grid grid-cols-2 rounded-pill bg-surface-sunk p-0.5 text-center text-[13px] font-medium">
-          <a href="/" className="rounded-pill py-1.5 text-text-secondary no-underline hover:text-ink">User</a>
-          <span aria-current="page" className="rounded-pill bg-surface-card py-1.5 text-ink shadow-sm">Expert</span>
-        </div>
-      )}
-
-      {user && (
-        <div className="flex items-center gap-2.5 rounded-xl border border-border-subtle bg-surface-card px-2.5 py-2">
-          {user.avatar.url ? (
-            // eslint-disable-next-line @next/next/no-img-element -- a Google photo URL
-            <img src={user.avatar.url} alt="" width={28} height={28} referrerPolicy="no-referrer" className="size-7 rounded-full object-cover" />
-          ) : (
-            <span className="flex size-7 items-center justify-center rounded-full bg-ink text-[11px] font-semibold text-surface-card">{user.avatar.initials}</span>
-          )}
-          <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-ink">{user.name || "You"}</span>
-        </div>
-      )}
+      {/* The bottom of the menu, the same as the user app's (Account.tsx): User | Expert, then the account. */}
+      {isExpert && <div className="mx-1"><ViewSwitch active="expert" /></div>}
+      {user && <AccountChip person={account ?? { name: user.name }} onSignOut={() => void signOut()} />}
     </nav>
   );
 }

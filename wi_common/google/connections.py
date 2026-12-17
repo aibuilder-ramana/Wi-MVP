@@ -138,6 +138,16 @@ async def _disconnect_other_demo_connections(session: AsyncSession, user_id: uui
         demo_connection.disconnected_at = datetime.now(UTC)
 
 
+def apply_google_identity(user: User, email: str, name: str | None, picture: str | None) -> None:
+    """What a Google connection tells the account, the same for the user app and the expert
+    sign-up (owner, 2026-12-18: "Google authentication stays the same for both"): the email
+    of the account connected most recently, its name, and its photo when Google has one."""
+    user.email = email
+    user.name = name or email.split("@")[0]
+    if picture:
+        user.avatar_url = picture
+
+
 async def _find_or_create_user(
     session: AsyncSession, email: str, name: str | None, picture: str | None,
     onboarding_user_id: uuid.UUID | None = None,
@@ -150,10 +160,7 @@ async def _find_or_create_user(
             # whichever Google account is most recently connected, so a
             # disconnect-then-reconnect-a-different-account doesn't leave
             # this pointing at a stale, no-longer-connected address.
-            user.email = email
-            user.name = name or email.split("@")[0]
-            if picture:
-                user.avatar_url = picture
+            apply_google_identity(user, email, name, picture)
             return user
         # Cookie pointed at a row that no longer exists (e.g. deleted
         # between onboarding and callback) - fall through to the normal
@@ -174,9 +181,7 @@ async def _find_or_create_user(
         session.add(user)
         await session.flush()
     else:
-        user.name = name or email.split("@")[0]
-        if picture:
-            user.avatar_url = picture
+        apply_google_identity(user, email, name, picture)
     return user
 
 

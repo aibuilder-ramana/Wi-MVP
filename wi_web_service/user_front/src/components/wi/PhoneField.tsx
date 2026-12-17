@@ -57,7 +57,7 @@ export function WhatsAppGlyph({ size = 18 }: { size?: number }) {
 
 export const control = "h-12 rounded-xl border border-border-control bg-surface-card text-base text-ink outline-none transition-colors focus-within:border-ink focus:border-ink";
 // Blue = action (the user app's one accent, globals.css "The calm look").
-export const primary = "inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-brand-blue text-[15px] font-medium text-white transition-colors hover:bg-brand-blue-hover disabled:cursor-not-allowed disabled:bg-surface-sunk disabled:text-text-muted";
+export const primary = "inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-brand-blue px-5 text-[15px] font-medium text-white transition-colors hover:bg-brand-blue-hover disabled:cursor-not-allowed disabled:bg-surface-sunk disabled:text-text-muted";
 
 /** The number being typed and its country, detected: the browser's region at
  * once, then the IP's country, unless the person picks one. */
