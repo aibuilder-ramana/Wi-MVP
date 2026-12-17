@@ -119,8 +119,13 @@ async def who(request: Request) -> dict[str, Any]:
 
 
 async def _is_expert(user_id: uuid.UUID) -> bool:
+    """An expert is someone who finished the expert sign-up (owner, 2026-12-17): a Wi user
+    who started it but stopped half-way is still only a user (lifecycle "onboarding"),
+    and Become an expert carries on where they stopped. Same rule as wi-expert's Viewer."""
     async with db_manager.session() as session:
-        return (await session.execute(select(Expert.id).where(Expert.user_id == user_id).limit(1))).first() is not None
+        lifecycle = (await session.execute(
+            select(Expert.lifecycle).where(Expert.user_id == user_id).limit(1))).scalar_one_or_none()
+    return lifecycle is not None and lifecycle != "onboarding"
 
 
 @router.post("/messages", response_model=dict)

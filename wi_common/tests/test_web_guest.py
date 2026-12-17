@@ -348,3 +348,15 @@ def test_a_visitors_researched_answer_gets_the_expert_card_too(live_db, client, 
     reply = _send(client, "admission for my child").json()
     assert asked == ["admission for my child"]                          # wi-expert was asked, for a visitor
     assert reply["messages"][-1]["no_expert"] == chat.NO_EXPERT_YET
+
+
+@requires_db
+@pytest.mark.parametrize("lifecycle,expert", [("onboarding", False), ("registered", True), ("silver", True)])
+def test_a_user_is_an_expert_only_after_finishing_the_expert_sign_up(live_db, client, lifecycle, expert):  # noqa: F811
+    # Owner, 2026-12-17: a Wi user who started Become an expert but stopped half-way is
+    # still only a user; the Expert view appears when every step is done.
+    from wi_common.db.models import Expert
+
+    asha = live_db.user(name="Asha", email="asha@example.com")
+    live_db.add(Expert(id=uuid.uuid4(), user_id=asha.id, market="IN", lifecycle=lifecycle))
+    assert sign_in(client, asha.id).get("/api/chat/me").json()["is_expert"] is expert
