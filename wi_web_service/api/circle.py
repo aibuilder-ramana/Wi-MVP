@@ -24,13 +24,12 @@ from wi_common.db.models import (
     User,
 )
 from wi_common.db.session import db_manager
-
-from ..auth.session import CurrentUser
-from ..circle import search as circle_search
-from ..circle.constants import CIRCLE_META
-from ..circle.demo import resolve_circle_user_id
-from ..circle.ranking import rank_people_for_topic, rank_people_for_topics, resolve_topics_for_question
-from ..circle.serialize import ask_rows, build_overview, list_people, person_detail
+from wi_web_service.auth.session import CurrentUser
+from wi_web_service.circle import search as circle_search
+from wi_web_service.circle.constants import CIRCLE_META
+from wi_web_service.circle.demo import resolve_circle_user_id
+from wi_web_service.circle.ranking import rank_people_for_topic, rank_people_for_topics, resolve_topics_for_question
+from wi_web_service.circle.serialize import ask_rows, build_overview, list_people, person_detail
 
 router = APIRouter(prefix="/api/circle", tags=["circle"])
 logger = logging.getLogger("wi_web_service")

@@ -12,6 +12,7 @@ import pytest
 
 from wi_common.db.models import UserStatus
 from wi_common.tests.test_web_live_db import client, live_db, requires_db, run, sign_in  # noqa: F401 - fixtures
+from wi_common.tests.web_routes import patch_routes
 from wi_web_service import main
 from wi_web_service.api import ops
 from wi_web_service.auth import invites, session
@@ -28,40 +29,40 @@ def test_health(client):  # noqa: F811
 
 
 def test_a_signed_out_visitor_gets_the_welcome_page(client, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(main, "get_signed_in_user_or_none", AsyncMock(return_value=None))
+    patch_routes(monkeypatch, "get_signed_in_user_or_none", AsyncMock(return_value=None))
     response = client.get("/", follow_redirects=False)
     assert response.status_code == 200 and "Welcome to Wi" in response.text
 
 
 @pytest.mark.parametrize("path", PAGES)
 def test_signed_out_pages_go_to_login(client, monkeypatch, path):  # noqa: F811
-    monkeypatch.setattr(main, "get_signed_in_user_or_none", AsyncMock(return_value=None))
+    patch_routes(monkeypatch, "get_signed_in_user_or_none", AsyncMock(return_value=None))
     response = client.get(path, follow_redirects=False)
     assert response.status_code == 307 and response.headers["location"] == "/login"
 
 
 @pytest.mark.parametrize("path", PAGES)
 def test_signed_in_pages_render(client, monkeypatch, path):  # noqa: F811
-    monkeypatch.setattr(main, "get_signed_in_user_or_none", AsyncMock(return_value=SimpleNamespace(id=uuid.uuid4())))
+    patch_routes(monkeypatch, "get_signed_in_user_or_none", AsyncMock(return_value=SimpleNamespace(id=uuid.uuid4())))
     response = client.get(path)
     assert response.status_code == 200 and response.text.startswith("<!doctype html>")
     assert f'<a class="active" href="{path}"' in response.text
 
 
 def test_a_signed_in_landing_goes_to_the_workspace(client, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(main, "get_signed_in_user_or_none", AsyncMock(return_value=SimpleNamespace(id=uuid.uuid4())))
+    patch_routes(monkeypatch, "get_signed_in_user_or_none", AsyncMock(return_value=SimpleNamespace(id=uuid.uuid4())))
     assert client.get("/", follow_redirects=False).headers["location"] == "/workspace"
 
 
 def test_the_login_page_renders_for_a_signed_out_visitor(client, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(main, "get_signed_in_user_or_none", AsyncMock(return_value=None))
+    patch_routes(monkeypatch, "get_signed_in_user_or_none", AsyncMock(return_value=None))
     assert client.get("/login").status_code == 200
 
 
 def test_an_unhandled_error_is_a_plain_500_with_nothing_leaked(monkeypatch, caplog):
     from fastapi.testclient import TestClient
 
-    monkeypatch.setattr(main, "get_signed_in_user_or_none", AsyncMock(side_effect=RuntimeError("db password=hunter2")))
+    patch_routes(monkeypatch, "get_signed_in_user_or_none", AsyncMock(side_effect=RuntimeError("db password=hunter2")))
     response = TestClient(main.app, base_url="https://testserver", raise_server_exceptions=False).get("/settings")
     assert response.status_code == 500 and response.json() == {"detail": "Internal server error"}
     assert "hunter2" not in response.text

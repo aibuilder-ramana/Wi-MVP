@@ -67,7 +67,7 @@ Do these in this order.
   service before any route runs (HTTP parameter pollution).
 - **Output encoding:** page scripts build HTML only through `escapeHtml`
   (text and attributes), `jsArg` (handler arguments) and `safeUrl`
-  (`href`/`src`) in `wi_web_service/pages/common.js`; server pages use
+  (`href`/`src`) in `wi_web_service/legacy/pages/common.js`; server pages use
   `html.escape` and `urllib.parse.quote`.
 - **Secrets:** each service may hold only the secrets in
   [SECRETS.md](SECRETS.md); every start logs which ones it got and alerts

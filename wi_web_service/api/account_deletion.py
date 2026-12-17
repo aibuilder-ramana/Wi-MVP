@@ -23,8 +23,7 @@ from wi_common.db.models import GoogleConnection, GoogleConnectionStatus
 from wi_common.db.session import db_manager
 from wi_common.google.oauth import revoke_google_access
 from wi_common.security.service_auth import service_headers
-
-from ..config import get_settings
+from wi_web_service.config import get_settings
 
 logger = logging.getLogger("wi_web_service.account_deletion")
 

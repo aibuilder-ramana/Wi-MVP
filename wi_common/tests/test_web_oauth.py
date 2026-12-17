@@ -23,8 +23,10 @@ from wi_common.db.models import (
 from wi_common.security.whatsapp_signing import mint_token
 from wi_common.swiggy.oauth import SwiggyTokens
 from wi_common.tests.test_web_live_db import client, live_db, requires_db, run, sign_in  # noqa: F401 - fixtures
+from wi_common.tests.web_routes import patch_routes
 from wi_web_service import main
 from wi_web_service.auth import oauth, swiggy_oauth
+from wi_web_service.connectors import google_routes, swiggy_routes
 
 GMAIL_SCOPE = "https://www.googleapis.com/auth/gmail.readonly"
 
@@ -162,8 +164,8 @@ def test_the_disclosure_page_and_the_redirect_to_google(client, live_db):  # noq
     response = client.get("/api/connectors/google/connect", params={"sources": "gmail"}, follow_redirects=False)
 
     assert response.status_code == 307 and response.headers["location"].startswith("https://accounts.google.com/")
-    assert response.cookies[main.SOURCES_COOKIE] == "gmail"
-    assert response.cookies[main.ONBOARDING_USER_ID_COOKIE] == str(asha.id)   # always this session's user
+    assert response.cookies[google_routes.SOURCES_COOKIE] == "gmail"
+    assert response.cookies[google_routes.ONBOARDING_USER_ID_COOKIE] == str(asha.id)   # always this session's user
 
 
 @requires_db
@@ -176,8 +178,8 @@ def test_an_unknown_source_on_the_connect_route_is_a_400(client, live_db):  # no
 @requires_db
 def test_a_full_google_round_trip_lands_on_the_workspace(client, live_db, google_says, monkeypatch):  # noqa: F811
     watch, notify = AsyncMock(), AsyncMock()
-    monkeypatch.setattr(main, "register_gmail_watch", watch)
-    monkeypatch.setattr(main, "notify_google_connected", notify)
+    patch_routes(monkeypatch, "register_gmail_watch", watch)
+    patch_routes(monkeypatch, "notify_google_connected", notify)
     asha = live_db.user(phone_number="+918000000001")
     sign_in(client, asha.id)
     consent = client.get("/api/connectors/google/connect", follow_redirects=False)
@@ -239,8 +241,8 @@ def test_a_swiggy_round_trip_from_a_whatsapp_link(client, live_db, swiggy_on, sw
     asha = live_db.user(phone_number="+918000000001")
     start = client.post("/connect/swiggy", data={"token": mint_token("connect_swiggy", asha.id)}, follow_redirects=False)
     assert start.status_code == 303
-    assert start.cookies[main.SWIGGY_USER_ID_COOKIE] == str(asha.id)
-    state = start.cookies[main.SWIGGY_STATE_COOKIE]
+    assert start.cookies[swiggy_routes.SWIGGY_USER_ID_COOKIE] == str(asha.id)
+    state = start.cookies[swiggy_routes.SWIGGY_STATE_COOKIE]
 
     done = client.get("/auth/swiggy/callback", params={"code": "c", "state": state}, follow_redirects=False)
 
@@ -253,7 +255,7 @@ def test_a_swiggy_round_trip_from_a_whatsapp_link(client, live_db, swiggy_on, sw
 def test_connecting_swiggy_from_the_workspace(client, live_db, swiggy_on):  # noqa: F811
     asha = live_db.user(phone_number="+918000000001")
     response = sign_in(client, asha.id).get("/api/connectors/swiggy/connect", follow_redirects=False)
-    assert response.status_code == 307 and response.cookies[main.SWIGGY_USER_ID_COOKIE] == str(asha.id)
+    assert response.status_code == 307 and response.cookies[swiggy_routes.SWIGGY_USER_ID_COOKIE] == str(asha.id)
 
 
 @requires_db
@@ -269,15 +271,15 @@ def test_the_swiggy_callback_refuses_errors_and_missing_codes(client, params):  
 
 
 def test_a_swiggy_refusal_during_the_exchange_is_a_400_and_signed_out_lands_on_login(client, monkeypatch):  # noqa: F811
-    for name, value in {main.SWIGGY_STATE_COOKIE: "s", main.SWIGGY_PKCE_VERIFIER_COOKIE: "v",
-                        main.SWIGGY_USER_ID_COOKIE: str(uuid.uuid4())}.items():
+    for name, value in {swiggy_routes.SWIGGY_STATE_COOKIE: "s", swiggy_routes.SWIGGY_PKCE_VERIFIER_COOKIE: "v",
+                        swiggy_routes.SWIGGY_USER_ID_COOKIE: str(uuid.uuid4())}.items():
         client.cookies.set(name, value)
-    monkeypatch.setattr(main.swiggy_oauth, "complete_connection", AsyncMock(side_effect=ValueError("bad code")))
+    monkeypatch.setattr(swiggy_oauth, "complete_connection", AsyncMock(side_effect=ValueError("bad code")))
     response = client.get("/auth/swiggy/callback", params={"code": "c", "state": "s"}, follow_redirects=False)
     assert response.status_code == 400 and "bad code" in response.text
 
-    monkeypatch.setattr(main.swiggy_oauth, "complete_connection", AsyncMock())
-    monkeypatch.setattr(main, "get_signed_in_user_or_none", AsyncMock(return_value=None))
+    monkeypatch.setattr(swiggy_oauth, "complete_connection", AsyncMock())
+    patch_routes(monkeypatch, "get_signed_in_user_or_none", AsyncMock(return_value=None))
     response = client.get("/auth/swiggy/callback", params={"code": "c", "state": "s"}, follow_redirects=False)
     assert response.status_code == 303 and response.headers["location"] == "/login"
 

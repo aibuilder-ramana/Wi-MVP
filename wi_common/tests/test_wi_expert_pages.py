@@ -18,8 +18,8 @@ from fastapi.testclient import TestClient
 from wi_common.db.models import ExpertRecommendation, User
 from wi_common.experts import EXPERTS, get_expert
 from wi_common.experts.profiles import PROFILES
-from wi_web_service import expert as pages
-from wi_web_service import expert_twin
+from wi_web_service.experts import whatsapp_pages as pages
+from wi_web_service.experts import whatsapp_twin as expert_twin
 
 
 @pytest.fixture
@@ -291,7 +291,7 @@ def test_every_expert_has_an_image_file_and_the_page_and_whatsapp_card_use_the_s
     from wi_common.experts import avatar_url
     from wi_super_root.whatsapp.cards.carousel_cards import build_expert_cards
 
-    static = Path(pages.__file__).parent / "static" / "experts"
+    static = Path(pages.__file__).parent.parent / "static" / "experts"
     for expert in EXPERTS:
         image = static / f"{expert.id}.png"
         assert image.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n", expert.id

@@ -44,15 +44,14 @@ from wi_common.db.session import db_manager
 from wi_common.google import GoogleProfile
 from wi_common.google import connections as google_connections
 from wi_common.security.service_auth import service_headers
+from wi_web_service.auth import store
+from wi_web_service.auth.google_signin import find_or_create_account
+from wi_web_service.auth.oauth import oauth_manager
+from wi_web_service.auth.session import get_signed_in_user_or_none, issue_session_cookie
+from wi_web_service.config import get_settings
+from wi_web_service.experts.gate.proxy import CONNECT_SECONDS, get_client
 
-from ..config import get_settings
-from ..expert_gate.proxy import CONNECT_SECONDS, get_client
-from . import store
-from .google_signin import find_or_create_account
-from .oauth import oauth_manager
-from .session import get_signed_in_user_or_none, issue_session_cookie
-
-logger = logging.getLogger("wi_web_service.auth.expert_signin")
+logger = logging.getLogger("wi_web_service.experts.signin")
 
 STATE_AUDIENCE = "wi-expert-signin"
 STATE_TTL = timedelta(minutes=10)

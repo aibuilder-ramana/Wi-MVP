@@ -10,7 +10,7 @@ from sqlalchemy.pool import NullPool
 
 from wi_common.security.gate import EXPERT_SUMMARY_PATH
 from wi_web_service.auth import store
-from wi_web_service.expert_gate import use_client
+from wi_web_service.experts.gate import use_client
 
 
 @pytest.fixture(autouse=True)

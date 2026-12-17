@@ -36,11 +36,10 @@ from wi_common.experts import Expert, avatar_url, generated
 from wi_common.experts.generated import for_record
 from wi_common.experts.profiles import Profile
 from wi_common.security.service_auth import service_headers
+from wi_web_service.config import get_settings
+from wi_web_service.experts import whatsapp_twin as expert_twin
 
-from . import expert_twin
-from .config import get_settings
-
-logger = logging.getLogger("wi_web_service.expert")
+logger = logging.getLogger("wi_web_service.experts.whatsapp_pages")
 
 router = APIRouter(prefix="/expert", tags=["expert"])
 

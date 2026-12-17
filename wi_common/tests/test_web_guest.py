@@ -23,7 +23,7 @@ from wi_common.db.models import User
 from wi_common.tests.test_web_live_db import client, live_db, requires_db, run, sign_in  # noqa: F401 - fixtures
 from wi_common.utils.phone import count_active_users
 from wi_web_service.api import chat, whatsapp_number
-from wi_web_service.auth import google_signin, guest, merge
+from wi_web_service.auth import google_signin, guest, merge, otp
 from wi_web_service.config import get_settings
 
 
@@ -261,9 +261,9 @@ def login_codes(monkeypatch):
 
     async def verify(number, code):
         if code != "123456":
-            raise main.otp.OTPInvalid("That code isn't right.")
+            raise otp.OTPInvalid("That code isn't right.")
 
-    monkeypatch.setattr(main.otp, "verify_otp", verify)
+    monkeypatch.setattr(otp, "verify_otp", verify)
 
 
 def _sign_up(client, phone):  # noqa: F811

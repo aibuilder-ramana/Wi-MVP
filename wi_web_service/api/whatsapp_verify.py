@@ -21,9 +21,8 @@ from pydantic import BaseModel, Field
 from wi_common import whatsapp_verify as verify
 from wi_common.db.session import db_manager
 from wi_common.utils.phone import phone_digits
-
-from ..auth import phone_signin, rate_limit
-from ..config import get_settings
+from wi_web_service.auth import phone_signin, rate_limit
+from wi_web_service.config import get_settings
 
 logger = logging.getLogger("wi_web_service.api.whatsapp_verify")
 

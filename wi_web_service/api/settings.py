@@ -17,11 +17,10 @@ from wi_common.db.models import User
 from wi_common.db.session import db_manager
 from wi_common.security.gate import ExpertSummary
 from wi_common.utils.timezones import e164, phone_timezone
-
-from ..auth import otp
-from ..auth.session import CurrentUser, clear_session_cookie, signed_in_row
-from ..expert_gate.summary import expert_summary
-from . import account_deletion
+from wi_web_service.api import account_deletion
+from wi_web_service.auth import otp
+from wi_web_service.auth.session import CurrentUser, clear_session_cookie, signed_in_row
+from wi_web_service.experts.gate.summary import expert_summary
 
 logger = logging.getLogger("wi_web_service")
 

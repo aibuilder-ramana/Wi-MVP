@@ -1,4 +1,4 @@
-"""The expert gate (wi_web_service/expert_gate/, plan-expert-server S02-S04)
+"""The expert gate (wi_web_service/experts/gate/, plan-expert-server S02-S04)
 against a fake wi-expert: what is forwarded in each direction, who the caller
 is, what is never forwarded, the /c/{token} links and GET /api/me's `expert`.
 Since S04 there is no switch and no old copy: the gate is the only way to the
@@ -31,8 +31,8 @@ from wi_common.tests.test_web_live_db import client, live_db, requires_db, run, 
 from wi_web_service import main
 from wi_web_service.auth import session as web_session
 from wi_web_service.config import AppConfig, Settings
-from wi_web_service.expert_gate import proxy, use_client
-from wi_web_service.expert_gate.table import ROUTES, SSE, UPLOAD, Auth
+from wi_web_service.experts.gate import proxy, use_client
+from wi_web_service.experts.gate.table import ROUTES, SSE, UPLOAD, Auth
 
 TOKEN = "gate-test-service-token"  # noqa: S105 - a test value
 STAYS_IN_THE_GATE = {("GET", "/c/{token}")}
@@ -343,7 +343,7 @@ def test_an_error_of_wi_expert_is_passed_on_and_logged_without_the_body(live_db,
     caplog.set_level(logging.INFO)
     response = _signed_in(client, _user(live_db)).get("/api/me/consultations")
     assert response.status_code == 500
-    errors = [r for r in caplog.records if r.name == "wi_web_service.expert_gate" and r.levelno >= logging.ERROR]
+    errors = [r for r in caplog.records if r.name == "wi_web_service.experts.gate" and r.levelno >= logging.ERROR]
     assert errors and errors[0].status == 500
     assert "secret-body-text" not in caplog.text
 
@@ -367,7 +367,7 @@ def test_wi_expert_not_answering_is_a_502_logged_as_an_error(live_db, client, ca
         run(connection.aclose())
     assert response.status_code == 502
     assert response.json()["detail"] == "expert_server_unavailable"
-    errors = [r for r in caplog.records if r.name == "wi_web_service.expert_gate" and r.levelno == logging.ERROR]
+    errors = [r for r in caplog.records if r.name == "wi_web_service.experts.gate" and r.levelno == logging.ERROR]
     assert len(errors) == 1 and errors[0].error == type(failure).__name__ and errors[0].request_id
     # Neither the body nor a cookie is in any log line.
     assert "what the expert teaches" not in caplog.text and "v-secret" not in caplog.text and session_cookie(user.id) not in caplog.text
@@ -518,7 +518,7 @@ def test_api_me_still_answers_when_wi_expert_fails(live_db, client, expert, capl
     response = _signed_in(client, user).get("/api/me")
     assert response.status_code == 200 and response.json()["expert"] is None
     assert response.json()["name"] == "Asha"
-    errors = [r for r in caplog.records if r.name == "wi_web_service.expert_gate" and r.levelno == logging.ERROR]
+    errors = [r for r in caplog.records if r.name == "wi_web_service.experts.gate" and r.levelno == logging.ERROR]
     assert len(errors) == 1
 
 

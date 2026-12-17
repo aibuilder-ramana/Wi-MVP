@@ -20,10 +20,9 @@ from pydantic import BaseModel, Field
 from wi_common.db.models import User
 from wi_common.db.session import db_manager
 from wi_common.utils.phone import find_user_by_phone, normalize_phone_number
-
-from ..auth import otp
-from ..auth.merge import merge_accounts
-from ..auth.session import CurrentUser, issue_session_cookie
+from wi_web_service.auth import otp
+from wi_web_service.auth.merge import merge_accounts
+from wi_web_service.auth.session import CurrentUser, issue_session_cookie
 
 router = APIRouter(prefix="/api/me/whatsapp", tags=["whatsapp-number"])
 logger = logging.getLogger("wi_web_service.api.whatsapp_number")

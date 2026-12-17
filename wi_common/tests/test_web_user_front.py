@@ -1,4 +1,4 @@
-"""The Wi web app for users served at the site root (wi_web_service/user_front.py).
+"""The Wi web app for users served at the site root (wi_web_service/fronts/user_app.py).
 
 No database: the export is a temporary directory and sign-in is faked. With
 the build there, a signed-in user gets the new app at /, /circle,
@@ -10,7 +10,9 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from wi_web_service import main, user_front
+from wi_common.tests.web_routes import patch_routes
+from wi_web_service import main
+from wi_web_service.fronts import user_app as user_front
 
 PAGES = {"/": "HOME", "/circle": "CIRCLE", "/connectors": "CONNECTORS", "/channels": "CHANNELS", "/settings": "SETTINGS",
          "/expert-chat": "EXPERTCHAT"}
@@ -39,7 +41,7 @@ def _signed_in(monkeypatch, who):
     async def current(request):
         return who
     monkeypatch.setattr(user_front, "get_signed_in_user_or_none", current)
-    monkeypatch.setattr(main, "get_signed_in_user_or_none", current)
+    patch_routes(monkeypatch, "get_signed_in_user_or_none", current)
 
 
 @pytest.fixture

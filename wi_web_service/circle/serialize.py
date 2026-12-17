@@ -22,8 +22,7 @@ from wi_common.db.models import (
     ExpertiseTopic,
     User,
 )
-
-from .constants import (
+from wi_web_service.circle.constants import (
     CIRCLE_META,
     CIRCLE_ORDER,
     EXPERTISE_KIND_LABEL,
@@ -31,7 +30,7 @@ from .constants import (
     RELATIONSHIP_TYPE_LABEL,
     circle_for_person,
 )
-from .ranking import RankedPerson, disputed_claim_ids, score_is_disputed
+from wi_web_service.circle.ranking import RankedPerson, disputed_claim_ids, score_is_disputed
 
 # A JSON object returned as-is by api/circle.py and read by app_ui.py's page.
 JSONObject = dict[str, Any]

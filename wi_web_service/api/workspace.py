@@ -14,10 +14,9 @@ from wi_common.db.models import GoogleConnection, GoogleConnectionStatus, User
 from wi_common.db.session import db_manager
 from wi_common.utils.linkedin import normalize_linkedin_url as _normalize_linkedin_url
 from wi_connectors.wi_linkedin import LinkedInLookupUnavailable, lookup_linkedin_profile
-
-from ..auth.session import CurrentUser, signed_in_row
-from ..config import get_settings
-from .account_deletion import end_google_connection
+from wi_web_service.api.account_deletion import end_google_connection
+from wi_web_service.auth.session import CurrentUser, signed_in_row
+from wi_web_service.config import get_settings
 
 router = APIRouter(prefix="/api", tags=["workspace"])
 logger = logging.getLogger("wi_web_service")

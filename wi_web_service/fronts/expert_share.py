@@ -24,11 +24,10 @@ from typing import Any
 import httpx
 
 from wi_common.security.service_auth import service_headers
+from wi_web_service.config import get_settings
+from wi_web_service.experts.gate.proxy import CONNECT_SECONDS, get_client
 
-from .config import get_settings
-from .expert_gate.proxy import CONNECT_SECONDS, get_client
-
-logger = logging.getLogger("wi_web_service.expert_share")
+logger = logging.getLogger("wi_web_service.fronts.expert_share")
 
 _TIMEOUT = httpx.Timeout(connect=CONNECT_SECONDS, read=4.0, write=4.0, pool=CONNECT_SECONDS)
 _TITLE = re.compile(r"<title>.*?</title>", re.S)

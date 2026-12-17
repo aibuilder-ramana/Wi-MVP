@@ -21,9 +21,9 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import RedirectResponse
 
-from . import expert_front
-from .auth.session import get_signed_in_user_or_none
-from .config import get_settings
+from wi_web_service.auth.session import get_signed_in_user_or_none
+from wi_web_service.config import get_settings
+from wi_web_service.fronts import expert_app as expert_front
 
 router = APIRouter(tags=["user-front"])
 

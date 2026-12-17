@@ -21,8 +21,7 @@ from wi_common.db.models import (
     ExpertisePersonTopicScore,
     ExpertiseTopic,
 )
-
-from .constants import (
+from wi_web_service.circle.constants import (
     CANDIDATE_LIMIT,
     MIN_CONFIDENCE,
     MULTI_TOPIC_BONUS,
@@ -35,8 +34,8 @@ from .constants import (
     W_SOURCE_DIVERSITY,
     W_TOPIC_RELEVANCE,
 )
-from .llm import complete
-from .prompts import TOPIC_RESOLUTION_SYSTEM_PROMPT
+from wi_web_service.circle.llm import complete
+from wi_web_service.circle.prompts import TOPIC_RESOLUTION_SYSTEM_PROMPT
 
 logger = logging.getLogger("wi_web_service.circle.ranking")
 

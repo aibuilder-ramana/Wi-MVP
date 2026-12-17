@@ -28,8 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from wi_common.db.models import User
 from wi_common.utils.demo import is_demo_connection
-
-from ..config import get_settings
+from wi_web_service.config import get_settings
 
 
 async def resolve_circle_user_id(session: AsyncSession, user_id: uuid.UUID) -> uuid.UUID:

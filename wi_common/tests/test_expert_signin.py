@@ -1,4 +1,4 @@
-"""The expert's Google sign-in (wi_web_service/auth/expert_signin.py, D42/V01)
+"""The expert's Google sign-in (wi_web_service/experts/signin.py, D42/V01)
 against a disposable Postgres. Google and wi-expert are faked: what is tested
 is the state, the user and connection rows, the notice on each failure and the
 session being issued only after wi-expert accepted the sign-in."""
@@ -16,7 +16,7 @@ from wi_common.tests.test_web_live_db import client, live_db, requires_db  # noq
 from wi_web_service import main
 from wi_web_service.auth import session
 from wi_web_service.config import AppConfig, get_settings
-from wi_web_service.expert_gate import use_client
+from wi_web_service.experts.gate import use_client
 
 TOKEN = "expert-signin-test-token"  # noqa: S105 - a test value
 V = "2026-12-01"

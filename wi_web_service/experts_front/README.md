@@ -37,7 +37,7 @@ Node server.
 - **Build:** `npm run build` writes `out/`. The `wi_web_service` Dockerfile builds it in a Node
   stage and copies it to `/srv/experts_front`. To serve a local build from uvicorn:
   `EXPERT_FRONT_ENABLED=true EXPERT_FRONT_DIR=$PWD/out`.
-- **Serving:** `wi_web_service/expert_front.py` (flag `EXPERT_FRONT_ENABLED`, off by default).
+- **Serving:** `wi_web_service/fronts/expert_app.py` (flag `EXPERT_FRONT_ENABLED`, off by default).
   HTML gets `microphone=(self)` (voice answers) and `no-store`; `_next/static` is immutable.
   The global CSP middleware adds nonces, so no inline event handlers and no `eval`.
 

@@ -1,4 +1,4 @@
-"""The demo-expert inbox (wi_web_service/expert_gate/demo_inbox.py): the owner
+"""The demo-expert inbox (wi_web_service/experts/gate/demo_inbox.py): the owner
 opens the expert app as a demo expert. The gate sends as the demo expert only
 for an owner, a listed demo expert marked demo in its data, and a request from
 the expert app; everything else goes as the signed-in user."""
@@ -11,7 +11,7 @@ from wi_common.security.gate import USER_ID_HEADER
 from wi_common.tests.test_expert_gate import _signed_in, _user, expert  # noqa: F401 - fixtures
 from wi_common.tests.test_web_live_db import client, live_db, requires_db  # noqa: F401 - fixtures
 from wi_web_service.config import get_settings
-from wi_web_service.expert_gate.demo_inbox import DEMO_AS_COOKIE
+from wi_web_service.experts.gate.demo_inbox import DEMO_AS_COOKIE
 
 FROM_EXPERT_APP = {"referer": "https://testserver/experts/chats"}
 FROM_USER_APP = {"referer": "https://testserver/expert-chat?chat=1"}

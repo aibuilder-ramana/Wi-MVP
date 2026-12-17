@@ -4,7 +4,7 @@ Counters live in Postgres (auth.store, table auth_rate_limits), so they
 hold across every replica and survive a redeploy; keys are stored as
 HMACs, never as the phone number or IP itself.
 """
-from . import store
+from wi_web_service.auth import store
 
 
 async def check_and_increment(key: str, limit: int, window_seconds: int) -> bool:

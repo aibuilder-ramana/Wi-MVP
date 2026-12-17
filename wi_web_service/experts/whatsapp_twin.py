@@ -26,7 +26,7 @@ from wi_common.experts import Expert, twin_answer
 from wi_common.experts import reply as twin_reply
 from wi_common.experts.profiles import Profile
 
-logger = logging.getLogger("wi_web_service.expert_twin")
+logger = logging.getLogger("wi_web_service.experts.whatsapp_twin")
 
 MAX_TURNS = 12              # earlier messages sent back with a follow-up
 MAX_MESSAGE_CHARS = 1000

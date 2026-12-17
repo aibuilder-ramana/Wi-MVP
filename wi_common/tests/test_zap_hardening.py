@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 
 from llm_gateway.main import app as gateway_app
 from wi_web_service import main as web
-from wi_web_service.csp import build_csp
+from wi_web_service.security.csp import build_csp
 
 
 @pytest.fixture

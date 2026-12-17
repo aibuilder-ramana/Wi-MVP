@@ -8,8 +8,7 @@ import uuid
 import httpx
 
 from wi_common.security.service_auth import service_headers
-
-from ..config import get_settings
+from wi_web_service.config import get_settings
 
 logger = logging.getLogger("wi_web_service.auth.merge")
 

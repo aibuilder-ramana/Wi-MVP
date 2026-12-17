@@ -1,4 +1,4 @@
-"""The static Wi Experts front served under /experts (wi_web_service/expert_front.py).
+"""The static Wi Experts front served under /experts (wi_web_service/fronts/expert_app.py).
 
 No database: these tests only read a temporary directory. The web-service
 tests live here (wi_common/tests/test_web_*) by repo convention; the
@@ -10,7 +10,8 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from wi_web_service import expert_front, main
+from wi_web_service import main
+from wi_web_service.fronts import expert_app as expert_front
 
 
 def _settings(enabled: bool, directory: Path) -> SimpleNamespace:
@@ -116,7 +117,7 @@ def test_a_chat_has_its_own_address_and_old_addresses_move_in_one_step(front):
 def _fake_expert(status, body):
     import httpx
 
-    from wi_web_service.expert_gate import use_client
+    from wi_web_service.experts.gate import use_client
 
     def answer(request):
         return httpx.Response(status, json=body)
@@ -125,7 +126,7 @@ def _fake_expert(status, body):
 
 def test_a_public_page_carries_the_experts_own_link_preview(front, tmp_path):
     # Owner, 2026-12-17: a shared link shows the expert's card in WhatsApp, LinkedIn, X.
-    from wi_web_service.expert_gate import use_client
+    from wi_web_service.experts.gate import use_client
 
     (tmp_path / "p.html").write_text(
         '<!doctype html><html><head><title>Wi Experts</title><meta name="description" content="x"/>'
@@ -147,7 +148,7 @@ def test_a_public_page_carries_the_experts_own_link_preview(front, tmp_path):
 
 
 def test_without_a_profile_the_public_page_is_served_as_it_is(front):
-    from wi_web_service.expert_gate import use_client
+    from wi_web_service.experts.gate import use_client
 
     previous = _fake_expert(404, {"detail": {"code": "expert_not_found"}})
     try:

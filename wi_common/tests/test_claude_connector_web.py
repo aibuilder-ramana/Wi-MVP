@@ -1,4 +1,4 @@
-"""The Claude connector on wi-web-service (wi_web_service/mcp_connector): tokens, the
+"""The Claude connector on wi-web-service (wi_web_service/connectors/claude_mcp): tokens, the
 OAuth provider, the sign-in and Allow pages, and Claude's whole flow end to
 end against the real app - register, authorize (PKCE), Allow, token,
 refresh, then the tools over MCP. Redis is an in-memory stand-in; the
@@ -17,7 +17,7 @@ from starlette.testclient import TestClient
 
 from wi_web_service.auth import store as auth_store
 from wi_web_service.config import get_settings
-from wi_web_service.mcp_connector import consent, provider, server, tokens, widgets
+from wi_web_service.connectors.claude_mcp import consent, provider, server, tokens, widgets
 
 CLAUDE_CALLBACK = "https://claude.ai/api/mcp/auth_callback"
 USER = uuid.uuid4()
@@ -301,7 +301,7 @@ def test_the_expert_picture_is_the_websites_file_from_this_host(app, world, monk
 
 def test_only_the_lengths_of_the_context_are_logged(app, world, caplog):
     access = _connected(app)
-    with caplog.at_level("INFO", logger="wi_web_service.mcp_connector"):
+    with caplog.at_level("INFO", logger="wi_web_service.connectors.claude_mcp"):
         _mcp(app, access, "tools/call", {"name": "find_wi_expert", "arguments": {
             "question": "help me plan", "conversation": "SECRET chat", "about_user": "SECRET me"}}, id_=3)
     (record,) = [r for r in caplog.records if r.getMessage() == "expert context"]

@@ -13,8 +13,7 @@ from fastapi import APIRouter
 from pydantic import BaseModel
 
 from wi_common.db.models import User
-
-from ..auth.session import CurrentUser
+from wi_web_service.auth.session import CurrentUser
 
 router = APIRouter(prefix="/api/usage", tags=["usage"])
 

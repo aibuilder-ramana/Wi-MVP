@@ -41,12 +41,11 @@ from sqlalchemy import select
 
 from wi_common.db.models import User, UserStatus
 from wi_common.db.session import db_manager
+from wi_web_service.auth import store
+from wi_web_service.config import get_settings
+from wi_web_service.connectors.claude_mcp import tokens
 
-from ..auth import store
-from ..config import get_settings
-from . import tokens
-
-logger = logging.getLogger("wi_web_service.mcp_connector.provider")
+logger = logging.getLogger("wi_web_service.connectors.claude_mcp.provider")
 
 SCOPE = "wi"
 AUTH_REQUEST_TTL = 600

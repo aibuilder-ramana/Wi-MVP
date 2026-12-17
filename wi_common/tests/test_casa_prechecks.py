@@ -11,7 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from wi_web_service import main
-from wi_web_service.auth import otp, session
+from wi_web_service.auth import oauth, otp, session
 from wi_web_service.config import get_settings
 
 USER_ID = uuid.uuid4()
@@ -73,7 +73,7 @@ def test_signing_out_without_a_valid_session_is_harmless(client, user):
 
 
 def test_every_oauth_cookie_is_secure(client, monkeypatch):
-    monkeypatch.setattr(main.oauth, "build_authorization_url",
+    monkeypatch.setattr(oauth, "build_authorization_url",
                         lambda sources, redirect, state: ("https://accounts.google.test/", "verifier"))
     from wi_common.security.whatsapp_signing import mint_token
     response = client.post("/connect/whatsapp", data={"token": mint_token('connect', USER_ID)}, follow_redirects=False)

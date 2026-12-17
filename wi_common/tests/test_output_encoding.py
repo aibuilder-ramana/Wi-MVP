@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-PAGES = Path(__file__).resolve().parents[2] / "wi_web_service" / "pages"
+PAGES = Path(__file__).resolve().parents[2] / "wi_web_service" / "legacy" / "pages"
 EVIL = """Ann" onmouseover="x()" '); deleteAccount(); ('<img src=x onerror=alert(1)>\\ &amp;  """
 
 

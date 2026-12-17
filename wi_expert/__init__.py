@@ -2,7 +2,7 @@
 
 Everything about experts - onboarding, the twin and its training, the
 expert <-> user chat, Calendar and consultations - lives here.
-wi-web-service's gate (wi_web_service/expert_gate/) forwards every expert
+wi-web-service's gate (wi_web_service/experts/gate/) forwards every expert
 route here, and calls the /c/{token} lookup (links.py) and the /api/me
 summary (summary.py) itself; the service-token and user-id door is auth.py.
 

@@ -116,7 +116,7 @@ CARD = {"expert_id": "8a898f80-f1e7-4c9a-bdf1-21ed0b621996", "name": "Meera Iyer
 def expert_server():
     """wi-expert answering the card routes; `seen` records what it was asked."""
     from wi_common.security.gate import EXPERT_SUGGEST_PATH, EXPERT_SUGGESTIONS_PATH, answer_digest
-    from wi_web_service.expert_gate.proxy import use_client
+    from wi_web_service.experts.gate.proxy import use_client
 
     state = {"pick": True, "seen": [], "asked": [], "digest": answer_digest("Hi")}
 

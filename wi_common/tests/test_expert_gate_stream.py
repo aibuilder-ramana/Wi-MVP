@@ -20,7 +20,7 @@ from wi_common.tests.test_web_live_db import live_db, requires_db, session_cooki
 from wi_web_service import main
 from wi_web_service.auth import session as web_session
 from wi_web_service.config import get_settings
-from wi_web_service.expert_gate import use_client
+from wi_web_service.experts.gate import use_client
 
 TOKEN = "stream-test-service-token"  # noqa: S105 - a test value
 

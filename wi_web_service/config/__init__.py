@@ -168,7 +168,7 @@ class ServiceUrlsConfig(BaseSettings):
 
 
 class McpConfig(BaseSettings):
-    """The Claude connector (wi_web_service/mcp_connector/): an MCP server plus the
+    """The Claude connector (wi_web_service/connectors/claude_mcp/): an MCP server plus the
     OAuth sign-in Claude uses to reach one Wi account. Off until MCP_ENABLED
     is true and MCP_TOKEN_SECRET is a real secret."""
 
