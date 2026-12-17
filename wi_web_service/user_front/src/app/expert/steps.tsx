@@ -19,6 +19,7 @@ const TERMS_URL = "https://getwi.app/terms.html";
 const PRIVACY_URL = "https://getwi.app/privacy-policy.html";
 
 type Link = { url: string; label: string; title: string };
+type LinkedInCandidate = { url: string; name: string; headline: string; source: "cv" | "search"; match: "strong" | "possible" };
 type Expertise = { expertise: string; title: string; status: "proposed" | "confirmed" | "not_me" };
 type AboutDetails = { summary: string; headline: string; location: string; experience: string[]; education: string[];
                       skills: string[]; certifications: string[]; public_profiles: Link[] };
@@ -28,7 +29,9 @@ export type Expert = {
   source: { kind: string; file_name: string | null } | null;
   onboarding: { city: string; identity_confirmed: boolean; linkedin_answered: boolean; has_linkedin: boolean;
                 linkedin_url: string; cv_skipped: boolean; enrichment_attempted: boolean; about_you_reviewed: boolean;
-                links_found: Link[]; links: Link[]; links_reviewed: boolean } | null;
+                links_found: Link[]; links: Link[]; links_reviewed: boolean;
+                linkedin_guessed: boolean; linkedin_candidates: LinkedInCandidate[]; linkedin_source: string;
+                websites: Link[]; websites_answered: boolean } | null;
   about_you: { answer: string; details: AboutDetails | null; reviewed: boolean } | null;
   expertises: Expertise[];
   lifecycle: string;
@@ -86,6 +89,7 @@ export function ExpertSteps({ google }: { google: string | null }) {
   switch (expert.next_action) {
     case "linkedin": return <LinkedInStep expert={expert} onDone={update} />;
     case "add_cv": return <CvStep onDone={update} />;
+    case "add_websites": return <WebsitesStep expert={expert} onDone={update} />;
     case "enrich_about_you": return <EnrichStep onDone={update} />;
     case "review_about_you": return <AboutYouStep expert={expert} onDone={update} />;
     case "confirm_identity": return <IdentityStep expert={expert} onDone={update} />;
@@ -300,44 +304,160 @@ function GoogleStep({ result, onDone }: { result: string | null; onDone: () => v
 // --- LinkedIn -----------------------------------------------------------------------
 
 function LinkedInStep({ expert, onDone }: { expert: Expert; onDone: (e: Expert) => void }) {
-  const [choice, setChoice] = useState<"yes" | "no" | null>(null);
-  const [url, setUrl] = useState(expert.onboarding?.linkedin_url ?? "");
+  // Owner, 2026-12-18: we find their LinkedIn - a link in the CV, else one LinkedIn-only search
+  // ranked against the CV - and they confirm it with one tap. Never an invented address.
+  const asked = useRef(false);
+  const [guessing, setGuessing] = useState(!expert.onboarding?.linkedin_guessed);
+  const [candidates, setCandidates] = useState<LinkedInCandidate[]>(expert.onboarding?.linkedin_candidates ?? []);
+  const [at, setAt] = useState(0);
+  const [url, setUrl] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
-  const save = async (hasLinkedIn: boolean) => {
+  useEffect(() => {
+    if (!guessing || asked.current) return;
+    asked.current = true;
+    void call<Expert>("/api/me/expert/linkedin/guess", json("POST")).then((r) => {
+      if (r.ok) setCandidates(r.data.onboarding?.linkedin_candidates ?? []);
+      setGuessing(false);
+    });
+  }, [guessing]);
+
+  const save = async (hasLinkedIn: boolean, linkedinUrl: string, source: "cv" | "picked" | "pasted") => {
     setBusy(true);
+    setError("");
     const r = await call<Expert>("/api/me/expert/linkedin", json("PUT", {
-      has_linkedin: hasLinkedIn, linkedin_url: hasLinkedIn ? url.trim() : "",
+      has_linkedin: hasLinkedIn, linkedin_url: hasLinkedIn ? linkedinUrl.trim() : "", source,
     }));
     setBusy(false);
     if (r.ok) onDone(r.data);
     else setError(r.message);
   };
 
-  if (choice === "yes") {
+  if (guessing) {
     return (
-      <StepFrame step="Profile" icon={<LinkIcon size={20} />} title="Your LinkedIn profile"
-                 lead="Add the profile URL if you have it handy. You can continue without it."
+      <StepFrame step="Profile" icon={<Spinner size={20} />} title="Finding your LinkedIn…"
+                 lead="We look at your CV and LinkedIn's public profiles. You confirm before anything is used.">
+        <Card>
+          <div className="flex items-center gap-3">
+            <span className="size-11 animate-pulse rounded-full bg-surface-subtle" />
+            <span className="flex flex-1 flex-col gap-1.5">
+              <span className="h-3 w-32 animate-pulse rounded bg-surface-subtle" />
+              <span className="h-2.5 w-48 animate-pulse rounded bg-surface-subtle" />
+            </span>
+          </div>
+        </Card>
+      </StepFrame>
+    );
+  }
+
+  const candidate = candidates[at];
+  if (candidate) {
+    return (
+      <StepFrame step="Profile" icon={<LinkIcon size={20} />} title="Is this your LinkedIn?"
+                 lead={candidate.source === "cv" ? "We found it in your CV." : "We found it from the details in your CV and your name."}
                  footer={<>
-                   <button type="button" disabled={busy} onClick={() => void save(true)} className={primary}>
-                     {busy ? <Spinner size={16} /> : url.trim() ? "Continue" : "Continue without URL"}
+                   <button type="button" disabled={busy} onClick={() => void save(true, candidate.url, candidate.source === "cv" ? "cv" : "picked")} className={primary}>
+                     {busy ? <Spinner size={16} /> : "Yes, that's me"}
                    </button>
-                   <button type="button" disabled={busy} onClick={() => { setChoice(null); setError(""); }} className={textButton}>Back</button>
+                   <button type="button" disabled={busy} onClick={() => { setAt((n) => n + 1); setError(""); }} className={textButton}>
+                     Not me
+                   </button>
                  </>}>
-        <Field label="LinkedIn URL (optional)" value={url} onChange={(v) => { setUrl(v); setError(""); }} autoComplete="url" />
-        <Hint icon={<LockIcon size={15} />}>Wi uses this only to build the professional information you review next.</Hint>
+        <Card>
+          <Row icon={<SiteBadge label="LinkedIn" />} title={candidate.name || "LinkedIn profile"}
+               detail={<span className="flex flex-col gap-0.5">
+                 {candidate.headline && <span>{candidate.headline}</span>}
+                 <a href={candidate.url} target="_blank" rel="noreferrer" className="inline-flex max-w-full items-center gap-1 truncate text-text-secondary no-underline hover:text-ink">
+                   <span className="truncate">{candidate.url.replace(/^https?:\/\/(www\.)?/, "")}</span><ExternalLinkIcon size={12} />
+                 </a>
+               </span>} />
+        </Card>
+        {candidates.length > 1 && (
+          <p className="m-0 text-center text-[12.5px] text-text-muted">Match {at + 1} of {candidates.length}</p>
+        )}
         {error && <Notice tone="error">{error}</Notice>}
       </StepFrame>
     );
   }
 
   return (
-    <StepFrame step="Profile" icon={<LinkIcon size={20} />} title="Are you on LinkedIn?"
-               lead="This is optional and helps Wi find accurate professional information about you.">
-      <Choice icon={<CheckIcon size={18} />} title="Yes" detail="Add a URL, or skip it if you don't have it handy" onClick={() => setChoice("yes")} />
-      <Choice icon={<ChevronRightIcon size={18} />} title="No" detail="Continue without LinkedIn"
-              onClick={() => { setChoice("no"); void save(false); }} busy={busy && choice === "no"} />
+    <StepFrame step="Profile" icon={<LinkIcon size={20} />} title="Your LinkedIn profile"
+               lead={candidates.length ? "None of those were you. Paste your profile link, or carry on without."
+                 : "We couldn't find it. Paste your profile link, or carry on without."}
+               footer={<>
+                 <button type="button" disabled={busy || !url.trim()} onClick={() => void save(true, url, "pasted")} className={primary}>
+                   {busy ? <Spinner size={16} /> : "Continue"}
+                 </button>
+                 <button type="button" disabled={busy} onClick={() => void save(false, "", "pasted")} className={textButton}>
+                   I&apos;m not on LinkedIn
+                 </button>
+               </>}>
+      <Field label="LinkedIn profile link" value={url} onChange={(v) => { setUrl(v); setError(""); }} autoComplete="url" />
+      <Hint icon={<LockIcon size={15} />}>It stays private until we&apos;ve checked it&apos;s yours; only then can it show on your public page.</Hint>
+      {error && <Notice tone="error">{error}</Notice>}
+    </StepFrame>
+  );
+}
+
+/** The expert's own sites (owner, 2026-12-18), before the one search. */
+function WebsitesStep({ expert, onDone }: { expert: Expert; onDone: (e: Expert) => void }) {
+  const [links, setLinks] = useState<Link[]>(expert.onboarding?.websites ?? []);
+  const [adding, setAdding] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  const add = () => {
+    let url = adding.trim();
+    if (!url) return;
+    if (!/^https?:\/\//i.test(url)) url = `https://${url}`;
+    try {
+      const host = new URL(url).hostname.replace(/^www\./, "");
+      if (!host.includes(".")) throw new Error("no host");
+      if (links.some((l) => l.url === url)) return setAdding("");
+      setLinks((l) => [...l, { url, label: host, title: "" }]);
+      setAdding("");
+      setError("");
+    } catch {
+      setError("That doesn't look like a web address.");
+    }
+  };
+
+  const save = async () => {
+    setBusy(true);
+    const r = await call<Expert>("/api/me/expert/websites", json("PUT", { links }));
+    setBusy(false);
+    if (r.ok) onDone(r.data);
+    else setError(r.message);
+  };
+
+  return (
+    <StepFrame step="Profile" icon={<GlobeIcon size={20} />} title="Your websites"
+               lead="Your clinic or practice page, personal site, articles. Optional - they help us find the right information."
+               footer={<button type="button" disabled={busy} onClick={() => void save()} className={primary}>
+                 {busy ? <Spinner size={16} /> : links.length ? "Continue" : "Skip"}
+               </button>}>
+      {!!links.length && (
+        <Card>
+          {links.map((link, i) => (
+            <div key={link.url} className={cn(i > 0 && "border-t border-border-subtle pt-3")}>
+              <Row icon={<SiteBadge label={link.label} />} title={link.label}
+                   detail={<span className="truncate">{link.url.replace(/^https?:\/\/(www\.)?/, "")}</span>}
+                   end={<IconButton label={`Remove ${link.label}`} onClick={() => setLinks((l) => l.filter((x) => x.url !== link.url))}><CloseIcon size={16} /></IconButton>} />
+            </div>
+          ))}
+        </Card>
+      )}
+      <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); add(); }}>
+        <label className="flex h-12 min-w-0 flex-1 items-center gap-2 rounded-xl border border-border-control bg-surface-card px-3.5 focus-within:border-ink">
+          <GlobeIcon size={16} className="shrink-0 text-text-muted" />
+          <input value={adding} onChange={(e) => { setAdding(e.target.value); setError(""); }} placeholder="e.g. yourclinic.com"
+                 aria-label="Add a website" className="min-w-0 flex-1 bg-transparent text-[15px] text-ink outline-none placeholder:text-text-muted" />
+        </label>
+        <button type="submit" disabled={!adding.trim()} className="inline-flex h-12 items-center gap-1.5 rounded-xl border border-border-control bg-surface-card px-4 text-[15px] font-medium text-ink hover:bg-surface-subtle disabled:text-text-muted">
+          <PlusIcon size={16} />Add
+        </button>
+      </form>
       {error && <Notice tone="error">{error}</Notice>}
     </StepFrame>
   );
@@ -512,8 +632,8 @@ function EnrichStep({ onDone }: { onDone: (e: Expert) => void }) {
   }, [run]);
 
   return (
-    <StepFrame step="Profile" icon={<SparkleIcon size={20} />} title="Building your About You…"
-               lead="Wi is combining your Google details, LinkedIn information, CV and reliable public sources. You'll review everything next.">
+    <StepFrame step="Profile" icon={<SparkleIcon size={20} />} title="Looking you up…"
+               lead="One search with everything you gave us - your name, city, CV, LinkedIn and websites. You'll review all of it next.">
       <Centre><Spinner size={24} className="text-text-muted" /></Centre>
       {error && <>
         <Notice tone="error">{error}</Notice>
@@ -585,22 +705,11 @@ function AboutYouStep({ expert, onDone }: { expert: Expert; onDone: (e: Expert) 
 // --- Links ------------------------------------------------------------------------
 
 function LinksStep({ expert, onDone }: { expert: Expert; onDone: (e: Expert) => void }) {
-  const searched = useRef(false);
-  const [searching, setSearching] = useState(!(expert.onboarding?.links_found?.length));
+  // What the one search found (owner, 2026-12-18: one search) - no second search here.
   const [links, setLinks] = useState<Link[]>(expert.onboarding?.links_found ?? []);
   const [adding, setAdding] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-
-  // "Looking for your public profiles...": once, when there are none found yet.
-  useEffect(() => {
-    if (!searching || searched.current) return;
-    searched.current = true;
-    void call<Expert>("/api/me/expert/links/search", json("POST")).then((r) => {
-      if (r.ok) setLinks(r.data.onboarding?.links_found ?? []);
-      setSearching(false);
-    });
-  }, [searching]);
 
   const add = () => {
     let url = adding.trim();
@@ -626,28 +735,10 @@ function LinksStep({ expert, onDone }: { expert: Expert; onDone: (e: Expert) => 
     else setError(r.message);
   };
 
-  if (searching) {
-    return (
-      <StepFrame step="Profile" icon={<Spinner size={20} />} title="Looking for your public profiles…"
-                 lead="This saves you pasting links. We only look at public pages.">
-        <Card>
-          {["LinkedIn", "Your website", "Articles and talks"].map((label, i) => (
-            <div key={label} className={cn("flex items-center gap-3", i > 0 && "border-t border-border-subtle pt-3")}>
-              <span className="size-9 animate-pulse rounded-lg bg-surface-subtle" />
-              <span className="flex flex-1 flex-col gap-1.5">
-                <span className="h-3 w-24 animate-pulse rounded bg-surface-subtle" />
-                <span className="h-2.5 w-40 animate-pulse rounded bg-surface-subtle" />
-              </span>
-            </div>
-          ))}
-        </Card>
-      </StepFrame>
-    );
-  }
   return (
     <StepFrame step="Profile" icon={<LinkIcon size={20} />}
                title={links.length ? "Here's what we found" : "Where can people find you?"}
-               lead={links.length ? "From a public search. Remove anything that isn't you, or add more."
+               lead={links.length ? "Your sites and what we found. Remove anything that isn't you, or add more."
                  : "We didn't find any links. Add one, or carry on without."}
                footer={<button type="button" disabled={busy} onClick={() => void save()} className={primary}>
                  {busy ? <Spinner size={16} /> : links.length ? `Continue with ${links.length} link${links.length === 1 ? "" : "s"}` : "Continue without links"}

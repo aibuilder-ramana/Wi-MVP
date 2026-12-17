@@ -3,17 +3,22 @@ canvas; owner 2026-12-16). The person is already a user with a verified
 WhatsApp number and has connected Google (which made the expert, signin.py);
 then, in order (state._next_action_v3):
 
-    PUT  /api/me/expert/linkedin      optional LinkedIn presence and profile URL
+    PUT  /api/me/expert/identity      "Nice to meet you, <name>" - name and city, confirmed or edited
     POST /api/me/expert/source/resume a CV (router.py, as before) ... or
     POST /api/me/expert/cv/skip       "Do you have a CV?" - No
+    POST /api/me/expert/linkedin/guess
+                                      the LinkedIn profile we think is theirs: a link written in the
+                                      CV, else one LinkedIn-only search ranked against the CV
+                                      (wi-super-root); the expert confirms, picks, pastes or skips
+    PUT  /api/me/expert/linkedin      the LinkedIn answer and how the URL came (cv/picked/pasted)
+    PUT  /api/me/expert/websites      the expert's own sites (optional)
     POST /api/me/expert/about-you/enrich
-                                      combine Google, LinkedIn and CV evidence into About You
+                                      THE one search (owner, 2026-12-18): Google, CV, LinkedIn and
+                                      websites together, then the evidence-backed About You
     PUT  /api/me/expert/about-you/enriched
                                       edit and approve the generated About You details
-    PUT  /api/me/expert/identity      "Nice to meet you, <name>" - name and city, confirmed or edited
-    POST /api/me/expert/links/search  "Looking for your public profiles..." - an Exa search for the
-                                      expert's name and city, by wi-super-root; results kept as found
-    PUT  /api/me/expert/links         the links the expert keeps, edits or adds ("Continue")
+    PUT  /api/me/expert/links         the links the expert keeps from what the search found, edits or adds
+    POST /api/me/expert/links/search  (older clients) a name-and-city link search; the page no longer calls it
     POST /api/me/expert/ai/profile and /ai/expertises, PATCH /expertises/{id} (router.py): the
                                       expertise, from the CV and the kept links
     POST /api/me/expert/consents      the terms and the privacy notice, at the end
@@ -38,11 +43,13 @@ from ..auth import CurrentUser
 from ..config import get_settings
 from . import state
 from .router import _expert_of, _out, fail, require_enabled
-from .schemas import EnrichedAboutYouIn, ExpertOut, IdentityConfirmIn, LinkedInChoiceIn, LinksIn
+from .schemas import EnrichedAboutYouIn, ExpertOut, IdentityConfirmIn, LinkedInChoiceIn, LinksIn, WebsitesIn
 
 logger = logging.getLogger("wi_expert.expert_onboarding.v3")
 
 FIND_LINKS_SECONDS = 25.0
+GUESS_SECONDS = 30.0
+GUESSES_PER_DAY = 3
 ENRICH_SECONDS = 70.0
 SEARCHES_PER_DAY = 5
 
@@ -75,7 +82,73 @@ async def save_linkedin_choice(body: LinkedInChoiceIn, user: User = CurrentUser)
         expert = await _expert_of(session, user, lock=True)
         expert.onboarding = _with(
             expert.onboarding, has_linkedin=body.has_linkedin, linkedin_url=url or "", linkedin_answered_at=_now(),
+            linkedin_source=body.source if url else "",
+            # Self-asserted until checked (code on the profile, or LinkedIn sign-in): never shown publicly.
+            linkedin_verified=False,
         )
+        expert.updated_at = datetime.now(UTC)
+        return await _out(session, expert)
+
+
+async def _guess(payload: dict[str, Any]) -> list[dict[str, str]]:
+    url = f"{get_settings().admin.super_root_url.rstrip('/')}/internal/experts/linkedin-guess"
+    async with httpx.AsyncClient(timeout=GUESS_SECONDS, headers=service_headers()) as client:
+        response = await client.post(url, json=payload)
+    response.raise_for_status()
+    rows = response.json().get("candidates") or []
+    out: list[dict[str, str]] = []
+    for row in rows[:3]:
+        profile = normalize_linkedin_url(str(row.get("url") or "")) if isinstance(row, dict) else None
+        if profile:
+            out.append({"url": profile, "name": str(row.get("name") or "")[:120],
+                        "headline": str(row.get("headline") or "")[:200],
+                        "source": "cv" if row.get("source") == "cv" else "search",
+                        "match": "strong" if row.get("match") == "strong" else "possible"})
+    return out
+
+
+@router.post("/linkedin/guess", response_model=ExpertOut)
+async def guess_linkedin(user: User = CurrentUser) -> ExpertOut:
+    """The LinkedIn profiles we think are this expert's (owner, 2026-12-18): read from the
+    CV, else one LinkedIn-only search with the CV's details, ranked against the CV. Real
+    search results only - never an invented URL. Nothing found is fine: they paste or skip."""
+    async with db_manager.session() as session:
+        expert = await _expert_of(session, user)
+        ob = expert.onboarding or {}
+        today = datetime.now(UTC).date().isoformat()
+        if int(ob.get("linkedin_guesses") or 0) >= GUESSES_PER_DAY and ob.get("linkedin_guessed_on") == today:
+            fail(429, "search_budget", limit=GUESSES_PER_DAY)
+        source = await session.get(ExpertSource, expert.id)
+        payload = {
+            "name": " ".join(x for x in (expert.first_name, expert.last_name) if x),
+            "city": str(ob.get("city") or ""), "country": expert.market,
+            "resume_text": (source.text if source and source.kind == "resume" else "")[:8000],
+            "user_id": str(user.id),
+        }
+    try:
+        candidates = await _guess(payload)
+    except (httpx.HTTPError, ValueError):
+        logger.warning("linkedin guess unavailable", extra={"user_id": str(user.id)})
+        candidates = []
+    async with db_manager.session() as session:
+        expert = await _expert_of(session, user, lock=True)
+        ob = expert.onboarding or {}
+        today = datetime.now(UTC).date().isoformat()
+        count = int(ob.get("linkedin_guesses") or 0) + 1 if ob.get("linkedin_guessed_on") == today else 1
+        expert.onboarding = _with(ob, linkedin_candidates=candidates, linkedin_guessed_at=_now(),
+                                  linkedin_guessed_on=today, linkedin_guesses=count)
+        expert.updated_at = datetime.now(UTC)
+        logger.info("linkedin guessed", extra={"expert_id": str(expert.id), "candidates": len(candidates)})
+        return await _out(session, expert)
+
+
+@router.put("/websites", response_model=ExpertOut)
+async def save_websites(body: WebsitesIn, user: User = CurrentUser) -> ExpertOut:
+    """The expert's own sites, before the one search (none is fine)."""
+    async with db_manager.session() as session:
+        expert = await _expert_of(session, user, lock=True)
+        expert.onboarding = _with(expert.onboarding, websites=[link.model_dump() for link in body.links],
+                                  websites_answered_at=_now())
         expert.updated_at = datetime.now(UTC)
         return await _out(session, expert)
 
@@ -166,6 +239,7 @@ async def enrich_about_you(user: User = CurrentUser) -> ExpertOut:
         name = " ".join(x for x in (expert.first_name, expert.last_name) if x)
         city = str(ob.get("city") or "")
         linkedin_url = str(ob.get("linkedin_url") or "")
+        websites = [str(x.get("url")) for x in ob.get("websites") or [] if isinstance(x, dict) and x.get("url")]
         resume_text = source.text if source and source.kind == "resume" else ""
         market = expert.market
 
@@ -175,6 +249,7 @@ async def enrich_about_you(user: User = CurrentUser) -> ExpertOut:
         details = await _enrich({
             "name": name, "city": city, "country": market, "linkedin_url": linkedin_url,
             "linkedin_data": linkedin, "resume_text": resume_text[:8000], "user_id": str(user.id),
+            "websites": websites[:10],
         })
     except (httpx.HTTPError, ValueError):
         logger.warning("expert About You enrichment unavailable; using submitted data",
@@ -188,8 +263,14 @@ async def enrich_about_you(user: User = CurrentUser) -> ExpertOut:
             **current, "ideas": current.get("ideas", []), "answer": current.get("answer") or details["summary"],
             "input_mode": current.get("input_mode") or "text", "skipped": False, "details": details,
         }
-        profiles = details.get("public_profiles") or []
-        extra = {"links_found": profiles} if profiles and not (expert.onboarding or {}).get("links_found") else {}
+        # The links screen shows what this one search found, with the expert's own sites first.
+        ob = expert.onboarding or {}
+        found: list[dict[str, str]] = []
+        for link in [*(ob.get("websites") or []), *(details.get("public_profiles") or [])]:
+            if isinstance(link, dict) and link.get("url") and all(x["url"] != link["url"] for x in found):
+                found.append({"url": str(link["url"]), "label": str(link.get("label") or ""),
+                              "title": str(link.get("title") or "")})
+        extra = {"links_found": found[:10]} if found and not ob.get("links_found") else {}
         expert.onboarding = _with(expert.onboarding, enrichment_attempted_at=now.isoformat(), **extra)
         expert.updated_at = now
         return await _out(session, expert)

@@ -39,6 +39,7 @@ from .schemas import (
     FeaturesOut,
     IdentityCheckOut,
     IdentityOut,
+    LinkedInCandidateOut,
     LinkOut,
     OfferingOut,
     OnboardingOut,
@@ -171,30 +172,27 @@ def terms_accepted(b: ExpertBundle) -> bool:
 
 
 def _next_action_v3(b: ExpertBundle) -> str:
-    """The sign-up canvas after Google: optional LinkedIn, optional CV,
-    enriched About You review, then the existing identity, links, expertise
-    and terms steps. Prices are still set later in the dashboard."""
+    """The sign-up after Google (owner, 2026-12-18): name and city, the CV, LinkedIn
+    (guessed from the CV, then confirmed, picked, pasted or skipped), the expert's own
+    websites, then ONE search with all of it (the enrichment), the review of what it
+    found, the links it found, expertise and terms. Prices come later, in the dashboard.
+    Each step is a flag, so a sign-up that stopped carries on where it stopped."""
     e = b.expert
     if e.lifecycle != "onboarding":
         return "none"
     ob = e.onboarding or {}
-    if not ob.get("linkedin_answered_at"):
-        return "linkedin"
-    if b.source is None and not ob.get("cv_skipped"):
-        return "add_cv"
-    if not ob.get("enrichment_attempted_at"):
-        return "enrich_about_you"
-    if not ob.get("about_you_reviewed_at"):
-        return "review_about_you"
-    if not ob.get("identity_confirmed_at"):
-        return "confirm_identity"
-    if not ob.get("links_reviewed_at"):
-        return "review_links"
-    if not any(row.status == "confirmed" for row, _, _ in b.expertises):
-        return "choose_expertise"
-    if not terms_accepted(b):
-        return "accept_terms"
-    return "complete"
+    steps: list[tuple[bool, str]] = [
+        (bool(ob.get("identity_confirmed_at")), "confirm_identity"),
+        (b.source is not None or bool(ob.get("cv_skipped")), "add_cv"),
+        (bool(ob.get("linkedin_answered_at")), "linkedin"),
+        (bool(ob.get("websites_answered_at")), "add_websites"),
+        (bool(ob.get("enrichment_attempted_at")), "enrich_about_you"),
+        (bool(ob.get("about_you_reviewed_at")), "review_about_you"),
+        (bool(ob.get("links_reviewed_at")), "review_links"),
+        (any(row.status == "confirmed" for row, _, _ in b.expertises), "choose_expertise"),
+        (terms_accepted(b), "accept_terms"),
+    ]
+    return next((action for done, action in steps if not done), "complete")
 
 
 def next_action(b: ExpertBundle) -> str:
@@ -321,7 +319,12 @@ def _onboarding_out(ob: dict[str, Any] | None) -> OnboardingOut:
                          cv_skipped=bool(ob.get("cv_skipped")), links_found=_links(ob.get("links_found")),
                          enrichment_attempted=bool(ob.get("enrichment_attempted_at")),
                          about_you_reviewed=bool(ob.get("about_you_reviewed_at")),
-                         links=_links(ob.get("links")), links_reviewed=bool(ob.get("links_reviewed_at")))
+                         links=_links(ob.get("links")), links_reviewed=bool(ob.get("links_reviewed_at")),
+                         linkedin_guessed=bool(ob.get("linkedin_guessed_at")),
+                         linkedin_candidates=[LinkedInCandidateOut.model_validate(c)
+                                              for c in ob.get("linkedin_candidates") or [] if isinstance(c, dict)],
+                         linkedin_source=str(ob.get("linkedin_source") or ""),
+                         websites=_links(ob.get("websites")), websites_answered=bool(ob.get("websites_answered_at")))
 
 
 def to_out(b: ExpertBundle) -> ExpertOut:

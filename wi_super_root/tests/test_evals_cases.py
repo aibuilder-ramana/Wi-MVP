@@ -270,3 +270,18 @@ def test_the_web_linkedin_case_runs_as_a_website_turn():
     assert case.turns[0].expect_any_of == ["career_context"]
     # The visitor cases (website guests, test_visitor_agent.py) are website turns too.
     assert all(not t.web for c in evals.CASES if c is not case for t in c.turns if not t.visitor)
+
+
+# --- the LinkedIn guess ------------------------------------------------------------------------
+
+
+def test_linkedin_guess_cases_are_well_formed():
+    from wi_super_root import evals_linkedin_guess as lg
+
+    names = [c.name for c in (*lg.READ_CASES, *lg.RANK_CASES)]
+    assert len(set(names)) == len(names) and len(lg.READ_CASES) >= 3 and len(lg.RANK_CASES) >= 3
+    for case in lg.RANK_CASES:
+        indexes = {*case.strong, *case.rejected}
+        assert indexes and all(0 <= i < len(case.profiles) for i in indexes)
+        assert all("linkedin.com/in/" in url for url, _ in case.profiles)
+    assert any(c.linkedin for c in lg.READ_CASES) and any(not c.linkedin for c in lg.READ_CASES)

@@ -80,7 +80,7 @@ def _fallback(name: str, city: str, linkedin_url: str, linkedin: dict[str, Any],
 
 async def enrich(  # noqa: PLR0913 - mirrors the bounded internal request fields
     *, name: str, city: str, country: str | None, linkedin_url: str,
-    linkedin: dict[str, Any], resume_text: str, user_id: uuid.UUID,
+    linkedin: dict[str, Any], resume_text: str, user_id: uuid.UUID, websites: list[str] | None = None,
 ) -> dict[str, Any]:
     """Return structured professional facts; never fail the onboarding flow."""
     clues = [name.strip(), city.strip(), str(linkedin.get("headline") or "").strip()]
@@ -99,12 +99,17 @@ async def enrich(  # noqa: PLR0913 - mirrors the bounded internal request fields
             logger.warning("expert enrichment search unavailable", extra={"user_id": str(user_id)})
 
     fallback = _fallback(name, city, linkedin_url, linkedin, public)
+    own = [u for u in websites or [] if u.startswith(("https://", "http://"))]
+    for url in reversed(own):          # the expert's own sites come first in the links they review
+        if all(p["url"] != url for p in fallback["public_profiles"]):
+            fallback["public_profiles"].insert(0, {"url": url, "label": "Website", "title": ""})
     evidence = "\n\n".join(
         f"[{i}] {item.title}\nURL: {item.url}\n{item.passages}" for i, item in enumerate(public, start=1)
     )
     prompt = json.dumps({
         "google_identity": {"name": name, "city": city, "country": country or ""},
         "linkedin_url": linkedin_url,
+        "own_websites": own,
         "linkedin_data": linkedin,
         "resume_text": resume_text[:8000],
         "public_web_evidence": evidence[:16000],
