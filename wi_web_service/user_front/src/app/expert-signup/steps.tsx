@@ -153,12 +153,12 @@ function StepRail({ at }: { at: number }) {
   if (at < 0) {
     return (
       <aside className="hidden lg:sticky lg:top-10 lg:flex lg:flex-col lg:gap-6">
-        <p className="m-0 text-[13px] font-medium text-text-muted">Why experts join Wi</p>
+        <p className="m-0 text-[13px] font-medium text-text-muted">Turn your expertise into opportunity</p>
         <ul className="m-0 flex list-none flex-col gap-5 p-0">
           {[
-            { icon: <MessageCircleIcon size={17} />, title: "Chat with people", detail: "Questions come to you in one place, on the web and WhatsApp." },
-            { icon: <CalendarIcon size={17} />, title: "Paid calls on your calendar", detail: "You set the prices and the hours people can book." },
-            { icon: <ShieldCheckIcon size={17} />, title: "Verified by Wi", detail: "People see a profile they can trust." },
+            { icon: <MessageCircleIcon size={17} />, title: "Grow your client base", detail: "Connect with people who need your expertise." },
+            { icon: <CalendarIcon size={17} />, title: "Earn on your terms", detail: "Set your own rates. Choose your own hours." },
+            { icon: <ShieldCheckIcon size={17} />, title: "Stand out as a trusted expert", detail: "Build credibility with your Wi-verified profile." },
           ].map((p) => (
             <li key={p.title} className="flex gap-3.5">
               <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-surface-card text-ink ring-1 ring-border-subtle">{p.icon}</span>
