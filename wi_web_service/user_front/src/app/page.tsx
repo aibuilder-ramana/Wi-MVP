@@ -5,7 +5,24 @@
 // a tap here goes exactly to its item, as on WhatsApp. The history is read
 // once when the chat opens, never on a timer.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { ArrowDownIcon, ArrowUpIcon, ChatMarkdown, CheckIcon, CopyIcon, Spinner, UserIcon, WiAvatar, cn } from "@/components/ui";
+import {
+  ArrowDownIcon,
+  ArrowUpIcon,
+  BriefcaseIcon,
+  CalculatorIcon,
+  ChatMarkdown,
+  CheckIcon,
+  CopyIcon,
+  GraduationCapIcon,
+  MessageCircleIcon,
+  ScaleIcon,
+  ShieldIcon,
+  SparkleIcon,
+  Spinner,
+  UserIcon,
+  WiAvatar,
+  cn,
+} from "@/components/ui";
 import { useChatScroll } from "@/components/wi/useChatScroll";
 import { nextKey, useChatStore, type WiChatMessage } from "@/components/wi/ChatStore";
 import { buttonPrimary, buttonSecondary } from "@/components/wi/parts";
@@ -17,17 +34,24 @@ import { EXPERT_CHATS_CHANGED, expertChatHref } from "@/lib/api/experts";
 import { isMember, useChatter } from "@/components/wi/ChatterContext";
 
 const SUGGESTIONS = [
-  "What's on my calendar today?",
-  "Anything important in my email?",
-  "Remind me to call mom at 7 pm",
-  "Find me an expert for my back pain",
+  { text: "What's on my calendar today?", icon: null },
+  { text: "Anything important in my email?", icon: null },
+  { text: "Remind me to call mom at 7 pm", icon: null },
+  { text: "Find me an expert for my back pain", icon: null },
 ];
 // Before signing in there's no Gmail or Calendar to ask about.
 const GUEST_SUGGESTIONS = [
-  "Back pain after sitting",
-  "A tax notice I don't understand",
-  "My child struggles with maths",
-  "Switching careers at 35",
+  { text: "What should my child major in?", icon: <GraduationCapIcon size={16} /> },
+  { text: "Switching careers at 35", icon: <BriefcaseIcon size={16} /> },
+  { text: "I'm an NRI selling property in India", icon: <CalculatorIcon size={16} /> },
+  { text: "Property dispute in India", icon: <ScaleIcon size={16} /> },
+  { text: "My acne keeps coming back", icon: <SparkleIcon size={16} /> },
+];
+const GUEST_PLACEHOLDER_HINTS = [
+  "Ask about a health concern",
+  "Understand a tax or legal issue",
+  "Plan your education or career",
+  "Find the right expert for your situation",
 ];
 // A message typed before signing up waits here through the WhatsApp sign-up,
 // and is back in the box afterwards (this tab only).
@@ -112,9 +136,11 @@ export default function WiChat() {
   }, [cacheKey, messages, loaded, keepWiChat]);
   const [sending, setSending] = useState(false);
   const [draft, setDraft] = useState("");
+  const [guestHint, setGuestHint] = useState(0);
+  const [quickPromptSelected, setQuickPromptSelected] = useState(false);
   const { me, setFreeLeft } = useChatter();
   const name = isMember(me) ? me?.name ?? null : null;
-  // Not signed up: 3 free messages (owner, 2026-12-16), then sending asks to sign up with WhatsApp.
+  // Not signed up: 10 free messages (owner, 2026-12-16), then sending asks to sign up with WhatsApp.
   const signInNeeded = !!me && !isMember(me) && !me.free_left;
   const [askSignIn, setAskSignIn] = useState(false);
   const [failed, setFailed] = useState(false);   // the earlier messages couldn't be read
@@ -273,6 +299,7 @@ export default function WiChat() {
     event?.preventDefault();
     const text = draft.trim();
     if (!text || sending) return;
+    setQuickPromptSelected(false);
     setDraft("");
     void send(text);
   };
@@ -379,11 +406,17 @@ export default function WiChat() {
       </div>
     );
   const guest = !!me && !member;
+  useEffect(() => {
+    if (!guest || !empty || draft) return;
+    const timer = window.setInterval(() => setGuestHint((hint) => (hint + 1) % GUEST_PLACEHOLDER_HINTS.length), 4000);
+    return () => window.clearInterval(timer);
+  }, [draft, empty, guest]);
 
   const composer = (
     <Composer
       draft={draft}
       setDraft={(text) => {
+        setQuickPromptSelected(false);
         setDraft(text);
         if (signInNeeded) writePending(text);
       }}
@@ -391,20 +424,20 @@ export default function WiChat() {
       onKeyDown={onKeyDown}
       disabled={sending}
       big={empty}
-      placeholder={empty ? (guest ? "Explain your problem. The more you say, the better Wi helps." : "What do you need help with?") : "Reply to Wi"}
-      hint={
+      placeholder={quickPromptSelected ? "" : empty ? (guest ? GUEST_PLACEHOLDER_HINTS[guestHint] : "What do you need help with?") : "Reply to Wi"}
+      hint={quickPromptSelected ? null : (
         guest ? (
           signInNeeded ? (
             "Sign up with WhatsApp to keep chatting with Wi"
           ) : (
             <>
-              {me?.free_left} free {me?.free_left === 1 ? "message" : "messages"} left · no sign-up
+              Try Wi for free · No sign-up required
             </>
           )
         ) : empty ? (
           "Same Wi as on WhatsApp"
         ) : null
-      }
+      )}
     />
   );
 
@@ -417,12 +450,12 @@ export default function WiChat() {
               {guest ? (
                 <>
                   <h1 className="hero m-0 text-ink">
-                    Explain a problem.
+                    Big decisions.
                     <br />
-                    Wi sorts it out.
+                    Better answers. Real experts.
                   </h1>
                   <p className="m-0 text-base leading-6 text-text-secondary">
-                    Wi answers, plans the next steps, and when you need a person, finds an expert you can talk to.
+                    Get in-depth answers, practical guidance and connect with the right people — from your own network to trusted experts.
                   </p>
                 </>
               ) : (
@@ -436,24 +469,34 @@ export default function WiChat() {
               {composer}
               {askSignIn && <SignInCard />}
               <div className="flex flex-wrap justify-center gap-1.5">
-                {(member ? SUGGESTIONS : GUEST_SUGGESTIONS).map((s) => (
+                {(member ? SUGGESTIONS : GUEST_SUGGESTIONS).map(({ text, icon }) => (
                   <button
-                    key={s}
+                    key={text}
                     type="button"
-                    onClick={() => void send(s)}
+                    onClick={() => {
+                      setQuickPromptSelected(true);
+                      setDraft("");
+                      writePending("");
+                      void send(text);
+                    }}
                     disabled={sending}
-                    className="inline-flex h-10 items-center rounded-pill bg-surface-subtle px-3.5 text-[13px] font-medium text-ink hover:bg-surface-sunk sm:h-8"
+                    className={cn("inline-flex h-10 items-center rounded-pill bg-surface-subtle px-3.5 text-[13px] font-medium text-ink hover:bg-surface-sunk sm:h-8", icon && "gap-2")}
                   >
-                    {s}
+                    {icon && <span className="text-text-muted">{icon}</span>}
+                    {text}
                   </button>
                 ))}
               </div>
             </div>
             {guest && (
               <ul className="m-0 flex list-none flex-wrap justify-center gap-x-6 gap-y-1 p-0 pt-4">
-                {["Your data stays yours", "Wi asks before it books or pays", "Same Wi on WhatsApp"].map((t) => (
-                  <li key={t} className="caption text-text-muted">
-                    {t}
+                {[
+                  { text: "Privacy in your control", icon: <ShieldIcon size={14} /> },
+                  { text: "Verified human experts", icon: <CheckIcon size={14} /> },
+                  { text: "Available on WhatsApp", icon: <MessageCircleIcon size={14} /> },
+                ].map(({ text, icon }) => (
+                  <li key={text} className="caption inline-flex items-center gap-1.5 text-text-muted">
+                    {icon}{text}
                   </li>
                 ))}
               </ul>
