@@ -34,8 +34,8 @@ from .config import get_settings
 from .expert_calendar.google_routes import router as expert_calendar_google_router
 from .expert_calendar.router import router as expert_calendar_router
 from .expert_chats.directory import router as expert_directory_router
-from .expert_chats.public_profile import router as expert_public_router
 from .expert_chats.internal import router as expert_chats_internal_router
+from .expert_chats.public_profile import router as expert_public_router
 from .expert_chats.router import router as expert_chats_router
 from .expert_chats.suggest import router as expert_suggest_router
 from .expert_onboarding.google import callback_router as expert_google_callback_router
