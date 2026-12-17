@@ -16,11 +16,14 @@ import jwt
 import pytest
 from fastapi.testclient import TestClient
 
+from wi_common.db.session import db_manager
 from wi_common.security.whatsapp_signing import mint_token
+from wi_common.tests.web_routes import patch_routes
 from wi_meta import Sent
 from wi_web_service import main
-from wi_web_service.auth import guest, invites, otp, phone_signin, session, store
+from wi_web_service.auth import guest, invites, oauth, otp, phone_signin, session, store, swiggy_oauth
 from wi_web_service.config import get_settings
+from wi_web_service.connectors import google_routes, swiggy_routes
 
 PHONE = "+918000000001"
 USER_ID = uuid.uuid4()
@@ -63,7 +66,7 @@ def users(monkeypatch):
     async def fake_session():
         yield _Session(table)
 
-    monkeypatch.setattr(main.db_manager, "session", fake_session)
+    monkeypatch.setattr(db_manager, "session", fake_session)
     monkeypatch.setattr(session.db_manager, "session", fake_session)
     return table
 
@@ -109,7 +112,7 @@ def whatsapp(monkeypatch):
 
 
 def test_requesting_a_code_sends_it_over_whatsapp(client, users, monkeypatch, whatsapp):
-    monkeypatch.setattr(main, "find_user_by_phone", AsyncMock(return_value=users[USER_ID]))
+    patch_routes(monkeypatch, "find_user_by_phone", AsyncMock(return_value=users[USER_ID]))
     response = client.post("/auth/otp/request", json={"phone_number": PHONE})
 
     assert response.status_code == 200 and response.json() == {"status": "sent"}
@@ -125,7 +128,7 @@ def test_an_invalid_phone_number_is_a_400(client, users, monkeypatch, whatsapp):
 
 
 def test_a_new_number_is_refused_when_signups_are_closed(client, users, monkeypatch, whatsapp):
-    monkeypatch.setattr(main, "find_user_by_phone", AsyncMock(return_value=None))
+    patch_routes(monkeypatch, "find_user_by_phone", AsyncMock(return_value=None))
     monkeypatch.setattr(invites, "resolve_inviter", AsyncMock(side_effect=invites.SignupNotAllowed("Wi is full")))
 
     response = client.post("/auth/otp/request", json={"phone_number": PHONE})
@@ -135,7 +138,7 @@ def test_a_new_number_is_refused_when_signups_are_closed(client, users, monkeypa
 
 
 def test_the_sixth_code_in_an_hour_is_refused(client, users, monkeypatch, whatsapp):
-    monkeypatch.setattr(main, "find_user_by_phone", AsyncMock(return_value=users[USER_ID]))
+    patch_routes(monkeypatch, "find_user_by_phone", AsyncMock(return_value=users[USER_ID]))
     statuses = [client.post("/auth/otp/request", json={"phone_number": PHONE}).status_code for _ in range(6)]
 
     assert statuses == [200] * otp.MAX_SENDS_PER_HOUR + [429]
@@ -143,7 +146,7 @@ def test_the_sixth_code_in_an_hour_is_refused(client, users, monkeypatch, whatsa
 
 
 def test_a_failed_whatsapp_send_is_reported_not_hidden(client, users, monkeypatch):
-    monkeypatch.setattr(main, "find_user_by_phone", AsyncMock(return_value=users[USER_ID]))
+    patch_routes(monkeypatch, "find_user_by_phone", AsyncMock(return_value=users[USER_ID]))
     monkeypatch.setattr(otp._whatsapp_client, "send_otp_template", lambda *a: "failed")
 
     assert client.post("/auth/otp/request", json={"phone_number": PHONE}).status_code == 502
@@ -159,7 +162,7 @@ def test_the_per_ip_limit_covers_every_public_auth_route(client, users, monkeypa
 
 @pytest.fixture
 def existing_user(monkeypatch, users):
-    monkeypatch.setattr(main, "find_user_by_phone", AsyncMock(return_value=users[USER_ID]))
+    patch_routes(monkeypatch, "find_user_by_phone", AsyncMock(return_value=users[USER_ID]))
     monkeypatch.setattr(guest, "find_user_by_phone", AsyncMock(return_value=users[USER_ID]))
     monkeypatch.setattr(phone_signin, "find_user_by_phone", AsyncMock(return_value=users[USER_ID]))
     return users[USER_ID]
@@ -219,7 +222,7 @@ def test_too_many_attempts_is_a_429_not_a_crash(client, existing_user):
 
 
 def test_codes_are_random_and_a_new_one_replaces_the_last(client, existing_user, whatsapp, monkeypatch):
-    monkeypatch.setattr(main, "_check_signup_allowed", AsyncMock())
+    patch_routes(monkeypatch, "_check_signup_allowed", AsyncMock())
     for _ in range(3):
         assert client.post("/auth/otp/request", json={"phone_number": PHONE}).status_code == 200
     codes = [code for _, code in whatsapp]
@@ -229,7 +232,7 @@ def test_codes_are_random_and_a_new_one_replaces_the_last(client, existing_user,
 
 
 def test_a_new_number_cannot_sign_up_when_signups_are_closed(client, users, monkeypatch):
-    monkeypatch.setattr(main, "find_user_by_phone", AsyncMock(return_value=None))
+    patch_routes(monkeypatch, "find_user_by_phone", AsyncMock(return_value=None))
     monkeypatch.setattr(phone_signin, "find_user_by_phone", AsyncMock(return_value=None))
     monkeypatch.setattr(invites, "resolve_inviter", AsyncMock(side_effect=invites.SignupNotAllowed("invite needed")))
     adopt = AsyncMock()
@@ -286,19 +289,19 @@ def google(monkeypatch):
         complete=AsyncMock(return_value=(SimpleNamespace(user_id=USER_ID), True)),
         watch=AsyncMock(), notify=AsyncMock(),
     )
-    monkeypatch.setattr(main.oauth, "complete_connection", fake.complete)
-    monkeypatch.setattr(main, "register_gmail_watch", fake.watch)
-    monkeypatch.setattr(main, "notify_google_connected", fake.notify)
-    monkeypatch.setattr(main, "get_signed_in_user_or_none", AsyncMock(return_value=None))
+    monkeypatch.setattr(oauth, "complete_connection", fake.complete)
+    patch_routes(monkeypatch, "register_gmail_watch", fake.watch)
+    patch_routes(monkeypatch, "notify_google_connected", fake.notify)
+    patch_routes(monkeypatch, "get_signed_in_user_or_none", AsyncMock(return_value=None))
     return fake
 
 
 @pytest.mark.parametrize(("params", "cookies"), [
     ({"error": "access_denied"}, {}),
-    ({"state": "s"}, {main.STATE_COOKIE: "s"}),                       # no code
-    ({"code": "c"}, {main.STATE_COOKIE: "s"}),                        # no state
+    ({"state": "s"}, {google_routes.STATE_COOKIE: "s"}),                       # no code
+    ({"code": "c"}, {google_routes.STATE_COOKIE: "s"}),                        # no state
     ({"code": "c", "state": "s"}, {}),                                # no state cookie
-    ({"code": "c", "state": "attacker"}, {main.STATE_COOKIE: "s"}),   # state mismatch (CSRF)
+    ({"code": "c", "state": "attacker"}, {google_routes.STATE_COOKIE: "s"}),   # state mismatch (CSRF)
 ], ids=["google-error", "no-code", "no-state", "no-state-cookie", "state-mismatch"])
 def test_the_google_callback_refuses_anything_but_our_own_round_trip(client, google, params, cookies):
     for name, value in cookies.items():
@@ -311,8 +314,8 @@ def test_the_google_callback_refuses_anything_but_our_own_round_trip(client, goo
 
 def test_a_good_google_callback_connects_and_starts_gmail(client, google):
     onboarding = uuid.uuid4()
-    for name, value in {main.STATE_COOKIE: "s", main.SOURCES_COOKIE: "gmail,calendar",
-                        main.PKCE_VERIFIER_COOKIE: "v", main.ONBOARDING_USER_ID_COOKIE: str(onboarding)}.items():
+    for name, value in {google_routes.STATE_COOKIE: "s", google_routes.SOURCES_COOKIE: "gmail,calendar",
+                        google_routes.PKCE_VERIFIER_COOKIE: "v", google_routes.ONBOARDING_USER_ID_COOKIE: str(onboarding)}.items():
         client.cookies.set(name, value)
 
     response = client.get("/auth/callback", params={"code": "c", "state": "s"}, follow_redirects=False)
@@ -325,8 +328,8 @@ def test_a_good_google_callback_connects_and_starts_gmail(client, google):
 
 
 def test_a_calendar_only_connect_does_not_start_gmail(client, google):
-    client.cookies.set(main.STATE_COOKIE, "s")
-    client.cookies.set(main.SOURCES_COOKIE, "calendar")
+    client.cookies.set(google_routes.STATE_COOKIE, "s")
+    client.cookies.set(google_routes.SOURCES_COOKIE, "calendar")
     client.get("/auth/callback", params={"code": "c", "state": "s"}, follow_redirects=False)
 
     google.notify.assert_awaited_once()
@@ -335,7 +338,7 @@ def test_a_calendar_only_connect_does_not_start_gmail(client, google):
 
 def test_a_google_refusal_during_the_exchange_is_a_400(client, google):
     google.complete.side_effect = ValueError("Missing required scopes")
-    client.cookies.set(main.STATE_COOKIE, "s")
+    client.cookies.set(google_routes.STATE_COOKIE, "s")
     response = client.get("/auth/callback", params={"code": "c", "state": "s"}, follow_redirects=False)
 
     assert response.status_code == 400 and "Missing required scopes" in response.text
@@ -369,19 +372,19 @@ def test_no_route_takes_a_link_token_in_the_path_any_more(client, old):
 
 
 def test_a_valid_connect_link_signs_in_and_goes_to_google(client, monkeypatch):
-    monkeypatch.setattr(main.oauth, "build_authorization_url", lambda sources, redirect, state: (f"https://accounts.google.test/?state={state}", "verifier"))
+    monkeypatch.setattr(oauth, "build_authorization_url", lambda sources, redirect, state: (f"https://accounts.google.test/?state={state}", "verifier"))
     response = client.post("/connect/whatsapp", data={"token": mint_token("connect", USER_ID)}, follow_redirects=False)
 
     assert response.status_code == 303 and response.headers["location"].startswith("https://accounts.google.test/")
     state = response.headers["location"].split("state=")[1]
-    assert response.cookies[main.STATE_COOKIE] == state
-    assert response.cookies[main.ONBOARDING_USER_ID_COOKIE] == str(USER_ID)
+    assert response.cookies[google_routes.STATE_COOKIE] == state
+    assert response.cookies[google_routes.ONBOARDING_USER_ID_COOKIE] == str(USER_ID)
     claims = jwt.decode(response.cookies[session.SESSION_COOKIE], get_settings().session.secret_key, algorithms=[session.JWT_ALGORITHM])
     assert claims["sub"] == str(USER_ID)
 
 
 def test_a_connect_link_works_only_once(client, monkeypatch):
-    monkeypatch.setattr(main.oauth, "build_authorization_url", lambda sources, redirect, state: ("https://accounts.google.test/", "verifier"))
+    monkeypatch.setattr(oauth, "build_authorization_url", lambda sources, redirect, state: ("https://accounts.google.test/", "verifier"))
     token = mint_token("connect", USER_ID)
     assert client.post("/connect/whatsapp", data={"token": token}, follow_redirects=False).status_code == 303
     client.cookies.clear()
@@ -398,12 +401,12 @@ def test_a_google_link_token_cannot_be_used_for_swiggy(client):
 
 @pytest.mark.parametrize("cookies", [
     {},
-    {main.SWIGGY_STATE_COOKIE: "other"},
-    {main.SWIGGY_STATE_COOKIE: "s"},                                    # no verifier / user
+    {swiggy_routes.SWIGGY_STATE_COOKIE: "other"},
+    {swiggy_routes.SWIGGY_STATE_COOKIE: "s"},                                    # no verifier / user
 ], ids=["no-state-cookie", "state-mismatch", "no-verifier"])
 def test_the_swiggy_callback_refuses_anything_but_our_own_round_trip(client, monkeypatch, cookies):
     complete = AsyncMock()
-    monkeypatch.setattr(main.swiggy_oauth, "complete_connection", complete)
+    monkeypatch.setattr(swiggy_oauth, "complete_connection", complete)
     for name, value in cookies.items():
         client.cookies.set(name, value)
 

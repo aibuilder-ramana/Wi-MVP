@@ -346,7 +346,7 @@ async def build_connect_link(user_id: uuid.UUID) -> str:
     return f"{base_url}/connect/whatsapp#{token}"
 ```
 
-`wi_web_service/ui.py` line 53: `render_continue_page`
+`wi_web_service/legacy/ui.py` line 53: `render_continue_page`
 
 ```python
 def render_continue_page(action: str, title: str, message: str, expired: str) -> str:

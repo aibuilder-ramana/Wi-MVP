@@ -41,7 +41,7 @@ browser --> wi-web-service (sessions, CSRF, screens) --gate--> wi-expert --> Pos
 
 ## The gate (in wi-web-service)
 
-`wi_web_service/expert_gate/`: `table.py` lists every expert route (a test fails when it and the routes
+`wi_web_service/experts/gate/`: `table.py` lists every expert route (a test fails when it and the routes
 wi-expert serves differ), `proxy.py` forwards them, always; `links.py` is `GET /c/{token}` (the lookup is
 here, the session cookie is issued there) and `summary.py` asks for `GET /api/me`'s `expert` (null, and an
 error in the log, if wi-expert does not answer: `/api/me` never fails because of it). One setting:

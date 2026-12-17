@@ -35,7 +35,7 @@ checked against `users.sessions_revoked_at` on every call).
 ## How it works
 
 ```
-Claude ──HTTPS──► beta.getwi.app (wi-web-service; ConnectorPaths sends these paths → wi_web_service/mcp_connector/)
+Claude ──HTTPS──► beta.getwi.app (wi-web-service; ConnectorPaths sends these paths → wi_web_service/connectors/claude_mcp/)
                     /.well-known/oauth-authorization-server   discovery (MCP SDK)
                     /.well-known/oauth-protected-resource/mcp
                     /register   dynamic client registration (only allowed redirect URIs)
@@ -47,10 +47,10 @@ Claude ──HTTPS──► beta.getwi.app (wi-web-service; ConnectorPaths sends
 
 | File | Role |
 |---|---|
-| `wi_web_service/mcp_connector/server.py` | MCP server (mcp 2.x `MCPServer`), the one tool, `ConnectorPaths`, DNS-rebinding protection |
-| `wi_web_service/mcp_connector/provider.py` | OAuth: clients, codes, tokens; redirect allowlist; refresh rotation |
-| `wi_web_service/mcp_connector/tokens.py` | signed JWT tokens (HS256, `MCP_TOKEN_SECRET`), bound to issuer, audience, kind |
-| `wi_web_service/mcp_connector/consent.py` | sign-in and Allow pages; the Allow form is bound to request + user |
+| `wi_web_service/connectors/claude_mcp/server.py` | MCP server (mcp 2.x `MCPServer`), the one tool, `ConnectorPaths`, DNS-rebinding protection |
+| `wi_web_service/connectors/claude_mcp/provider.py` | OAuth: clients, codes, tokens; redirect allowlist; refresh rotation |
+| `wi_web_service/connectors/claude_mcp/tokens.py` | signed JWT tokens (HS256, `MCP_TOKEN_SECRET`), bound to issuer, audience, kind |
+| `wi_web_service/connectors/claude_mcp/consent.py` | sign-in and Allow pages; the Allow form is bound to request + user |
 | `wi_super_root/claude_connector.py` | find_expert |
 | `wi_super_root/internal_api.py` | `/internal/claude/find-expert` |
 
