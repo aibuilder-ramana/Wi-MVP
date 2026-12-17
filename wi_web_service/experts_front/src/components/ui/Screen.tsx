@@ -15,7 +15,7 @@ import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import { ExpertSidebar } from "@/components/app/ExpertSidebar";
 import { FocusRail } from "@/components/app/FocusRail";
-import { useExpert } from "@/lib/expert/store";
+import { useLoadedExpert } from "@/lib/expert/store";
 import { cn } from "./cn";
 
 type Frame = "app" | "focus";
@@ -51,7 +51,7 @@ export function Screen({
   children: ReactNode;
 }) {
   const pathname = usePathname() ?? "";
-  const lifecycle = useExpert().expert?.lifecycle;
+  const lifecycle = useLoadedExpert().expert?.lifecycle;
   const chosen: Frame = frame ?? (nav ? "app" : frameFor(pathname, lifecycle));
 
   if (chosen === "app") {

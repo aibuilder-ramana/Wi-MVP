@@ -107,7 +107,7 @@ def _sign_in(client, *, tz="Asia/Kolkata"):  # noqa: F811
 @requires_db
 def test_the_v2_chain_from_google_to_the_expert_area(live_db, client, stack):  # noqa: F811, PLR0915 - one chain
     config = client.get("/auth/expert-google/config").json()
-    assert config == {"onboarding_v2": True, "signin_available": True}
+    assert config == {"onboarding_v2": True, "signin_available": True, "onboarding_v3": False}
 
     # 1. Google (mock): a user without a phone, a Calendar connection, an expert in the timezone's market.
     _sign_in(client)

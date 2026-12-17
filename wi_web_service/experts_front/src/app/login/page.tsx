@@ -22,6 +22,7 @@ import { safeNext } from "@/lib/chats/next";
 import { refreshSession } from "@/lib/chats/session";
 import { refresh as refreshExpert } from "@/lib/expert/store";
 import { useSigninConfig } from "@/lib/expert/use-signin-config";
+import { toUserAppSignUp } from "@/lib/expert/use-guard";
 import { countryById, PHONE_DIGITS, prettyPhone, type CountryId } from "@/lib/onboarding/phone";
 
 const RESEND_SECONDS = 30;
@@ -55,7 +56,9 @@ function LoginSteps() {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    if (config?.onboarding_v2) router.replace("/onboarding/start");
+    // v3: the WhatsApp sign-in and sign-up live in the user app (/expert-signup).
+    if (config?.onboarding_v3) toUserAppSignUp();
+    else if (config?.onboarding_v2) router.replace("/onboarding/start");
   }, [config, router]);
 
   const country = countryById(countryId);

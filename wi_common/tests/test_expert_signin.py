@@ -96,8 +96,18 @@ def test_the_public_config_is_public_and_never_cached(monkeypatch):
     client_ = TestClient(main.app)
     response = client_.get("/auth/expert-google/config")
     assert response.status_code == 200
-    assert response.json() == {"onboarding_v2": True, "signin_available": False}
+    assert response.json() == {"onboarding_v2": True, "signin_available": False, "onboarding_v3": False}
     assert response.headers["cache-control"] == "no-store"
+
+
+def test_the_public_config_says_when_sign_up_is_in_the_user_app(monkeypatch):
+    # v3 (owner, 2026-12-17): the expert app sends signed-out people to /expert-signup.
+    app = get_settings().app
+    monkeypatch.setattr(app, "expert_onboarding_v2_enabled", True)
+    monkeypatch.setattr(app, "expert_onboarding_v3_enabled", True)
+    assert TestClient(main.app).get("/auth/expert-google/config").json()["onboarding_v3"] is True
+    monkeypatch.setattr(app, "expert_onboarding_v2_enabled", False)       # v3 needs v2
+    assert TestClient(main.app).get("/auth/expert-google/config").json()["onboarding_v3"] is False
 
 
 def test_the_public_config_follows_the_resolved_mode(monkeypatch):

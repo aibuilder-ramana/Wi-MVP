@@ -147,9 +147,11 @@ function redirectToLogin() {
     return;
   }
   const target = appPath("/onboarding/phone");
-  // The login screens and the legal pages must stay put: /api/me is 401
-  // there by definition, and bouncing would make the code screen unusable.
-  if (current === target || current === appPath("/onboarding/otp") || current.startsWith(appPath("/legal"))) return;
+  // The login screens, the start screen and the legal pages must stay put: /api/me
+  // is 401 there by definition, and bouncing would loop (phone -> start -> phone).
+  // Their own guards decide where a signed-out visitor goes.
+  if (current === target || current === appPath("/onboarding/otp") || current === appPath("/onboarding/start")
+      || current.startsWith(appPath("/login")) || current.startsWith(appPath("/legal"))) return;
   window.location.assign(target);
 }
 
