@@ -155,7 +155,20 @@ async def _details_answer(user_id: uuid.UUID, item: PendingAgentAction, code: st
 
 async def _check_answer(user_id: uuid.UUID, item: PendingAgentAction, code: str, request: str,  # noqa: PLR0913 - one shape for every kind
                         config: RunnableConfig, message: str) -> Plan:
+    """A typed reply to "Is this your answer, or something new?". The same message sent
+    again means something new (live 2026-12-18: a LinkedIn link resent after the check
+    became an old email's text) - had they meant the answer, they'd have tapped [For the email]."""
+    saved = str((item.payload or {}).get("message") or "")
+    if message and saved and code == pending.FOR_THAT_ANSWER and _same_words(message, saved):
+        _count("check_resent_is_new", item.kind)
+        code = pending.NEW_THING_ANSWER
     return await _after_check(user_id, item, code, config)
+
+
+def _same_words(a: str, b: str) -> bool:
+    def norm(text: str) -> str:
+        return " ".join(text.lower().split()).strip(" .!?/")
+    return norm(a) == norm(b)
 
 
 async def _pick_answer(user_id: uuid.UUID, item: PendingAgentAction, code: str, request: str,  # noqa: PLR0913 - one shape for every kind

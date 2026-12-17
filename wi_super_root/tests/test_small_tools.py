@@ -103,11 +103,12 @@ async def test_career_context_returns_what_is_on_file(li):
     assert await run(linkedin_tool.career_context) == ("Name: Asha", None)
 
 
-async def test_career_context_with_nothing_on_file_sends_the_prompt(li):
-    assert await run(linkedin_tool.career_context) == ("", {"kind": linkedin_tool.LINKEDIN_ARTIFACT_KIND, "text": ""})
-    li.sent = None
+async def test_career_context_with_nothing_on_file_answers_first_and_offers_linkedin_after(li):
+    # Owner, 2026-12-18: "I want to switch to TPM" got only "connect your LinkedIn" - the question
+    # is answered now; LinkedIn is offered in one closing line. Nothing is sent on its own.
     content, artifact = await run(linkedin_tool.career_context)
-    assert "linkedin.com/in/me" in content and artifact["text"] == content
+    assert content == linkedin_tool.NO_LINKEDIN_NOTE and artifact is None
+    assert "Answer their question fully now" in content
 
 
 @pytest.mark.parametrize(("pasted", "stored_url"), [

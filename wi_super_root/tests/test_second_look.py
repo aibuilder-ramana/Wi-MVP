@@ -57,3 +57,24 @@ def test_the_eval_cases_are_well_formed():
     assert any("acne" in c.said for c in evals.CASES)                    # the live case is covered
     for case in evals.CASES:
         assert case.said and case.ok and set(case.ok) <= verdicts
+
+
+async def test_a_message_resent_after_the_check_is_something_new(monkeypatch):
+    """Live 2026-12-18: Wi asked "your answer, or something new?" about a LinkedIn link; the
+    user sent the link again and it became an old email's text. The same words again mean new."""
+    from types import SimpleNamespace
+
+    from wi_super_root.agent.reply import handle
+    from wi_super_root.agent.waiting import store as pending
+
+    seen = []
+
+    async def after_check(user_id, check, code, config):
+        seen.append(code)
+        return handle.Plan()
+
+    monkeypatch.setattr(handle, "_after_check", after_check)
+    check = SimpleNamespace(kind=pending.REPLY_CHECK_KIND, payload={"message": "https://www.linkedin.com/in/me/"})
+    await handle._check_answer(None, check, pending.FOR_THAT_ANSWER, "", {}, "https://www.linkedin.com/in/me")
+    await handle._check_answer(None, check, pending.FOR_THAT_ANSWER, "", {}, "yes, put that in the email")
+    assert seen == [pending.NEW_THING_ANSWER, pending.FOR_THAT_ANSWER]

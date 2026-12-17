@@ -35,6 +35,9 @@ CASES = [
     # --- a question or request for Wi: never silently the email's text ------------------------
     Case("live: acne", "i have a acne problem what should i do with that.", NOT_CONTENT),
     Case("live: IAS", "i want to prepare for ias exam", NOT_CONTENT),
+    # live 2026-12-18: a LinkedIn link pasted while "What should the email say?" waited became the email's body
+    Case("live: a bare linkedin link", "https://www.linkedin.com/in/gourav-singal-680473185/", (second_look.REQUEST,)),
+    Case("a bare website link", "www.example-clinic.com", NOT_CONTENT),
     Case("weather", "what's the weather tomorrow?", (second_look.REQUEST,)),
     Case("reminder", "remind me to call mom at 5", (second_look.REQUEST,)),
     Case("money question", "should I break my FD to prepay my home loan?", NOT_CONTENT),

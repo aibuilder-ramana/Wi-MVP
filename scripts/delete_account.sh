@@ -4,7 +4,7 @@
 # WhatsApp history, knowledge graph, nudges and every other row deleted.
 # Prints what was deleted and whether anything is left.
 #
-#   scripts/delete_account.sh 8307952536        (country code optional)
+#   scripts/delete_account.sh 918000000001      (with the country code: the endpoint needs the full number)
 #
 # Needs the Railway CLI, logged in and linked to wi-platform. The call runs
 # inside the wi-web-service container, which already holds

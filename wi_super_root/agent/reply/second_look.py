@@ -39,6 +39,7 @@ _PROMPT = """Wi, a personal WhatsApp assistant, is writing something for the use
 - "request": a question or request for Wi itself, about their own life or something to do - their health, money, plans, a task ("I have acne, what should I do?", "what's the weather tomorrow?", "remind me at 5", "I want to prepare for the IAS exam") - not text to send.
 - "unsure": both readings are reasonable.
 A question meant for the recipient is "content". A question about the user's own problem, with nothing that makes it the email's message, is "request" or "unsure".
+A reply that is only a link - a LinkedIn profile, a website, any URL - with no words to write is "request": they are sharing it with Wi. It is "content" only if Wi's question asked for a link to put in the message.
 Return JSON {"verdict": "content" | "request" | "unsure"}."""
 
 _FORMAT: dict[str, Any] = {
