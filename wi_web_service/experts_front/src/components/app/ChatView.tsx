@@ -54,6 +54,10 @@ export function ChatView({ chatId }: { chatId: string }) {
   }
   if (thread?.status === "not_found") return <NotAvailable onBack={back} />;
 
+  // The user's side of a chat with an expert lives in the user app (owner, 2026-12-17:
+  // "I'm not the expert here"): a link to it - a WhatsApp /c/ link, an old card - goes there.
+  if (thread?.status === "ready" && thread.detail?.chat.role === "user") return <ToUserApp chatId={chatId} />;
+
   if (thread?.status === "ready" && thread.detail) {
     return thread.detail.chat.role === "user" ? (
       <UserChat chatId={chatId} thread={thread} detail={thread.detail} />
@@ -84,6 +88,20 @@ export function ChatView({ chatId }: { chatId: string }) {
 
   return (
     <ChatScreen header={<ChatHeaderSkeleton onBack={back} />} banner={<LiveConnection />}>
+      <Centered>
+        <Spinner size={24} className="text-brand-blue" />
+      </Centered>
+    </ChatScreen>
+  );
+}
+
+/** Opens the user app's chat with this expert (a full load: another app). */
+function ToUserApp({ chatId }: { chatId: string }) {
+  useEffect(() => {
+    window.location.replace(`/expert-chat?chat=${encodeURIComponent(chatId)}`);
+  }, [chatId]);
+  return (
+    <ChatScreen header={<ChatHeaderSkeleton onBack={() => {}} />}>
       <Centered>
         <Spinner size={24} className="text-brand-blue" />
       </Centered>

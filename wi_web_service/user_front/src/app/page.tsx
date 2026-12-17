@@ -741,7 +741,7 @@ function ExpertMatch({ card, member }: { card: ExpertCard; member: boolean }) {
         <a href={href} onClick={ask} className="inline-flex h-10 items-center rounded-md border border-border-control bg-surface-card px-3.5 text-sm font-medium text-ink no-underline hover:bg-surface-subtle hover:text-ink sm:h-9">
           Chat
         </a>
-        <a href={href} onClick={ask} className="inline-flex h-10 items-center rounded-pill bg-brand-blue px-4 text-sm font-medium text-white no-underline hover:bg-brand-blue-hover hover:text-white sm:h-9">
+        <a href={card.chat_id ? `${href}&book=1` : href} onClick={ask} className="inline-flex h-10 items-center rounded-pill bg-brand-blue px-4 text-sm font-medium text-white no-underline hover:bg-brand-blue-hover hover:text-white sm:h-9">
           Book a call
         </a>
       </div>

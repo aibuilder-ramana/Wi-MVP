@@ -72,7 +72,9 @@ export default function Chats() {
 
   // The Wi row shows the last real message of the user's conversation with Wi (D35), read once on open.
   const { history: wiHistory } = useWiHistory(session.status === "ready");
-  const rows = list ?? [];
+  // The expert app is the expert's side (owner, 2026-12-17): an expert sees only the chats they
+  // answer; their own chats with experts and with Wi live in the user app.
+  const rows = (list ?? []).filter((row) => !isExpert || (row.kind === "expert" && row.role === "expert"));
   const calendar = features?.calendar ?? false;
   // "Starting soon" goes first in "Needs you" (N07).
   const needsRows = isExpert
