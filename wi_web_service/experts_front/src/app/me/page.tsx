@@ -43,7 +43,7 @@ export default function Profile() {
   if (session.status === "unavailable") return <ExpertArea chats={false} />;
   if (session.status === "ready" && session.isExpert) return <ExpertArea chats />;
   return (
-    <AppShell title="Profile" active="me">
+    <AppShell title="Profile" active="me" wide>
       <InfoCard icon={<UserIcon />}>Your profile will live here.</InfoCard>
     </AppShell>
   );
@@ -115,7 +115,7 @@ function ExpertArea({ chats }: { chats: boolean }) {
   if (v2) {
     // The dashboard (owner, 2026-12-17): the canvas's, one column on a phone, two on a wide screen.
     return (
-      <Screen header={<ScreenHeader label={label} logo={!chats} menuItems={menuItems} />} nav={nav}>
+      <Screen header={<ScreenHeader label={label} logo={!chats} menuItems={menuItems} />} nav={nav} wide>
         <ExpertDashboard expert={expert} verified={verified} onLegal={() => setLegalOpen(true)}
                          twin={session.status === "ready" ? session.me.twin : null} />
         {legal}

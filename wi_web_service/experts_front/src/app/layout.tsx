@@ -30,7 +30,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en" className="antialiased">
       <body>
-        {/* Each screen is a 390px-wide phone frame, centred on larger displays. */}
+        {/* Each screen fills the page: a phone, a tablet or a desktop (ui/Screen.tsx). */}
         <main className="flex min-h-dvh justify-center">{children}</main>
       </body>
     </html>

@@ -35,6 +35,7 @@ export function AppShell({
   menuItems,
   flush = false,
   detail,
+  wide = false,
   children,
 }: {
   /** The header label: only the title ("Twin", "Profile", "Settings"). */
@@ -51,6 +52,8 @@ export function AppShell({
   flush?: boolean;
   /** A wide screen: the pane on the right (the open chat). */
   detail?: ReactNode;
+  /** A dashboard: the wider column (Screen's `wide`). */
+  wide?: boolean;
   children: ReactNode;
 }) {
   const router = useRouter();
@@ -65,7 +68,7 @@ export function AppShell({
 
   if (session.status !== "ready" || blocked) {
     return (
-      <Screen header={header ?? <ScreenHeader label={title} logo={false} menuItems={menuItems} />} flush={flush}>
+      <Screen header={header ?? <ScreenHeader label={title} logo={false} menuItems={menuItems} />} flush={flush} wide={wide}>
         <div className="flex flex-1 flex-col items-center justify-center gap-4">
           {session.status === "error" ? (
             <>
@@ -94,6 +97,7 @@ export function AppShell({
       nav={active && <AppTabBar active={active} />}
       flush={flush}
       detail={detail}
+      wide={wide}
     >
       {children}
     </Screen>

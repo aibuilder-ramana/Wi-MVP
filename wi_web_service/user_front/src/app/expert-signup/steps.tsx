@@ -8,7 +8,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   CalendarIcon, CheckIcon, ChevronRightIcon, CloseIcon, ExternalLinkIcon, FileTextIcon, GlobeIcon, GoogleMark,
-  LinkIcon, LockIcon, MailIcon, MapPinIcon, PlusIcon, ShieldCheckIcon, SparkleIcon, Spinner, UploadIcon,
+  LinkIcon, LockIcon, MailIcon, MapPinIcon, MessageCircleIcon, PlusIcon, ShieldCheckIcon, SparkleIcon, Spinner, UploadIcon,
   UserIcon, cn,
 } from "@/components/ui";
 import { primary } from "@/components/wi/PhoneField";
@@ -99,39 +99,114 @@ export function StepFrame({ step, icon, title, lead, children, footer }: {
   step: StepName | null; icon?: ReactNode; title: ReactNode; lead?: ReactNode; children?: ReactNode; footer?: ReactNode;
 }) {
   const at = step ? STEPS.indexOf(step) : -1;
+  // A wide screen (owner, 2026-12-17: "never a phone view on desktop"): two columns -
+  // where you are in the sign-up on the left, the step on the right. A phone: the
+  // tracker on top and the main button pinned to the bottom, as in the canvas.
   return (
-    <div className="flex flex-col gap-7">
-      {step && <nav aria-label={`Step ${at + 1} of ${STEPS.length}: ${step}`} className="flex flex-col gap-2.5">
-        <div className="flex gap-1.5">
-          {STEPS.map((name, i) => (
-            <span key={name} className={cn("h-1 flex-1 rounded-pill transition-colors", i <= at ? "bg-brand-blue" : "bg-surface-sunk")} />
-          ))}
-        </div>
-        <div className="flex justify-between text-[12px] font-medium">
-          {STEPS.map((name, i) => (
-            <span key={name} className={i === at ? "text-ink" : i < at ? "text-text-secondary" : "text-text-muted"}>
-              {i < at ? "✓ " : ""}{name}
+    <div className="flex flex-col gap-7 lg:grid lg:grid-cols-[260px_minmax(0,1fr)] lg:items-start lg:gap-16">
+      <StepRail at={at} />
+      <div className="flex flex-col gap-7">
+        {step && <nav aria-label={`Step ${at + 1} of ${STEPS.length}: ${step}`} className="flex flex-col gap-2.5 lg:hidden">
+          <div className="flex gap-1.5">
+            {STEPS.map((name, i) => (
+              <span key={name} className={cn("h-1 flex-1 rounded-pill transition-colors", i <= at ? "bg-brand-blue" : "bg-surface-sunk")} />
+            ))}
+          </div>
+          <div className="flex justify-between text-[12px] font-medium">
+            {STEPS.map((name, i) => (
+              <span key={name} className={i === at ? "text-ink" : i < at ? "text-text-secondary" : "text-text-muted"}>
+                {i < at ? "✓ " : ""}{name}
+              </span>
+            ))}
+          </div>
+        </nav>}
+        <div className="flex flex-col gap-3">
+          {icon && (
+            <span className="flex size-11 items-center justify-center rounded-xl border border-border-subtle bg-surface-card text-ink shadow-card">
+              {icon}
             </span>
-          ))}
+          )}
+          <h1 className="m-0 text-[26px] font-semibold leading-8 tracking-[-0.02em] text-ink lg:text-[30px] lg:leading-9">{title}</h1>
+          {lead && <p className="m-0 text-[15px] leading-6 text-text-secondary">{lead}</p>}
         </div>
-      </nav>}
-      <div className="flex flex-col gap-3">
-        {icon && (
-          <span className="flex size-11 items-center justify-center rounded-xl border border-border-subtle bg-surface-card text-ink shadow-card">
-            {icon}
-          </span>
+        {children && <div className="flex flex-col gap-4">{children}</div>}
+        {footer && (
+          // A phone: the main button stays at the bottom of the screen. A wide screen: in a row on the right.
+          <div className="sticky bottom-0 -mx-4 mt-auto flex flex-col gap-2.5 border-t border-border-subtle bg-surface-card/95 px-4 pb-4 pt-3 backdrop-blur sm:static sm:mx-0 sm:border-0 sm:bg-transparent sm:p-0 sm:backdrop-blur-none lg:mt-2 lg:flex-row-reverse lg:items-center lg:justify-start lg:gap-4 lg:border-t lg:pt-6 lg:[&>*]:w-auto lg:[&>*]:min-w-[180px]">
+            {footer}
+          </div>
         )}
-        <h1 className="m-0 text-[26px] font-semibold leading-8 tracking-[-0.02em] text-ink">{title}</h1>
-        {lead && <p className="m-0 text-[15px] leading-6 text-text-secondary">{lead}</p>}
       </div>
-      {children && <div className="flex flex-col gap-4">{children}</div>}
-      {footer && (
-        // A phone: the main button stays at the bottom of the screen, as in the canvas.
-        <div className="sticky bottom-0 -mx-4 mt-auto flex flex-col gap-2.5 border-t border-border-subtle bg-surface-card/95 px-4 pb-4 pt-3 backdrop-blur sm:static sm:mx-0 sm:border-0 sm:bg-transparent sm:p-0 sm:backdrop-blur-none">
-          {footer}
-        </div>
-      )}
     </div>
+  );
+}
+
+const STEP_DETAIL: Record<StepName, string> = {
+  Verify: "Your mobile number, on WhatsApp",
+  Google: "Your email and calendar",
+  Profile: "Who you are and where to find you",
+  Expertise: "What you help people with",
+};
+
+/** The left column on a wide screen: the four steps, or (before they start) what an expert gets. */
+function StepRail({ at }: { at: number }) {
+  if (at < 0) {
+    return (
+      <aside className="hidden lg:sticky lg:top-10 lg:flex lg:flex-col lg:gap-6">
+        <p className="m-0 text-[13px] font-medium text-text-muted">Why experts join Wi</p>
+        <ul className="m-0 flex list-none flex-col gap-5 p-0">
+          {[
+            { icon: <MessageCircleIcon size={17} />, title: "Chat with people", detail: "Questions come to you in one place, on the web and WhatsApp." },
+            { icon: <CalendarIcon size={17} />, title: "Paid calls on your calendar", detail: "You set the prices and the hours people can book." },
+            { icon: <ShieldCheckIcon size={17} />, title: "Verified by Wi", detail: "People see a profile they can trust." },
+          ].map((p) => (
+            <li key={p.title} className="flex gap-3.5">
+              <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-surface-card text-ink ring-1 ring-border-subtle">{p.icon}</span>
+              <span className="flex flex-col gap-0.5">
+                <span className="text-[14.5px] font-medium text-ink">{p.title}</span>
+                <span className="text-[13px] leading-5 text-text-secondary">{p.detail}</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      </aside>
+    );
+  }
+  return (
+    <aside className="hidden lg:sticky lg:top-10 lg:flex lg:flex-col lg:gap-6">
+      <div className="flex flex-col gap-1">
+        <p className="m-0 text-[13px] font-medium text-text-muted">Become an expert</p>
+        <p className="m-0 text-[20px] font-semibold tracking-[-0.015em] text-ink">
+          Step {at + 1} of {STEPS.length}
+        </p>
+      </div>
+      <ol className="m-0 flex list-none flex-col p-0">
+        {STEPS.map((name, i) => {
+          const done = i < at;
+          const now = i === at;
+          return (
+            <li key={name} className="relative flex gap-3.5 pb-6 last:pb-0">
+              {i < STEPS.length - 1 && (
+                <span aria-hidden className={cn("absolute left-[13px] top-8 h-[calc(100%-28px)] w-px", done ? "bg-brand-blue" : "bg-border-subtle")} />
+              )}
+              <span className={cn("relative flex size-7 shrink-0 items-center justify-center rounded-full text-[12.5px] font-semibold",
+                                  done ? "bg-brand-blue text-white"
+                                    : now ? "bg-surface-card text-brand-blue ring-2 ring-brand-blue"
+                                      : "bg-surface-card text-text-muted ring-1 ring-border-subtle")}>
+                {done ? <CheckIcon size={14} /> : i + 1}
+              </span>
+              <span aria-current={now ? "step" : undefined} className="flex flex-col gap-0.5 pt-0.5">
+                <span className={cn("text-[14.5px]", now ? "font-semibold text-ink" : done ? "text-text-secondary" : "text-text-muted")}>{name}</span>
+                <span className="text-[12.5px] text-text-muted">{STEP_DETAIL[name]}</span>
+              </span>
+            </li>
+          );
+        })}
+      </ol>
+      <p className="m-0 flex items-start gap-2 border-t border-border-subtle pt-5 text-[12.5px] leading-5 text-text-muted">
+        <LockIcon size={14} className="mt-0.5 shrink-0" />Your number stays private and is never shown on your profile.
+      </p>
+    </aside>
   );
 }
 

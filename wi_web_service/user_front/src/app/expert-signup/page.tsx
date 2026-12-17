@@ -154,8 +154,8 @@ export default function ExpertSignUp() {
 
 
   return (
-    <div className="flex min-h-[calc(100dvh-52px)] justify-center px-4 py-8 sm:py-14">
-      <div className="flex w-full max-w-[460px] flex-col">
+    <div className="flex min-h-[calc(100dvh-52px)] justify-center px-4 py-8 sm:py-14 lg:px-12 lg:py-16">
+      <div className="flex w-full max-w-[460px] flex-col lg:max-w-[880px]">
         {step === "expert" && <ExpertSteps google={google} />}
 
         {step === "welcome" && (

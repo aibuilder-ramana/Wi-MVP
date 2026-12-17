@@ -36,7 +36,7 @@ export default function Settings() {
             <NavRow href="/legal/terms" icon={<ShieldIcon />} title="Terms" detail="The rules for using Wi" />
             <NavRow href="/legal/privacy" icon={<LockIcon />} title="Privacy" detail="What we collect and why" />
           </nav>
-          <Button variant="secondary" busy={busy} onClick={() => void signOut()}>
+          <Button variant="secondary" busy={busy} onClick={() => void signOut()} className="lg:w-auto lg:min-w-[168px] lg:self-start">
             Sign out
           </Button>
           {error && <Callout variant="consent">{error}</Callout>}

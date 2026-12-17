@@ -44,9 +44,13 @@ export default function Consultations() {
     : [];
   const draft = edited ?? initial;
 
+  // Opened again after sign-up (the dashboard's "Set your consultation prices"): an app page.
+  const editing = Boolean(expert && expert.lifecycle !== "onboarding");
+  const back = () => router.push("/me");
+
   if (state.status === "loading" || !expert) {
     return (
-      <Screen header={<ScreenHeader label="Join Wi as an expert" progress={progress} />}>
+      <Screen header={editing ? <ScreenHeader label="Your prices" logo={false} onBack={back} backLabel="Back to Profile" /> : <ScreenHeader label="Join Wi as an expert" progress={progress} />}>
         <div className="flex flex-1 items-center justify-center">
           <span className="body text-text-secondary">Loading…</span>
         </div>
@@ -119,7 +123,7 @@ export default function Consultations() {
 
   return (
     <Screen
-      header={<ScreenHeader label="Set your consultation fee" progress={progress} />}
+      header={editing ? <ScreenHeader label="Your prices" logo={false} onBack={back} backLabel="Back to Profile" /> : <ScreenHeader label="Set your consultation fee" progress={progress} />}
       footer={
         <Button
           disabled={total === 0 || saving}
@@ -127,7 +131,7 @@ export default function Consultations() {
           hint={total === 0 ? "Choose at least one length" : undefined}
           onClick={() => void save()}
         >
-          Continue
+          {editing ? "Save" : "Continue"}
         </Button>
       }
     >
