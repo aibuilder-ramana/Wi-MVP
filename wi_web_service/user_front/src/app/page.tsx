@@ -4,6 +4,7 @@
 // A message is answered by the same agent; Wi's buttons send their id back, so
 // a tap here goes exactly to its item, as on WhatsApp. The history is read
 // once when the chat opens, never on a timer.
+import Link from "next/link";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import {
   ArrowDownIcon,
@@ -738,12 +739,13 @@ function ExpertMatch({ card, member }: { card: ExpertCard; member: boolean }) {
         </div>
       )}
       <div className="flex gap-2 pt-0.5">
-        <a href={href} onClick={ask} className="inline-flex h-10 items-center rounded-md border border-border-control bg-surface-card px-3.5 text-sm font-medium text-ink no-underline hover:bg-surface-subtle hover:text-ink sm:h-9">
+        {/* Same app: client navigation, no reload (owner, 2026-12-17). */}
+        <Link href={href} onClick={ask} className="inline-flex h-10 items-center rounded-md border border-border-control bg-surface-card px-3.5 text-sm font-medium text-ink no-underline hover:bg-surface-subtle hover:text-ink sm:h-9">
           Chat
-        </a>
-        <a href={href} onClick={ask} className="inline-flex h-10 items-center rounded-pill bg-brand-blue px-4 text-sm font-medium text-white no-underline hover:bg-brand-blue-hover hover:text-white sm:h-9">
+        </Link>
+        <Link href={card.chat_id ? `${href}&book=1` : href} onClick={ask} className="inline-flex h-10 items-center rounded-pill bg-brand-blue px-4 text-sm font-medium text-white no-underline hover:bg-brand-blue-hover hover:text-white sm:h-9">
           Book a call
-        </a>
+        </Link>
       </div>
     </div>
   );
