@@ -15,7 +15,7 @@ from pathlib import Path
 from urllib.parse import quote, urlencode
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 
 from .config import get_settings
 
@@ -136,5 +136,12 @@ async def expert_front_path(path: str, request: Request) -> Response:
     # /experts/p/<expert id> (the public page) and /experts/chats/<chat id>.
     parts = path.strip("/").split("/")
     if len(parts) == 2 and parts[0] in _ONE_PAGE_FOR_EVERY_ID and parts[1] and "." not in parts[1]:  # noqa: PLR2004
+        if parts[0] == "p" and (file := _resolve("p")) is not None:
+            # The expert's own card for link previews (expert_share.py).
+            from .expert_share import public_page
+
+            html = await public_page(file, parts[1])
+            if html is not None:
+                return HTMLResponse(html, headers=_headers(file))
         return _serve(parts[0])
     return _serve(path)

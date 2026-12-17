@@ -31,6 +31,8 @@ type PublicExpert = {
 };
 
 const BOOK_TEXT = "Hi, I'd like to book a call.";
+/** The question a visitor typed before signing up, sent once they are back (same site: same storage). */
+const draftKey = (id: string) => `wi.ask.${id}`;
 
 /** The id in /experts/p/<id> (or ?id=, for a local preview). */
 function idFromAddress(): string {
@@ -115,7 +117,9 @@ function ExpertPage({ id, data }: { id: string; data: PublicExpert }) {
 
   const start = async (action: Action, text: string) => {
     if (!signedIn) {
-      // Sign up in the user app (WhatsApp), then back here to carry on.
+      // Everyone who chats is a Wi user: sign up in the user app (WhatsApp - an existing
+      // number signs into its account), then back here, where the question is sent.
+      try { if (action === "chat" && text) window.sessionStorage.setItem(draftKey(id), text); } catch { /* private window */ }
       const back = `/experts/p/${encodeURIComponent(id)}?do=${action}`;
       // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- the user app, outside /experts
       window.location.assign(`/?signup&next=${encodeURIComponent(back)}`);
@@ -129,24 +133,32 @@ function ExpertPage({ id, data }: { id: string; data: PublicExpert }) {
       window.location.assign(`/expert-chat?chat=${encodeURIComponent(out.chat_id)}${action === "book" ? "&book=1" : ""}`);
     } catch (e) {
       setBusy(null);
-      setError(e instanceof ApiError && e.status === 409 ? `${first} isn't taking new chats right now.` : "Something went wrong. Please try again.");
+      setError(e instanceof ApiError && e.status === 409 ? `${first} isn't taking new chats right now.`
+        : e instanceof ApiError && e.status === 422 ? "This is your own page." : "Something went wrong. Please try again.");
     }
   };
 
-  // Back from sign-up (?do=chat|book): carry on where they left.
+  // The chat link (?do=chat) and the book link (?do=book), shared by the expert, and the way
+  // back from sign-up: open the question box, or send the question typed before signing up.
   useEffect(() => {
-    if (!signedIn || own) return;
+    if (session.status === "loading" || own) return;
     const params = new URLSearchParams(window.location.search);
     const action = params.get("do");
     if (action !== "chat" && action !== "book") return;
     window.history.replaceState(null, "", window.location.pathname);
+    let draft = "";
+    try {
+      draft = window.sessionStorage.getItem(draftKey(id)) ?? "";
+      window.sessionStorage.removeItem(draftKey(id));
+    } catch { /* private window */ }
     const later = window.setTimeout(() => {
-      if (action === "book") void start("book", BOOK_TEXT);
-      else setAsking(true);
+      if (action === "book" && signedIn) void start("book", BOOK_TEXT);
+      else if (action === "chat" && signedIn && draft) void start("chat", draft);
+      else if (action === "chat") { setQuestion(draft); setAsking(true); }
     }, 0);
     return () => window.clearTimeout(later);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the session is known
-  }, [signedIn, own]);
+  }, [session.status, own]);
 
   const copy = async () => {
     try {
@@ -177,6 +189,11 @@ function ExpertPage({ id, data }: { id: string; data: PublicExpert }) {
           {busy === "chat" ? <Spinner size={16} /> : "Send"}
         </button>
       </div>
+      {!signedIn && (
+        <p className="m-0 text-center text-[12px] text-text-muted">
+          Next: confirm your number on WhatsApp. Your question is sent right after.
+        </p>
+      )}
     </form>
   ) : (
     <div className="flex flex-col gap-2">
@@ -184,7 +201,7 @@ function ExpertPage({ id, data }: { id: string; data: PublicExpert }) {
         {busy === "book" ? <Spinner size={16} /> : <><CalendarIcon size={16} />Book a call</>}
       </button>
       <button type="button" disabled={busy !== null}
-              onClick={() => (signedIn ? setAsking(true) : void start("chat", ""))} className={secondaryButton}>
+              onClick={() => setAsking(true)} className={secondaryButton}>
         <MessageCircleIcon size={16} />Chat
       </button>
       {!signedIn && session.status !== "loading" && (
