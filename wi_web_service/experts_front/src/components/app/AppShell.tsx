@@ -12,6 +12,7 @@ import { loginPathFor } from "@/lib/chats/next";
 import { refreshSession, useSession, type SessionState } from "@/lib/chats/session";
 import { useChatEvents } from "@/lib/chats/use-events";
 import { AppTabBar, type TabId } from "./AppTabBar";
+import { DemoBanner } from "./DemoBanner";
 import { LiveConnection } from "./LiveConnection";
 import { ViewSwitch } from "./ViewSwitch";
 
@@ -89,6 +90,7 @@ export function AppShell({
     <Screen
       header={
         <>
+          <DemoBanner />
           {header ?? <ScreenHeader label={title} logo={false} menuItems={menuItems} />}
           {session.isExpert && <ViewSwitch />}
           <LiveConnection />

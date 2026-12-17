@@ -11,6 +11,7 @@ import {
   Search,
   Copy,
   Award,
+  Inbox,
   Bot,
   BotOff,
   BriefcaseBusiness,
@@ -102,6 +103,7 @@ export const BankIcon = wi(Landmark);
 export const ClockIcon = wi(Clock);
 export const IdCardIcon = wi(IdCard);
 export const AwardIcon = wi(Award);
+export const InboxIcon = wi(Inbox);
 export const LockIcon = wi(Lock);
 export const UsersIcon = wi(Users);
 export const WalletIcon = wi(Wallet);

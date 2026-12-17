@@ -15,6 +15,7 @@ import {
   PanelLeftOpenIcon,
   MessageCircleIcon,
   AwardIcon,
+  InboxIcon,
   PlugIcon,
   SettingsIcon,
   SmartphoneIcon,
@@ -85,6 +86,21 @@ function useExpertChats(enabled: boolean): ExpertChatSummary[] {
 }
 
 const COLLAPSED_KEY = "wi.menu.collapsed";
+
+/** The owner's demo-expert inbox (wi_web_service/expert_gate/demo_inbox.py): a 404 for everyone else. */
+function useDemoInboxOwner(enabled: boolean): boolean {
+  const [owner, setOwner] = useState(false);
+  useEffect(() => {
+    if (!enabled) return;
+    let live = true;
+    fetch("/api/demo-inbox", { credentials: "same-origin", cache: "no-store" })
+      .then((r) => live && setOwner(r.ok), () => {});
+    return () => {
+      live = false;
+    };
+  }, [enabled]);
+  return owner;
+}
 
 function readCollapsed(): boolean {
   try {
@@ -177,6 +193,7 @@ function Menu({
 }) {
   const member = isMember(me);
   const experts = useExpertChats(member);
+  const demoInbox = useDemoInboxOwner(member);
   const shownExperts = experts;
   return (
     <nav aria-label="Main" className={cn("flex h-full flex-col gap-5 py-3", collapsed ? "items-center px-2" : "px-3")}>
@@ -244,6 +261,8 @@ function Menu({
           {NAV.map((item) => (
             <NavRow key={item.href} {...item} collapsed={collapsed} onNavigate={onNavigate} />
           ))}
+          {/* The owner's demo-expert inbox (owner, 2026-12-17): only the server's owners get it. */}
+          {demoInbox && <NavRow href="/experts/demo-inbox" label="Demo inbox" Icon={InboxIcon} collapsed={collapsed} external />}
           {/* Expert view / User view (owner, 2026-12-16): the expert app is another app, so a full load. */}
           {me?.is_expert ? (
             <NavRow href="/experts/me" label="Expert view" Icon={AwardIcon} collapsed={collapsed} external />
