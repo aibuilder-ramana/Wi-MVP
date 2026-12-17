@@ -223,6 +223,11 @@ function StepRail({ at }: { at: number }) {
   );
 }
 
+// Google's sign-in button style (white, a thin border, the colour "G"; Google's branding guidelines),
+// padded so it never touches its edges when it shrinks to fit on a wide screen.
+const googleButton = "inline-flex h-12 w-full items-center justify-center gap-3 rounded-xl border border-border-control bg-surface-card px-6 "
+  + "text-[15px] font-medium text-ink no-underline transition-colors hover:bg-surface-subtle hover:text-ink";
+
 export const textButton = "self-center text-sm font-medium text-text-secondary underline-offset-4 hover:text-ink hover:underline";
 
 // --- Google -----------------------------------------------------------------------
@@ -281,8 +286,8 @@ function GoogleStep({ result, onDone }: { result: string | null; onDone: () => v
     <StepFrame step="Google" icon={<GoogleMark size={20} />} title="Connect your Google account"
                lead={connected.connected ? `We'll add Calendar to ${connected.email}, for your consultations.`
                  : "Wi uses it to run your consultations. You'll choose the account on Google's screen."}
-               footer={<a href={href} className={cn(primary, "no-underline hover:text-white")}>
-                 <span className="flex size-6 items-center justify-center rounded-full bg-white"><GoogleMark size={15} /></span>
+               footer={<a href={href} className={googleButton}>
+                 <GoogleMark size={18} />
                  Continue with Google
                </a>}>
       {result && result !== "ok" && (
