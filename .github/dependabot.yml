@@ -16,10 +16,39 @@ updates:
       actions:
         patterns: ["*"]
 
-  # The Wi Experts static front (Next.js). Its package-lock.json is what the
-  # front job and the production Docker build install.
+  # The two static web apps (Next.js): the expert app (/experts) and the user app
+  # (site root). Their package-lock.json files are what the front jobs and the
+  # production Docker build install.
   - package-ecosystem: npm
     directory: /wi_web_service/experts_front
     schedule:
       interval: monthly
     open-pull-requests-limit: 3
+    groups:
+      # react and react-dom must move together (a lone react bump breaks the app);
+      # the other minor and patch updates come as one PR.
+      react:
+        patterns: ["react", "react-dom"]
+      minor-and-patch:
+        update-types: ["minor", "patch"]
+    ignore:
+      # @types/node follows the Node we build and run on (node:22, Dockerfile and CI).
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: npm
+    directory: /wi_web_service/user_front
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 3
+    groups:
+      # react and react-dom must move together (a lone react bump breaks the app);
+      # the other minor and patch updates come as one PR.
+      react:
+        patterns: ["react", "react-dom"]
+      minor-and-patch:
+        update-types: ["minor", "patch"]
+    ignore:
+      # @types/node follows the Node we build and run on (node:22, Dockerfile and CI).
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
