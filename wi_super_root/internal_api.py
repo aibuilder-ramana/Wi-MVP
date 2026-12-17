@@ -35,7 +35,7 @@ import logging
 import uuid
 from collections.abc import Sequence
 from datetime import UTC, datetime
-from typing import Optional
+from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from langchain_core.messages import BaseMessage, HumanMessage, ToolMessage
@@ -372,7 +372,7 @@ class EnrichExpertRequest(BaseModel):
     city: str = Field(default="", max_length=120)
     country: str | None = Field(default=None, max_length=2)
     linkedin_url: str = Field(default="", max_length=512)
-    linkedin_data: dict = Field(default_factory=dict)
+    linkedin_data: dict[str, Any] = Field(default_factory=dict)
     resume_text: str = Field(default="", max_length=8000)
     user_id: uuid.UUID
 
