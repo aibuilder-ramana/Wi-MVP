@@ -37,8 +37,9 @@ class AppConfig(BaseSettings):
     # steps, the area and the public config behave exactly as before.
     expert_onboarding_v2_enabled: bool = Field(default=False, alias="EXPERT_ONBOARDING_V2_ENABLED")
     # The sign-up from the "Wi Expert Onboarding" canvas (owner, 2026-12-16):
-    # WhatsApp-verified user -> Google -> name and city -> CV (optional) ->
-    # links -> expertise -> terms. Needs v2 on as well (the Google sign-in).
+    # WhatsApp-verified user -> Google -> LinkedIn (optional) -> CV (optional)
+    # -> enriched About You review -> name and city -> links -> expertise ->
+    # terms. Needs v2 on as well (the Google sign-in).
     expert_onboarding_v3_enabled: bool = Field(default=False, alias="EXPERT_ONBOARDING_V3_ENABLED")
     # Markets an expert can sign up from, comma-separated: "IN,US". Closed
     # by default (empty = nobody), like every new allowlist.

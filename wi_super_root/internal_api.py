@@ -19,6 +19,7 @@ Meta webhook, so private networking alone is not the boundary.
     POST   /internal/accounts/merge            wi-web-service: fold one account into another (accounts.py)
     POST   /internal/experts/find-links        wi-expert: an expert's public profiles, by name and city
                                                (sign-up's "Here's what we found"; experts/find_links.py)
+    POST   /internal/experts/enrich             wi-expert: evidence-backed About You JSON during sign-up
     DELETE /internal/users/{user_id}           wi-web-service: delete the account everywhere
     DELETE /internal/users/by-phone/{phone}    wi-web-service ops: the same, by phone number
 
@@ -57,7 +58,7 @@ from wi_super_root.agent.memory.chat.checkpoints import get_checkpointer
 from wi_super_root.agent.memory.user_attributes import sync_calendar_timezone
 from wi_super_root.agent.waiting import open_items
 from wi_super_root.demo import expert_booking
-from wi_super_root.experts import find_links
+from wi_super_root.experts import enrich, find_links
 from wi_super_root.whatsapp.reply import AgentReply
 from wi_super_root.whatsapp.send import send_reply_buttons_message, send_text_message
 from wi_super_root.whatsapp.turns import answer_on_web, send_agent_reply
@@ -366,11 +367,31 @@ class FindLinksRequest(BaseModel):
     user_id: uuid.UUID | None = None
 
 
+class EnrichExpertRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    city: str = Field(default="", max_length=120)
+    country: str | None = Field(default=None, max_length=2)
+    linkedin_url: str = Field(default="", max_length=512)
+    linkedin_data: dict = Field(default_factory=dict)
+    resume_text: str = Field(default="", max_length=8000)
+    user_id: uuid.UUID
+
+
 @router.post("/experts/find-links", response_model=dict)
 async def find_expert_links(body: FindLinksRequest) -> dict[str, object]:
     """wi-expert's sign-up: the expert's public profiles, for them to review."""
     links = await find_links.find(body.name, body.city, body.country, body.user_id)
     return {"links": [{"url": link.url, "label": link.label, "title": link.title} for link in links]}
+
+
+@router.post("/experts/enrich", response_model=dict)
+async def enrich_expert(body: EnrichExpertRequest) -> dict[str, object]:
+    """Merge private submitted evidence with Exa's public evidence into editable About You JSON."""
+    details = await enrich.enrich(
+        name=body.name, city=body.city, country=body.country, linkedin_url=body.linkedin_url,
+        linkedin=body.linkedin_data, resume_text=body.resume_text, user_id=body.user_id,
+    )
+    return {"details": details}
 
 
 class WebReplayRequest(BaseModel):

@@ -2,7 +2,7 @@
 // Expert sign-up after the number is verified (onboarding v3, the "Wi Expert
 // Onboarding" canvas; owner 2026-12-16), in this app's look. The server says
 // which step is next (wi_expert expert_onboarding/state.py _next_action_v3):
-// Google -> name and city -> CV or not -> links -> expertise -> terms -> done.
+// Google -> LinkedIn -> CV -> enriched About You -> name/city -> links -> expertise -> terms -> done.
 // Every step sits in one frame (StepFrame): a named step tracker, an icon with
 // the heading, the content, and the main button - pinned to the bottom on a phone.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
@@ -20,12 +20,16 @@ const PRIVACY_URL = "https://getwi.app/privacy-policy.html";
 
 type Link = { url: string; label: string; title: string };
 type Expertise = { expertise: string; title: string; status: "proposed" | "confirmed" | "not_me" };
+type AboutDetails = { summary: string; headline: string; location: string; experience: string[]; education: string[];
+                      skills: string[]; certifications: string[]; public_profiles: Link[] };
 export type Expert = {
   next_action: string;
   identity: { first_name: string; last_name: string | null; avatar_url: string | null } | null;
   source: { kind: string; file_name: string | null } | null;
-  onboarding: { city: string; identity_confirmed: boolean; cv_skipped: boolean; links_found: Link[]; links: Link[];
-                links_reviewed: boolean } | null;
+  onboarding: { city: string; identity_confirmed: boolean; linkedin_answered: boolean; has_linkedin: boolean;
+                linkedin_url: string; cv_skipped: boolean; enrichment_attempted: boolean; about_you_reviewed: boolean;
+                links_found: Link[]; links: Link[]; links_reviewed: boolean } | null;
+  about_you: { answer: string; details: AboutDetails | null; reviewed: boolean } | null;
   expertises: Expertise[];
   lifecycle: string;
 };
@@ -80,8 +84,11 @@ export function ExpertSteps({ google }: { google: string | null }) {
   if (error) return <Notice tone="error">{error}</Notice>;
   if (!expert) return <GoogleStep result={google} onDone={() => { setLoading(true); void load(); }} />;
   switch (expert.next_action) {
-    case "confirm_identity": return <IdentityStep expert={expert} onDone={update} />;
+    case "linkedin": return <LinkedInStep expert={expert} onDone={update} />;
     case "add_cv": return <CvStep onDone={update} />;
+    case "enrich_about_you": return <EnrichStep onDone={update} />;
+    case "review_about_you": return <AboutYouStep expert={expert} onDone={update} />;
+    case "confirm_identity": return <IdentityStep expert={expert} onDone={update} />;
     case "review_links": return <LinksStep expert={expert} onDone={update} />;
     case "choose_expertise": return <ExpertiseStep expert={expert} onDone={update} />;
     case "accept_terms": return <TermsStep onDone={update} />;
@@ -290,6 +297,52 @@ function GoogleStep({ result, onDone }: { result: string | null; onDone: () => v
   );
 }
 
+// --- LinkedIn -----------------------------------------------------------------------
+
+function LinkedInStep({ expert, onDone }: { expert: Expert; onDone: (e: Expert) => void }) {
+  const [choice, setChoice] = useState<"yes" | "no" | null>(null);
+  const [url, setUrl] = useState(expert.onboarding?.linkedin_url ?? "");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  const save = async (hasLinkedIn: boolean) => {
+    setBusy(true);
+    const r = await call<Expert>("/api/me/expert/linkedin", json("PUT", {
+      has_linkedin: hasLinkedIn, linkedin_url: hasLinkedIn ? url.trim() : "",
+    }));
+    setBusy(false);
+    if (r.ok) onDone(r.data);
+    else setError(r.message);
+  };
+
+  if (choice === "yes") {
+    return (
+      <StepFrame step="Profile" icon={<LinkIcon size={20} />} title="Your LinkedIn profile"
+                 lead="Add the profile URL if you have it handy. You can continue without it."
+                 footer={<>
+                   <button type="button" disabled={busy} onClick={() => void save(true)} className={primary}>
+                     {busy ? <Spinner size={16} /> : url.trim() ? "Continue" : "Continue without URL"}
+                   </button>
+                   <button type="button" disabled={busy} onClick={() => { setChoice(null); setError(""); }} className={textButton}>Back</button>
+                 </>}>
+        <Field label="LinkedIn URL (optional)" value={url} onChange={(v) => { setUrl(v); setError(""); }} autoComplete="url" />
+        <Hint icon={<LockIcon size={15} />}>Wi uses this only to build the professional information you review next.</Hint>
+        {error && <Notice tone="error">{error}</Notice>}
+      </StepFrame>
+    );
+  }
+
+  return (
+    <StepFrame step="Profile" icon={<LinkIcon size={20} />} title="Are you on LinkedIn?"
+               lead="This is optional and helps Wi find accurate professional information about you.">
+      <Choice icon={<CheckIcon size={18} />} title="Yes" detail="Add a URL, or skip it if you don't have it handy" onClick={() => setChoice("yes")} />
+      <Choice icon={<ChevronRightIcon size={18} />} title="No" detail="Continue without LinkedIn"
+              onClick={() => { setChoice("no"); void save(false); }} busy={busy && choice === "no"} />
+      {error && <Notice tone="error">{error}</Notice>}
+    </StepFrame>
+  );
+}
+
 // --- Name and city ------------------------------------------------------------------
 
 function IdentityStep({ expert, onDone }: { expert: Expert; onDone: (e: Expert) => void }) {
@@ -434,6 +487,96 @@ function CvStep({ onDone }: { onDone: (e: Expert) => void }) {
                end={<IconButton label="Remove file" onClick={() => setFile(null)}><CloseIcon size={16} /></IconButton>} />
         </Card>
       )}
+      {error && <Notice tone="error">{error}</Notice>}
+    </StepFrame>
+  );
+}
+
+// --- About You enrichment ----------------------------------------------------------
+
+function EnrichStep({ onDone }: { onDone: (e: Expert) => void }) {
+  const tried = useRef(false);
+  const [error, setError] = useState("");
+
+  const run = useCallback(async () => {
+    setError("");
+    const r = await call<Expert>("/api/me/expert/about-you/enrich", json("POST"));
+    if (r.ok) onDone(r.data);
+    else setError(r.message);
+  }, [onDone]);
+
+  useEffect(() => {
+    if (tried.current) return;
+    tried.current = true;
+    void run();
+  }, [run]);
+
+  return (
+    <StepFrame step="Profile" icon={<SparkleIcon size={20} />} title="Building your About You…"
+               lead="Wi is combining your Google details, LinkedIn information, CV and reliable public sources. You'll review everything next.">
+      <Centre><Spinner size={24} className="text-text-muted" /></Centre>
+      {error && <>
+        <Notice tone="error">{error}</Notice>
+        <button type="button" onClick={() => void run()} className={primary}>Try again</button>
+      </>}
+    </StepFrame>
+  );
+}
+
+const lines = (values: string[]) => values.join("\n");
+const list = (value: string) => value.split("\n").map((x) => x.trim()).filter(Boolean);
+
+function AboutYouStep({ expert, onDone }: { expert: Expert; onDone: (e: Expert) => void }) {
+  const found = expert.about_you?.details;
+  const [summary, setSummary] = useState(found?.summary ?? expert.about_you?.answer ?? "");
+  const [headline, setHeadline] = useState(found?.headline ?? "");
+  const [location, setLocation] = useState(found?.location ?? "");
+  const [experience, setExperience] = useState(lines(found?.experience ?? []));
+  const [education, setEducation] = useState(lines(found?.education ?? []));
+  const [skills, setSkills] = useState(lines(found?.skills ?? []));
+  const [certifications, setCertifications] = useState(lines(found?.certifications ?? []));
+  const [profiles, setProfiles] = useState(lines((found?.public_profiles ?? []).map((p) => p.url)));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  const approve = async () => {
+    const publicProfiles = list(profiles).map((url) => {
+      try {
+        const normalized = /^https?:\/\//i.test(url) ? url : `https://${url}`;
+        const host = new URL(normalized).hostname.replace(/^www\./, "");
+        return { url: normalized, label: host.includes("linkedin.com") ? "LinkedIn" : host, title: "" };
+      } catch { return null; }
+    }).filter((x): x is Link => x !== null);
+    if (publicProfiles.length !== list(profiles).length) return setError("Check the public profile links and try again.");
+    setBusy(true);
+    const r = await call<Expert>("/api/me/expert/about-you/enriched", json("PUT", {
+      summary: summary.trim(), headline: headline.trim(), location: location.trim(), experience: list(experience),
+      education: list(education), skills: list(skills), certifications: list(certifications), public_profiles: publicProfiles,
+    }));
+    setBusy(false);
+    if (r.ok) onDone(r.data);
+    else setError(r.message);
+  };
+
+  return (
+    <StepFrame step="Profile" icon={<UserIcon size={20} />} title="Review your About You"
+               lead="This was assembled from the information you shared and public sources. Edit anything, then approve it."
+               footer={<button type="button" disabled={busy} onClick={() => void approve()} className={primary}>
+                 {busy ? <Spinner size={16} /> : "Approve and continue"}
+               </button>}>
+      <Card title="Professional overview">
+        <Field label="Headline" value={headline} onChange={setHeadline} autoComplete="organization-title" />
+        <Field label="Location" value={location} onChange={setLocation} autoComplete="address-level2" />
+        <Area label="Summary" value={summary} onChange={setSummary} rows={5} />
+      </Card>
+      <Card title="Professional details">
+        <Area label="Experience (one item per line)" value={experience} onChange={setExperience} rows={5} />
+        <Area label="Education (one item per line)" value={education} onChange={setEducation} rows={4} />
+        <Area label="Skills (one per line)" value={skills} onChange={setSkills} rows={5} />
+        <Area label="Certifications (one per line)" value={certifications} onChange={setCertifications} rows={3} />
+        <Area label="Public profile links (one per line)" value={profiles} onChange={setProfiles} rows={3} />
+      </Card>
+      <Hint icon={<ShieldCheckIcon size={15} />}>Only the version you approve is used to create your expert profile.</Hint>
       {error && <Notice tone="error">{error}</Notice>}
     </StepFrame>
   );
@@ -766,6 +909,16 @@ function Field({ label, value, onChange, autoComplete }: { label: string; value:
       {label}
       <input value={value} onChange={(e) => onChange(e.target.value)} autoComplete={autoComplete}
              className="h-12 rounded-xl border border-border-control bg-surface-card px-3.5 text-[15px] font-normal text-ink outline-none focus:border-ink" />
+    </label>
+  );
+}
+
+function Area({ label, value, onChange, rows }: { label: string; value: string; onChange: (v: string) => void; rows: number }) {
+  return (
+    <label className="flex flex-col gap-1.5 text-[13px] font-medium text-text-secondary">
+      {label}
+      <textarea value={value} onChange={(e) => onChange(e.target.value)} rows={rows}
+                className="resize-y rounded-xl border border-border-control bg-surface-card px-3.5 py-3 text-[15px] font-normal leading-6 text-ink outline-none focus:border-ink" />
     </label>
   );
 }
