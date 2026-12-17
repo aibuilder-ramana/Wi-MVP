@@ -65,12 +65,14 @@ def test_the_first_question_opens_the_real_chat_and_the_next_joins_it(live_db, c
 
 
 @requires_db
-def test_an_expert_outside_the_list_cannot_be_started(live_db, client, chats_on, monkeypatch):
+def test_an_expert_outside_the_list_can_be_started_from_their_public_page(live_db, client, chats_on, monkeypatch):
+    # The list decides whom Wi shows; the public page's Chat works for any finished expert.
     expert_id = _seed(live_db)
     _listed(monkeypatch)
     sign_in(client, _consumer(live_db).id)
-    assert client.post(f"/api/experts/{expert_id}/chats", json={"question": "hi"}).status_code == 404
+    assert client.post(f"/api/experts/{expert_id}/chats", json={"question": "hi"}).status_code == 200
     assert client.post("/api/experts/nope/chats", json={"question": "hi"}).status_code == 404
+    assert client.post(f"/api/experts/{uuid.uuid4()}/chats", json={"question": "hi"}).status_code == 404
 
 
 @requires_db

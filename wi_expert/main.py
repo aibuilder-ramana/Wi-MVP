@@ -34,6 +34,7 @@ from .config import get_settings
 from .expert_calendar.google_routes import router as expert_calendar_google_router
 from .expert_calendar.router import router as expert_calendar_router
 from .expert_chats.directory import router as expert_directory_router
+from .expert_chats.public_profile import router as expert_public_router
 from .expert_chats.internal import router as expert_chats_internal_router
 from .expert_chats.router import router as expert_chats_router
 from .expert_chats.suggest import router as expert_suggest_router
@@ -106,6 +107,7 @@ app.include_router(expert_chats_router)
 app.include_router(expert_calendar_router)
 app.include_router(expert_suggest_router)  # /internal/experts/suggest(ions): the web chat's expert card
 app.include_router(expert_directory_router)  # /api/experts: the user app's experts, then the real chats
+app.include_router(expert_public_router)  # /api/public/experts/{id}: the expert's public page, no sign-in
 app.include_router(expert_calendar_google_router)
 app.include_router(expert_google_router)
 app.include_router(expert_google_callback_router)

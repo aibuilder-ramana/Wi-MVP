@@ -92,9 +92,9 @@ export function WhatsAppSignUp({ autoFocus = false }: { autoFocus?: boolean }) {
       codeRef.current?.focus();
       return setError(done.message);
     }
-    // Signed in: the chat opens again as the account (read once, with the free chat in it).
-    // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- a full load: the new session cookie
-    window.location.assign("/");
+    // Signed in: the chat opens again as the account (read once, with the free chat in it),
+    // or the expert's public page they came from (?next=/experts/p/..., owner 2026-12-17).
+    window.location.assign(nextAfterSignUp());   // a full load: the new session cookie
   };
 
   const typeCode = (raw: string) => {
@@ -167,6 +167,12 @@ export function SignUpTerms() {
       <a href="https://getwi.app/privacy-policy.html" target="_blank" rel="noreferrer" className="text-text-secondary underline underline-offset-2">Privacy Policy</a>.
     </p>
   );
+}
+
+/** Where to go once signed in: an expert's public page when the address says so, else the chat. */
+function nextAfterSignUp(): string {
+  const next = new URLSearchParams(window.location.search).get("next") ?? "";
+  return /^\/experts\/p\/[A-Za-z0-9-]+(\?do=(chat|book))?$/.test(next) ? next : "/";
 }
 
 /** The sign-up dialog, opened by openSignUp() or a page address with ?signup. */

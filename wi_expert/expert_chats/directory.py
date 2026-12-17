@@ -3,6 +3,7 @@
 
     GET  /api/experts                      the experts, each with this user's chat if one is open
     POST /api/experts/{expert_id}/chats    open (or reuse) the chat with a first question
+                                           (any finished expert: their public page starts chats too)
 
 Which experts are listed is EXPERT_DIRECTORY_IDS (expert ids, comma-separated),
 until the matching engine picks them. Everything after the first question is
@@ -89,12 +90,12 @@ async def list_experts(user: User = CurrentUser) -> DirectoryOut:
 async def start_chat(expert_id: str, body: StartIn, user: User = CurrentUser) -> StartOut:
     """The user's first question opens the chat (or joins theirs with this
     expert); the twin's first reply starts when the user lands in it
-    (POST /api/chats/{id}/arrive). Only experts of the directory."""
+    (POST /api/chats/{id}/arrive). Any expert with a public page (owner,
+    2026-12-17: the page's Chat and Book a call); the list only decides whom Wi
+    shows. The service refuses an unfinished, blocked or own expert."""
     try:
         expert_uuid = uuid.UUID(expert_id)
     except ValueError:
-        fail(404, "expert_not_found")
-    if expert_uuid not in directory_ids():
         fail(404, "expert_not_found")
     async with db_manager.session() as session:
         try:

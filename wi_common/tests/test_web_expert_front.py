@@ -26,6 +26,7 @@ def front(tmp_path, monkeypatch):
     (tmp_path / "onboarding" / "phone.html").write_text(
         "<!doctype html><html><head></head><body>PHONE</body></html>"
     )
+    (tmp_path / "p.html").write_text("<!doctype html><html><head></head><body>PUBLIC</body></html>")
     (tmp_path / "404.html").write_text("<!doctype html><html><head></head><body>NOTFOUND</body></html>")
     (tmp_path / "_next" / "static").mkdir(parents=True)
     (tmp_path / "_next" / "static" / "app.js").write_text("console.log('wi');")
@@ -81,3 +82,11 @@ def test_directory_listing_is_never_served(front):
     # The directory exists but has no onboarding.html or onboarding/index.html.
     response = front.get("/experts/onboarding")
     assert response.status_code == 404
+
+
+def test_an_experts_public_page_is_the_one_exported_page_for_every_id(front):
+    # /experts/p/<id> (owner, 2026-12-17): p.html reads the id from the address.
+    response = front.get("/experts/p/0b6f5a8e-1d2c-4f3a-9a7e-3c1d2b4a5f60")
+    assert response.status_code == 200 and "PUBLIC" in response.text
+    assert front.get("/experts/p/abc/def").status_code == 404
+    assert front.get("/experts/p/x.js").status_code == 404
