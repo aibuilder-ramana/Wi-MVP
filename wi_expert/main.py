@@ -9,7 +9,7 @@ see auth.py.
 
 The four expert packages (expert_onboarding, twin_training, expert_chats,
 expert_calendar) moved here from wi_web_service in S03, with the same paths,
-and S04 deleted the old copy there. The gate (wi_web_service/experts/gate/)
+and S04 deleted the old copy there. The gate (wi_web_service/expert_gate/)
 forwards every expert route here.
 """
 import logging

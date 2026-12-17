@@ -7,7 +7,7 @@ Modules, by layer:
     rules.py          pure rules: when the twin may answer or stops, ticks, unread
     service.py        open a chat by hand; create and resolve the short chat links
     internal.py       POST /internal/expert-chats/open and /{id}/link (service token)
-    (links)           /c/{token} stays in the gate (wi_web_service/experts/gate/links.py: it issues the
+    (links)           /c/{token} stays in the gate (wi_web_service/expert_gate/links.py: it issues the
                       session); wi_expert/links.py answers its lookup
     router.py         /api/chats: list, thread, send, read, pin, twin switches, arrive
     views.py          read side: list rows, detail, messages (no N+1)
