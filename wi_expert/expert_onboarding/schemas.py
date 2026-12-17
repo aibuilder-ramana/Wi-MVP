@@ -15,7 +15,7 @@ NextAction = Literal[
     "complete", "verify_identity", "wait_identity", "add_payout", "wait_payout", "none",
     # v3 (the sign-up canvas): name and city, CV or not, links, expertise, terms
     "linkedin", "add_cv", "enrich_about_you", "review_about_you", "confirm_identity", "review_links",
-    "choose_expertise", "accept_terms",
+    "choose_expertise", "accept_terms", "add_websites",
 ]
 Market = Literal["IN", "US"]
 Currency = Literal["INR", "USD"]
@@ -77,10 +77,13 @@ class AboutYouIn(BaseModel):
 
 
 class LinkedInChoiceIn(BaseModel):
-    """The optional LinkedIn step in v3. A person may say yes and still skip the URL."""
+    """The optional LinkedIn step in v3. A person may say yes and still skip the URL.
+    `source`: how the URL came - read from the CV, picked from our guesses, or pasted."""
     model_config = ConfigDict(extra="forbid")
     has_linkedin: bool
     linkedin_url: Annotated[str, StringConstraints(strip_whitespace=True, max_length=512)] = ""
+    source: Literal["cv", "picked", "pasted"] = "pasted"
+
 
 
 AboutYouItem = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
@@ -269,12 +272,26 @@ class LinksIn(BaseModel):
     links: Annotated[list[LinkIn], Field(max_length=10)]
 
 
+class WebsitesIn(BaseModel):
+    """PUT /api/me/expert/websites: the expert's own sites (clinic page, personal site), before the search."""
+    model_config = ConfigDict(extra="forbid")
+    links: Annotated[list[LinkIn], Field(max_length=10)]
+
+
 class IdentityConfirmIn(BaseModel):
     """PUT /api/me/expert/identity: "Nice to meet you, <name>" confirmed or edited (v3)."""
     model_config = ConfigDict(extra="forbid")
     first_name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
     last_name: Annotated[str, StringConstraints(strip_whitespace=True, max_length=60)] = ""
     city: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=120)]
+
+
+class LinkedInCandidateOut(BaseModel):
+    url: str
+    name: str = ""
+    headline: str = ""
+    source: str = "search"      # "cv": written in the CV; "search": the LinkedIn-only search
+    match: str = "possible"     # "strong" | "possible"
 
 
 class OnboardingOut(BaseModel):
@@ -290,6 +307,13 @@ class OnboardingOut(BaseModel):
     links_found: list[LinkOut]
     links: list[LinkOut]
     links_reviewed: bool
+    # The LinkedIn guess (2026-12-18): read from the CV, else one LinkedIn-only search, ranked
+    # against the CV. Empty until asked; the expert confirms, picks, pastes or skips.
+    linkedin_guessed: bool = False
+    linkedin_candidates: list[LinkedInCandidateOut] = Field(default_factory=list)
+    linkedin_source: str = ""
+    websites: list[LinkOut] = Field(default_factory=list)
+    websites_answered: bool = False
 
 
 class FeaturesOut(BaseModel):

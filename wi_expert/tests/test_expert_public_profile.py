@@ -56,3 +56,18 @@ def test_an_unknown_or_malformed_id_is_a_404(live_db, client, chats_on):
     _seed(live_db)
     assert client.get(f"/api/public/experts/{uuid.uuid4()}").status_code == 404
     assert client.get("/api/public/experts/not-an-id").status_code == 404
+
+
+
+@requires_db
+def test_a_linkedin_link_shows_only_once_verified(live_db, client, chats_on):  # noqa: F811
+    # Owner, 2026-12-18: anyone could paste someone else's LinkedIn; it stays off the public page until verified.
+    expert_id = _seed(live_db)
+    links = ('[{"url": "https://www.linkedin.com/in/someone", "label": "LinkedIn", "title": "x"},'
+             ' {"url": "https://example.com/me", "label": "Website", "title": "Site"}]')
+    live_db.sql("UPDATE experts SET onboarding = jsonb_build_object('links', CAST(:links AS jsonb))", links=links)
+    urls = [x["url"] for x in client.get(f"/api/public/experts/{expert_id}").json()["links"]]
+    assert urls == ["https://example.com/me"]
+    live_db.sql("UPDATE experts SET onboarding = onboarding || jsonb_build_object('linkedin_verified', true)")
+    urls = [x["url"] for x in client.get(f"/api/public/experts/{expert_id}").json()["links"]]
+    assert urls == ["https://www.linkedin.com/in/someone", "https://example.com/me"]

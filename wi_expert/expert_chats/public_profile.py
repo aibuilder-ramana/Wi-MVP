@@ -60,12 +60,17 @@ def _public(expert: Expert | None) -> bool:
 
 
 def _links(expert: Expert) -> list[PublicLink]:
-    kept = (expert.onboarding or {}).get("links") or []
+    ob = expert.onboarding or {}
+    kept = ob.get("links") or []
     out: list[PublicLink] = []
     for item in kept:
         if not isinstance(item, dict):
             continue
         url = str(item.get("url") or "")
+        # A LinkedIn profile anyone could have pasted shows only once it is verified as theirs
+        # (owner, 2026-12-18: never publish an unverified link).
+        if "linkedin.com/" in url.lower() and not ob.get("linkedin_verified"):
+            continue
         if url.startswith(("https://", "http://")):
             out.append(PublicLink(url=url, label=str(item.get("label") or ""), title=str(item.get("title") or "")))
     return out
