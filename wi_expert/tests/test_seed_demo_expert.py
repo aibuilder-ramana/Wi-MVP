@@ -39,7 +39,7 @@ def test_seeding_twice_gives_one_demo_expert_with_its_topics_and_prices(live_db)
     first, second = _seed(live_db), _seed(live_db)
     assert first == second
     expert, = live_db.scalars(select(Expert))
-    assert expert.lifecycle == "registered" and expert.market == "IN"
+    assert expert.lifecycle == "registered" and expert.market == "IN" and expert.is_dummy is True
     assert "demo" in expert.profile["headline"].lower() and "not a real person" in expert.profile["about"].lower()
     assert sorted(e.expertise_id for e in live_db.scalars(select(ExpertExpertise))) == ["nutrition", "personal_trainer"]
     assert sorted((o.duration_minutes, o.price_minor, o.currency) for o in live_db.scalars(select(ExpertOffering))) == [

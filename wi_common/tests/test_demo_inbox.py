@@ -17,19 +17,20 @@ FROM_EXPERT_APP = {"referer": "https://testserver/experts/chats"}
 FROM_USER_APP = {"referer": "https://testserver/expert-chat?chat=1"}
 
 
-def _expert(live_db, *, email):  # noqa: F811
+def _expert(live_db, *, email, is_dummy):  # noqa: F811
     account = _user(live_db)
     expert_id = uuid.uuid4()
     live_db.add(Expert(id=expert_id, user_id=account.id, market="IN", lifecycle="silver", first_name="Demo",
-                       last_name="Person", email=email))
+                       last_name="Person", email=email, is_dummy=is_dummy))
     return type("Row", (), {"id": expert_id})(), account
 
 
 @pytest.fixture
 def setup(live_db, monkeypatch):  # noqa: F811
     owner = _user(live_db)
-    demo, demo_account = _expert(live_db, email="demo.ananya@example.com")
-    real, _ = _expert(live_db, email="someone@gmail.com")
+    demo, demo_account = _expert(live_db, email="demo.ananya@example.com", is_dummy=True)
+    # Even the old email convention cannot turn a real expert into a demo.
+    real, _ = _expert(live_db, email="demo.real-person@example.com", is_dummy=False)
     app = get_settings().app
     monkeypatch.setattr(app, "demo_inbox_owner_ids", str(owner.id))
     monkeypatch.setattr(app, "demo_inbox_expert_ids", f"{demo.id},{real.id}")

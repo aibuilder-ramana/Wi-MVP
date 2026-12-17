@@ -108,7 +108,7 @@ async def seed_one(session: AsyncSession, demo: Demo, known: set[str]) -> uuid.U
         now = datetime.now(UTC)
         expert = Expert(
             user_id=user.id, market="IN", lifecycle="silver", first_name=demo.first, last_name=demo.last,
-            email=f"demo.{demo.first.lower()}@example.com",
+            email=f"demo.{demo.first.lower()}@example.com", is_dummy=True,
             profile={"headline": demo.headline, "city": demo.city, "years_experience": demo.years, "about": demo.about,
                      "expertise": [title for _, title in demo.expertises], "extras": [], "languages": ["English", "Hindi"]},
             profile_generated_at=now, registered_at=now, silver_at=now,
@@ -116,6 +116,8 @@ async def seed_one(session: AsyncSession, demo: Demo, known: set[str]) -> uuid.U
         )
         session.add(expert)
         await session.flush()
+    else:
+        expert.is_dummy = True
     have = set((await session.execute(
         select(ExpertExpertise.expertise_id).where(ExpertExpertise.expert_id == expert.id))).scalars())
     for rank, (slug, title) in enumerate(demo.expertises, start=1):
