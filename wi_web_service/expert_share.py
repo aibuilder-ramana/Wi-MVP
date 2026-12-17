@@ -19,6 +19,7 @@ import re
 import uuid
 from html import escape
 from pathlib import Path
+from typing import Any
 
 import httpx
 
@@ -39,7 +40,7 @@ def _site() -> str:
     return get_settings().mcp.public_url.rstrip("/")
 
 
-async def _profile(expert_id: str) -> dict | None:
+async def _profile(expert_id: str) -> dict[str, Any] | None:
     try:
         uuid.UUID(expert_id)
     except ValueError:
@@ -56,7 +57,7 @@ async def _profile(expert_id: str) -> dict | None:
     return profile if isinstance(profile, dict) else None
 
 
-def card(expert_id: str, profile: dict) -> tuple[str, str, str]:
+def card(expert_id: str, profile: dict[str, Any]) -> tuple[str, str, str]:
     """(title, description, image URL) for one expert."""
     name = str(profile.get("name") or "A Wi expert")
     headline = str(profile.get("headline") or "")
@@ -72,7 +73,7 @@ def card(expert_id: str, profile: dict) -> tuple[str, str, str]:
     return title[:120], description[:200], image
 
 
-def with_card(html: str, expert_id: str, profile: dict) -> str:
+def with_card(html: str, expert_id: str, profile: dict[str, Any]) -> str:
     title, description, image = card(expert_id, profile)
     url = f"{_site()}/experts/p/{expert_id}"
     t, d, i, u = escape(title), escape(description), escape(image), escape(url)

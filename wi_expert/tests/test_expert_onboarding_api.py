@@ -100,7 +100,7 @@ def test_creating_an_expert_takes_the_market_and_records_consents(live_db, clien
     assert body["pricing"]["currency"] == "INR" and body["pricing"]["hourly_minor"] == 200_000
 
     assert signed.post("/api/me/expert", json=START).json()["detail"]["code"] == "expert_exists"
-    # The summary the web's GET /api/me carries (wi_web_service/expert_gate/summary.py).
+    # The summary the web's GET /api/me carries (wi_web_service/experts/gate/summary.py).
     assert signed.get(EXPERT_SUMMARY_PATH).json() == {
         "id": body["id"], "lifecycle": "onboarding", "bookable": False, "next_action": "connect_google"}
 

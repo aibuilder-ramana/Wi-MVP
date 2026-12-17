@@ -27,7 +27,7 @@ from wi_expert.expert_onboarding import ai, rules
 from wi_expert.expert_onboarding import router as onboarding_router
 from wi_web_service.auth import session
 from wi_web_service.config import get_settings as web_settings
-from wi_web_service.expert_gate import use_client
+from wi_web_service.experts.gate import use_client
 
 TOKEN = "expert-e2e-token"  # noqa: S105 - a test value
 CALENDAR = "https://www.googleapis.com/auth/calendar.events"
