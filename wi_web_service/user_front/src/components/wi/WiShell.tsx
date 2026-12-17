@@ -22,7 +22,7 @@ import {
   cn,
 } from "@/components/ui";
 import { signOut, type ChatMe } from "@/lib/api/wi";
-import { SignUpDialog, openSignUp } from "./WhatsAppSignUp";
+import { SignUpDialog, nextAfterSignUp, openSignUp } from "./WhatsAppSignUp";
 import { EXPERT_CHATS_CHANGED, expertChatHref, getExpertChats, type ExpertChatSummary } from "@/lib/api/experts";
 import { ChatterProvider, isMember, useChatter } from "./ChatterContext";
 import { ChatStoreProvider } from "./ChatStore";
@@ -100,6 +100,18 @@ function useDemoInboxOwner(enabled: boolean): boolean {
     };
   }, [enabled]);
   return owner;
+}
+
+/** Already signed in on the sign-in address the expert app sent them to (/?signup&next=/experts/...):
+ *  straight back there, without the dialog. */
+function BackToExpertApp() {
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (!params.has("signup")) return;
+    const next = nextAfterSignUp();
+    if (next !== "/") window.location.replace(next);
+  }, []);
+  return null;
 }
 
 function readCollapsed(): boolean {
@@ -423,6 +435,7 @@ function Frame({ children }: { children: ReactNode }) {
         </header>
         <TitleContext.Provider value={setCustom}>{children}</TitleContext.Provider>
         {me && !isMember(me) && <SignUpDialog />}
+        {me && isMember(me) && <BackToExpertApp />}
       </div>
     </div>
   );

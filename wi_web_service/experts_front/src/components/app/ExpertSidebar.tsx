@@ -56,7 +56,6 @@ export function ExpertSidebar() {
 
       {isExpert && (
         <div role="group" aria-label="Switch view" className="mx-1 grid grid-cols-2 rounded-pill bg-surface-sunk p-0.5 text-center text-[13px] font-medium">
-          {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- the user app at the site root, outside /experts */}
           <a href="/" className="rounded-pill py-1.5 text-text-secondary no-underline hover:text-ink">User</a>
           <span aria-current="page" className="rounded-pill bg-surface-card py-1.5 text-ink shadow-sm">Expert</span>
         </div>

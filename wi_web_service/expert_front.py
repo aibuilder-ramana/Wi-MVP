@@ -12,9 +12,10 @@ and the cache policy (the global middleware uses setdefault, so these win).
 """
 import mimetypes
 from pathlib import Path
+from urllib.parse import quote, urlencode
 
-from fastapi import APIRouter, Depends, HTTPException, Response
-from fastapi.responses import FileResponse
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi.responses import FileResponse, RedirectResponse
 
 from .config import get_settings
 
@@ -101,16 +102,39 @@ def _serve(path: str, root: Path | None = None) -> Response:
     return FileResponse(file, headers=_headers(file, root))
 
 
+# One page for every id (the export is static; the page reads the id from the address).
+_ONE_PAGE_FOR_EVERY_ID = {"p", "chats"}
+
+
+def _moved(path: str, request: Request) -> str | None:
+    """Where an old address of the expert app lives now (owner, 2026-12-17: one
+    redirect from the server, never a chain in the browser), or None."""
+    first = path.strip("/").split("/")[0]
+    if first == "":
+        return "/experts/chats"
+    if first == "chat":                       # /chat?c=<id> -> /chats/<id>
+        chat_id = request.query_params.get("c", "")
+        return f"/experts/chats/{quote(chat_id, safe='')}" if chat_id and chat_id != "wi" else "/experts/chats"
+    if first == "expert":                     # the user's view of an expert: the user app
+        chat_id = request.query_params.get("c", "")
+        return f"/expert-chat?{urlencode({'chat': chat_id})}" if chat_id else "/"
+    if first in ("onboarding", "login"):      # sign-up and sign-in live in the user app
+        return "/expert-signup"
+    return None
+
+
 @router.api_route("/experts", methods=["GET", "HEAD"], include_in_schema=False)
 async def expert_front_root() -> Response:
-    return _serve("")
+    return RedirectResponse("/experts/chats", status_code=302)
 
 
 @router.api_route("/experts/{path:path}", methods=["GET", "HEAD"], include_in_schema=False)
-async def expert_front_path(path: str) -> Response:
-    # An expert's public page, /experts/p/<expert id> (owner, 2026-12-17): one
-    # exported page (p.html) that reads the id from the address.
+async def expert_front_path(path: str, request: Request) -> Response:
+    moved = _moved(path, request)
+    if moved is not None:
+        return RedirectResponse(moved, status_code=302)
+    # /experts/p/<expert id> (the public page) and /experts/chats/<chat id>.
     parts = path.strip("/").split("/")
-    if len(parts) == 2 and parts[0] == "p" and parts[1] and "." not in parts[1]:  # noqa: PLR2004 - p/<id>
-        return _serve("p")
+    if len(parts) == 2 and parts[0] in _ONE_PAGE_FOR_EVERY_ID and parts[1] and "." not in parts[1]:  # noqa: PLR2004
+        return _serve(parts[0])
     return _serve(path)

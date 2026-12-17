@@ -22,9 +22,10 @@ def _settings(enabled: bool, directory: Path) -> SimpleNamespace:
 @pytest.fixture
 def front(tmp_path, monkeypatch):
     (tmp_path / "index.html").write_text("<!doctype html><html><head></head><body>HOME</body></html>")
-    (tmp_path / "onboarding").mkdir()
-    (tmp_path / "onboarding" / "phone.html").write_text(
-        "<!doctype html><html><head></head><body>PHONE</body></html>"
+    (tmp_path / "chats.html").write_text("<!doctype html><html><head></head><body>CHATS</body></html>")
+    (tmp_path / "calendar").mkdir()
+    (tmp_path / "calendar" / "past.html").write_text(
+        "<!doctype html><html><head></head><body>PAST</body></html>"
     )
     (tmp_path / "p.html").write_text("<!doctype html><html><head></head><body>PUBLIC</body></html>")
     (tmp_path / "404.html").write_text("<!doctype html><html><head></head><body>NOTFOUND</body></html>")
@@ -41,10 +42,11 @@ def test_front_is_404_when_the_flag_is_off(monkeypatch, tmp_path):
     assert response.json()["detail"] == "Not Found"
 
 
-def test_root_serves_index_html_with_microphone_and_no_store(front):
-    response = front.get("/experts")
-    assert response.status_code == 200
-    assert "HOME" in response.text
+def test_root_goes_to_the_chats_and_pages_carry_microphone_and_no_store(front):
+    root = front.get("/experts", follow_redirects=False)
+    assert root.status_code == 302 and root.headers["location"] == "/experts/chats"
+    response = front.get("/experts/chats")
+    assert response.status_code == 200 and "CHATS" in response.text
     # StrictCSPMiddleware hardens the HTML with a fresh nonce.
     assert "nonce=" in response.text
     assert response.headers["permissions-policy"] == "camera=(), microphone=(self), geolocation=(), payment=()"
@@ -52,9 +54,9 @@ def test_root_serves_index_html_with_microphone_and_no_store(front):
 
 
 def test_pages_use_the_export_shape_and_head_works(front):
-    response = front.get("/experts/onboarding/phone")
-    assert response.status_code == 200 and "PHONE" in response.text
-    head = front.head("/experts/onboarding/phone")
+    response = front.get("/experts/calendar/past")
+    assert response.status_code == 200 and "PAST" in response.text
+    head = front.head("/experts/calendar/past")
     assert head.status_code == 200
     assert head.headers["permissions-policy"].startswith("camera=(), microphone=(self)")
 
@@ -79,8 +81,8 @@ def test_missing_page_serves_the_export_404(front):
 
 
 def test_directory_listing_is_never_served(front):
-    # The directory exists but has no onboarding.html or onboarding/index.html.
-    response = front.get("/experts/onboarding")
+    # The directory exists but has no calendar.html or calendar/index.html.
+    response = front.get("/experts/calendar")
     assert response.status_code == 404
 
 
@@ -90,3 +92,22 @@ def test_an_experts_public_page_is_the_one_exported_page_for_every_id(front):
     assert response.status_code == 200 and "PUBLIC" in response.text
     assert front.get("/experts/p/abc/def").status_code == 404
     assert front.get("/experts/p/x.js").status_code == 404
+
+
+def test_a_chat_has_its_own_address_and_old_addresses_move_in_one_step(front):
+    # Owner, 2026-12-17: real addresses, one redirect from the server, never a chain.
+    chat = front.get("/experts/chats/0b6f5a8e-1d2c-4f3a-9a7e-3c1d2b4a5f60")
+    assert chat.status_code == 200 and "CHATS" in chat.text
+    moved = {
+        "/experts/chat?c=abc": "/experts/chats/abc",
+        "/experts/chat?c=wi": "/experts/chats",
+        "/experts/expert?c=abc": "/expert-chat?chat=abc",
+        "/experts/onboarding/phone": "/expert-signup",
+        "/experts/onboarding": "/expert-signup",
+        "/experts/login?next=/experts/chats": "/expert-signup",
+    }
+    for old, new in moved.items():
+        response = front.get(old, follow_redirects=False)
+        assert (response.status_code, response.headers["location"]) == (302, new), old
+    # Nothing from the request leaves the site.
+    assert front.get("/experts/chat?c=//evil.example", follow_redirects=False).headers["location"] == "/experts/chats/%2F%2Fevil.example"

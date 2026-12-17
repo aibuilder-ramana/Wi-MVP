@@ -9,9 +9,8 @@ import { Button, Callout, ChatHeaderSkeleton, ChatPane, ChatScreen, Spinner } fr
 import { closeChat, openChat, useChatThread } from "@/lib/chats/store";
 import { useChatEvents } from "@/lib/chats/use-events";
 import { refreshSession } from "@/lib/chats/session";
-import { useRequireSession } from "./AppShell";
+import { useSession } from "@/lib/chats/session";
 import { LiveConnection } from "./LiveConnection";
-import { UserChat } from "./UserChat";
 import { ExpertChat } from "./ExpertChat";
 
 function Centered({ children }: { children: React.ReactNode }) {
@@ -23,7 +22,7 @@ export function NotAvailable({ onBack }: { onBack: () => void }) {
     <ChatScreen header={<ChatHeaderSkeleton onBack={onBack} />}>
       <Centered>
         <Callout variant="consent">This chat isn&apos;t available.</Callout>
-        <Button onClick={onBack}>Back to chats</Button>
+        <Button onClick={onBack} className="lg:w-auto lg:px-6">Back to chats</Button>
       </Centered>
     </ChatScreen>
   );
@@ -31,7 +30,7 @@ export function NotAvailable({ onBack }: { onBack: () => void }) {
 
 export function ChatView({ chatId }: { chatId: string }) {
   const router = useRouter();
-  const session = useRequireSession();
+  const session = useSession();
   useChatEvents(session.status === "ready");
   const thread = useChatThread(chatId);
   const pane = useContext(ChatPane);
@@ -59,11 +58,7 @@ export function ChatView({ chatId }: { chatId: string }) {
   if (thread?.status === "ready" && thread.detail?.chat.role === "user") return <ToUserApp chatId={chatId} />;
 
   if (thread?.status === "ready" && thread.detail) {
-    return thread.detail.chat.role === "user" ? (
-      <UserChat chatId={chatId} thread={thread} detail={thread.detail} />
-    ) : (
-      <ExpertChat chatId={chatId} thread={thread} detail={thread.detail} />
-    );
+    return <ExpertChat chatId={chatId} thread={thread} detail={thread.detail} />;
   }
 
   if (thread?.status === "error" || session.status === "error") {

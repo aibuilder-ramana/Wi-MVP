@@ -67,7 +67,6 @@ export default function PublicExpertPage() {
         <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
           <p className="m-0 text-[17px] font-semibold">This profile isn&apos;t available</p>
           <p className="m-0 text-[14px] text-text-secondary">The link may be wrong, or the expert isn&apos;t taking people yet.</p>
-          {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- the user app at the site root */}
           <a href="/" className="mt-2 text-[14px] font-medium text-brand-blue no-underline">Go to Wi</a>
         </div>
       ) : !data ? (
@@ -83,13 +82,11 @@ function TopBar() {
   return (
     <header className="sticky top-0 z-10 border-b border-border-subtle bg-surface-card/90 backdrop-blur">
       <div className="mx-auto flex h-14 w-full max-w-[1080px] items-center gap-2 px-4 sm:px-6">
-        {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- the user app at the site root */}
         <a href="/" className="flex items-center gap-2 text-ink no-underline">
           <Logo size={22} />
           <span className="text-[15px] font-semibold tracking-[-0.01em]">Wi</span>
         </a>
         <span className="flex-1" />
-        {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- the user app at the site root */}
         <a href="/" className="text-[13.5px] font-medium text-text-secondary no-underline hover:text-ink">Ask Wi anything</a>
       </div>
     </header>

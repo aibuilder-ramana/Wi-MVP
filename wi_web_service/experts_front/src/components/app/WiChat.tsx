@@ -24,7 +24,7 @@ import { ApiError } from "@/lib/api/client";
 import { sendToWi, type WiButton, type WiHistoryMessage } from "@/lib/api/wi";
 import { formatBubbleTime } from "@/lib/chats/format";
 import { useWiHistory } from "@/lib/chats/wi-history";
-import { useRequireSession } from "./AppShell";
+import { useSession } from "@/lib/chats/session";
 import { openInternalLink } from "./open-link";
 
 const NOT_ANSWERED = "Wi couldn't answer just now. Please try again in a moment.";
@@ -49,7 +49,7 @@ function Centered({ children }: { children: ReactNode }) {
 
 export function WiChat() {
   const router = useRouter();
-  const session = useRequireSession();
+  const session = useSession();
   const { history, reload } = useWiHistory(session.status === "ready");
   const pane = useContext(ChatPane);
   const header = <ChatHeader variant="wi" name="Wi" onBack={() => (pane ? pane.close() : router.push("/chats"))} />;
