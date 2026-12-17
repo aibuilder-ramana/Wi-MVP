@@ -9,8 +9,8 @@
 //   Your expertise     | Notifications (WhatsApp) · Terms and privacy
 import Link from "next/link";
 import { useEffect, useState, type ReactNode } from "react";
-import { AwardIcon, BotIcon, CalendarIcon, CheckIcon, ChevronRightIcon, CloseIcon, Logo, MessageCircleIcon,
-         ShieldIcon, WalletIcon, cn } from "@/components/ui";
+import { AwardIcon, BotIcon, CalendarIcon, CheckIcon, ChevronRightIcon, CloseIcon, GlobeIcon, LinkIcon, Logo,
+         MessageCircleIcon, ShieldIcon, WalletIcon, cn } from "@/components/ui";
 import type { ExpertOut } from "@/lib/api/types";
 import type { MeTwin } from "@/lib/chats/types";
 import { formatDuration, formatMoney } from "@/lib/onboarding/pricing";
@@ -85,6 +85,8 @@ export function ExpertDashboard({ expert, twin, verified, onLegal }: {
         </div>
 
         <div className="flex flex-col gap-5 lg:gap-6">
+          {expert.lifecycle !== "onboarding" && <PublicPage id={expert.id} />}
+
           <Panel title={left ? "Finish your setup" : "All set"}
                  aside={<span className="text-[12.5px] font-medium text-text-muted">{steps.length - left} of {steps.length}</span>}>
             <div className="h-1.5 overflow-hidden rounded-pill bg-surface-sunk">
@@ -131,6 +133,44 @@ export function ExpertDashboard({ expert, twin, verified, onLegal }: {
 }
 
 type Step = { icon: ReactNode; title: string; detail: string; href: string; done: boolean };
+
+/** "Your public page" (owner, 2026-12-17): the link anyone can open (/experts/p/<id>), to copy or view. */
+function PublicPage({ id }: { id: string }) {
+  const [copied, setCopied] = useState(false);
+  const [url, setUrl] = useState(`/experts/p/${id}`);
+  useEffect(() => {
+    const later = window.setTimeout(() => setUrl(`${window.location.origin}/experts/p/${id}`), 0);
+    return () => window.clearTimeout(later);
+  }, [id]);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch { /* the link is on screen to copy by hand */ }
+  };
+  return (
+    <Panel title="Your public page">
+      <p className="m-0 text-[13px] leading-5 text-text-secondary">
+        Share it anywhere. People see your profile, prices and open times, and can chat or book a call.
+      </p>
+      <div className="flex items-center gap-2 rounded-lg border border-border-subtle bg-surface-subtle px-3 py-2">
+        <GlobeIcon size={15} className="shrink-0 text-text-muted" />
+        <span className="min-w-0 flex-1 truncate text-[13px] text-ink">{url.replace(/^https?:\/\//, "")}</span>
+      </div>
+      <div className="flex gap-2">
+        <button type="button" onClick={() => void copy()}
+                className="inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-lg bg-brand-blue px-3 text-[13.5px] font-semibold text-white hover:opacity-90">
+          {copied ? <><CheckIcon size={15} />Copied</> : <><LinkIcon size={15} />Copy link</>}
+        </button>
+        <a href={url} target="_blank" rel="noreferrer"
+           className="inline-flex h-9 flex-1 items-center justify-center rounded-lg border border-border-control bg-surface-card px-3 text-[13.5px] font-semibold text-ink no-underline hover:bg-surface-subtle hover:text-ink">
+          View page
+        </a>
+      </div>
+    </Panel>
+  );
+}
 
 /** "Welcome to Wi!" right after sign-up (within a day), until dismissed on this device. */
 function Welcome({ first, silverAt }: { first: string; silverAt: string | null }) {

@@ -108,4 +108,9 @@ async def expert_front_root() -> Response:
 
 @router.api_route("/experts/{path:path}", methods=["GET", "HEAD"], include_in_schema=False)
 async def expert_front_path(path: str) -> Response:
+    # An expert's public page, /experts/p/<expert id> (owner, 2026-12-17): one
+    # exported page (p.html) that reads the id from the address.
+    parts = path.strip("/").split("/")
+    if len(parts) == 2 and parts[0] == "p" and parts[1] and "." not in parts[1]:  # noqa: PLR2004 - p/<id>
+        return _serve("p")
     return _serve(path)
