@@ -43,8 +43,12 @@ async function post(path: string, body: unknown): Promise<{ ok: boolean; message
 const RESEND_SECONDS = 30;
 const CODE_LENGTH = 6;
 
-/** The number, then the code. Signed in: the page reloads on the chat, with the free chat kept. */
-export function WhatsAppSignUp({ autoFocus = false }: { autoFocus?: boolean }) {
+/** The number, then the code. Signed in: the page reloads on the chat, with the free chat kept -
+ *  or, with `onSignedIn` (expert sign-up), the page carries on in place with the new session. */
+export function WhatsAppSignUp({ autoFocus = false, onSignedIn }: {
+  autoFocus?: boolean;
+  onSignedIn?: (phone: string) => void;
+}) {
   const phoneField = usePhone();
   const { dial, phone, number } = phoneField;
   const [code, setCode] = useState("");
@@ -91,6 +95,11 @@ export function WhatsAppSignUp({ autoFocus = false }: { autoFocus?: boolean }) {
       setCode("");
       codeRef.current?.focus();
       return setError(done.message);
+    }
+    if (onSignedIn) {
+      setBusy(false);
+      onSignedIn(readable(phone, dial));
+      return;
     }
     // Signed in: the chat opens again as the account (read once, with the free chat in it),
     // or the expert's public page they came from (?next=/experts/p/..., owner 2026-12-17).
