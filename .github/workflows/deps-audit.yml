@@ -8,9 +8,9 @@ name: deps-audit
 on:
   push:
     branches: [main]
-    paths: ["**/requirements.lock", "**/pyproject.toml", ".github/workflows/deps-audit.yml"]
+    paths: ["**/requirements.lock", "**/pyproject.toml", ".github/workflows/deps-audit.yml", ".github/pip-audit-exceptions.txt"]
   pull_request:
-    paths: ["**/requirements.lock", "**/pyproject.toml", ".github/workflows/deps-audit.yml"]
+    paths: ["**/requirements.lock", "**/pyproject.toml", ".github/workflows/deps-audit.yml", ".github/pip-audit-exceptions.txt"]
   schedule:
     - cron: "0 6 * * *"   # nightly
   workflow_dispatch:
@@ -57,4 +57,16 @@ jobs:
             grep -v '^#' "${{ matrix.package }}/requirements.lock" > requirements-audit.txt
           fi
           cat requirements-audit.txt
-          pip-audit --progress-spinner off -r requirements-audit.txt
+          # Accepted advisories (.github/pip-audit-exceptions.txt): each has a reason and a
+          # review date; one past its date fails the audit until it is re-checked.
+          ignore=()
+          today=$(date -u +%F)
+          while read -r id until reason; do
+            case "$id" in ''|'#'*) continue ;; esac
+            if [[ "$until" < "$today" ]]; then
+              echo "::error::Accepted advisory $id was due for review on $until: re-check it ($reason)"
+              exit 1
+            fi
+            ignore+=(--ignore-vuln "$id")
+          done < .github/pip-audit-exceptions.txt
+          pip-audit --progress-spinner off -r requirements-audit.txt "${ignore[@]}"

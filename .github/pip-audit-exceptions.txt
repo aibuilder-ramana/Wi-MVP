@@ -1,0 +1,15 @@
+# Known advisories the dependency audit (deps-audit.yml) accepts for now.
+# One per line: <advisory id> <review-by YYYY-MM-DD> <reason>.
+# Each entry needs a reason and a review date; past its date the audit fails
+# again until someone re-checks it. Remove the entry when a fixed version ships.
+#
+# orjson 3.13.0 (2026-12-17): four advisories, no fixed release yet; every
+# version is affected. orjson comes only through langsmith and langgraph
+# (required dependencies, not ours). None of our code paths call it: the
+# agent's Postgres checkpointer uses ormsgpack, we use neither LangGraph's
+# store nor its SDK, and LangSmith tracing is off on every service. Bump
+# orjson and delete these lines as soon as a fixed version is released.
+PYSEC-2026-4403 2027-01-17 orjson.loads key hash collision (CVE-2026-111182); not reached by our code
+PYSEC-2026-4404 2027-01-17 orjson.dumps heap overflow, strings+numbers (CVE-2026-111186); not reached by our code
+PYSEC-2026-4405 2027-01-17 orjson.loads released memoryview (CVE-2026-111189); not reached by our code
+PYSEC-2026-4406 2027-01-17 orjson.dumps heap overflow, nested arrays (CVE-2026-120506); not reached by our code
