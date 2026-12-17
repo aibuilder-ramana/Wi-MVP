@@ -179,7 +179,16 @@ export function nextAfterSignUp(): string {
 
 /** The sign-up dialog, opened by openSignUp() or a page address with ?signup. */
 export function SignUpDialog() {
-  const [open, setOpen] = useState(false);
+  const [open, setOpenState] = useState(false);
+  // Closed without signing up while an expert's page sent them here: back to that page.
+  const setOpen = (value: boolean) => {
+    const next = value ? "/" : nextAfterSignUp();
+    if (!value && next !== "/") {
+      window.location.replace(next.replace(/\?do=.*$/, ""));
+      return;
+    }
+    setOpenState(value);
+  };
   useEffect(() => {
     const show = () => setOpen(true);
     window.addEventListener(OPEN_EVENT, show);

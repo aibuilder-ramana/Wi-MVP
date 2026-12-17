@@ -111,3 +111,47 @@ def test_a_chat_has_its_own_address_and_old_addresses_move_in_one_step(front):
         assert (response.status_code, response.headers["location"]) == (302, new), old
     # Nothing from the request leaves the site.
     assert front.get("/experts/chat?c=//evil.example", follow_redirects=False).headers["location"] == "/experts/chats/%2F%2Fevil.example"
+
+
+def _fake_expert(status, body):
+    import httpx
+
+    from wi_web_service.expert_gate import use_client
+
+    def answer(request):
+        return httpx.Response(status, json=body)
+    return use_client(httpx.AsyncClient(transport=httpx.MockTransport(answer), base_url="http://wi-expert"))
+
+
+def test_a_public_page_carries_the_experts_own_link_preview(front, tmp_path):
+    # Owner, 2026-12-17: a shared link shows the expert's card in WhatsApp, LinkedIn, X.
+    from wi_web_service.expert_gate import use_client
+
+    (tmp_path / "p.html").write_text(
+        '<!doctype html><html><head><title>Wi Experts</title><meta name="description" content="x"/>'
+        '<meta name="robots" content="noindex, nofollow"/></head><body>PUBLIC</body></html>')
+    expert_id = "0b6f5a8e-1d2c-4f3a-9a7e-3c1d2b4a5f60"
+    previous = _fake_expert(200, {"profile": {
+        "name": 'Dr <script>alert(1)</script> Rao', "first_name": "Ananya", "headline": "Paediatrician",
+        "city": "Bengaluru", "verified": True, "avatar": {"url": "https://lh3.example/photo.jpg"}}})
+    try:
+        html = front.get(f"/experts/p/{expert_id}").text
+    finally:
+        use_client(previous)
+    assert "<script>alert(1)</script>" not in html and "&lt;script&gt;" in html
+    assert 'property="og:title"' in html and "Paediatrician" in html
+    assert 'content="Verified by Wi · Bengaluru. Chat with Ananya or book a call on Wi."' in html
+    assert 'property="og:image" content="https://lh3.example/photo.jpg"' in html
+    assert f'rel="canonical" href="https://beta.getwi.app/experts/p/{expert_id}"' in html
+    assert '<meta name="robots" content="index, follow"/>' in html and "noindex" not in html
+
+
+def test_without_a_profile_the_public_page_is_served_as_it_is(front):
+    from wi_web_service.expert_gate import use_client
+
+    previous = _fake_expert(404, {"detail": {"code": "expert_not_found"}})
+    try:
+        response = front.get("/experts/p/0b6f5a8e-1d2c-4f3a-9a7e-3c1d2b4a5f60")
+    finally:
+        use_client(previous)
+    assert response.status_code == 200 and "PUBLIC" in response.text and "og:title" not in response.text

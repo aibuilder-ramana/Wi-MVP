@@ -85,7 +85,7 @@ export function ExpertDashboard({ expert, twin, verified, onLegal }: {
         </div>
 
         <div className="flex flex-col gap-5 lg:gap-6">
-          {expert.lifecycle !== "onboarding" && <PublicPage id={expert.id} />}
+          {expert.lifecycle !== "onboarding" && <PublicPage id={expert.id} first={first} />}
 
           <Panel title={left ? "Finish your setup" : "All set"}
                  aside={<span className="text-[12.5px] font-medium text-text-muted">{steps.length - left} of {steps.length}</span>}>
@@ -134,40 +134,75 @@ export function ExpertDashboard({ expert, twin, verified, onLegal }: {
 
 type Step = { icon: ReactNode; title: string; detail: string; href: string; done: boolean };
 
-/** "Your public page" (owner, 2026-12-17): the link anyone can open (/experts/p/<id>), to copy or view. */
-function PublicPage({ id }: { id: string }) {
-  const [copied, setCopied] = useState(false);
-  const [url, setUrl] = useState(`/experts/p/${id}`);
+/** "Your public page" (owner, 2026-12-17: experts market their Wi profile): the link anyone can
+ *  open (/experts/p/<id>), the chat link that opens the question box (?do=chat), and one-tap
+ *  sharing. A shared link shows the expert's card in WhatsApp, LinkedIn and X (expert_share.py). */
+function PublicPage({ id }: { id: string; first?: string }) {
+  const [copied, setCopied] = useState<"page" | "chat" | null>(null);
+  const [origin, setOrigin] = useState("");
+  const [canShare, setCanShare] = useState(false);
   useEffect(() => {
-    const later = window.setTimeout(() => setUrl(`${window.location.origin}/experts/p/${id}`), 0);
+    const later = window.setTimeout(() => {
+      setOrigin(window.location.origin);
+      setCanShare(typeof navigator.share === "function");
+    }, 0);
     return () => window.clearTimeout(later);
-  }, [id]);
-  const copy = async () => {
+  }, []);
+  const page = `${origin}/experts/p/${id}`;
+  const chat = `${page}?do=chat`;
+  const pitch = "Have a question? Chat with me or book a call on Wi:";
+  const copy = async (what: "page" | "chat") => {
     try {
-      await navigator.clipboard.writeText(url);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1800);
+      await navigator.clipboard.writeText(what === "page" ? page : chat);
+      setCopied(what);
+      window.setTimeout(() => setCopied(null), 1800);
     } catch { /* the link is on screen to copy by hand */ }
   };
+  const shareNative = () => void navigator.share({ title: "My Wi profile", text: pitch, url: page }).catch(() => {});
+  const targets = [
+    { label: "WhatsApp", href: `https://wa.me/?text=${encodeURIComponent(`${pitch} ${page}`)}` },
+    { label: "LinkedIn", href: `https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(page)}` },
+    { label: "X", href: `https://twitter.com/intent/tweet?text=${encodeURIComponent(pitch)}&url=${encodeURIComponent(page)}` },
+  ];
   return (
     <Panel title="Your public page">
       <p className="m-0 text-[13px] leading-5 text-text-secondary">
-        Share it anywhere. People see your profile, prices and open times, and can chat or book a call.
+        Share it anywhere. People see your profile, prices and open times, and can chat with you or book a call.
       </p>
       <div className="flex items-center gap-2 rounded-lg border border-border-subtle bg-surface-subtle px-3 py-2">
         <GlobeIcon size={15} className="shrink-0 text-text-muted" />
-        <span className="min-w-0 flex-1 truncate text-[13px] text-ink">{url.replace(/^https?:\/\//, "")}</span>
+        <span className="min-w-0 flex-1 truncate text-[13px] text-ink">{page.replace(/^https?:\/\//, "")}</span>
       </div>
       <div className="flex gap-2">
-        <button type="button" onClick={() => void copy()}
+        <button type="button" onClick={() => void copy("page")}
                 className="inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-lg bg-brand-blue px-3 text-[13.5px] font-semibold text-white hover:opacity-90">
-          {copied ? <><CheckIcon size={15} />Copied</> : <><LinkIcon size={15} />Copy link</>}
+          {copied === "page" ? <><CheckIcon size={15} />Copied</> : <><LinkIcon size={15} />Copy link</>}
         </button>
-        <a href={url} target="_blank" rel="noreferrer"
+        <a href={page} target="_blank" rel="noreferrer"
            className="inline-flex h-9 flex-1 items-center justify-center rounded-lg border border-border-control bg-surface-card px-3 text-[13.5px] font-semibold text-ink no-underline hover:bg-surface-subtle hover:text-ink">
           View page
         </a>
       </div>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className="mr-1 text-[12.5px] text-text-muted">Share on</span>
+        {targets.map((s) => (
+          <a key={s.label} href={s.href} target="_blank" rel="noopener noreferrer"
+             className="rounded-pill border border-border-subtle bg-surface-card px-3 py-1 text-[12.5px] font-medium text-ink no-underline hover:bg-surface-subtle hover:text-ink">
+            {s.label}
+          </a>
+        ))}
+        {canShare && (
+          <button type="button" onClick={shareNative}
+                  className="rounded-pill border border-border-subtle bg-surface-card px-3 py-1 text-[12.5px] font-medium text-ink hover:bg-surface-subtle">
+            More…
+          </button>
+        )}
+      </div>
+      <button type="button" onClick={() => void copy("chat")}
+              className="flex items-center gap-2 self-start text-[12.5px] font-medium text-text-secondary hover:text-ink">
+        <MessageCircleIcon size={14} />
+        {copied === "chat" ? "Chat link copied" : "Copy a link that opens a chat with you"}
+      </button>
     </Panel>
   );
 }
