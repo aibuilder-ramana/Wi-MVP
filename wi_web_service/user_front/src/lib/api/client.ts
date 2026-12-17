@@ -17,7 +17,7 @@ export class ApiError extends Error {
 }
 
 function messageForCode(code: string | undefined, status: number): string {
-  if (code === "sign_in_required") return "Sign in or sign up with Google to chat with Wi - it's free.";
+  if (code === "sign_in_required") return "Sign up with your WhatsApp number to keep chatting with Wi - it's free.";
   return status === 429 ? "Too many requests. Please wait a moment." : "Something went wrong. Please try again.";
 }
 
@@ -48,9 +48,11 @@ function normalizeError(status: number, body: unknown): ApiError {
 export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
   const response = await fetch(path, { credentials: "same-origin", ...init });
   if (response.status === 401) {
-    // Signed out (or the session expired): the main site's login page, not part of this app.
-    // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- a wi_web_service page
-    if (typeof window !== "undefined") window.location.href = "/login";
+    // Signed out (or the session expired): back to the chat, where a visitor
+    // can chat and sign up (owner, 2026-12-16: the first page is never a sign-in page).
+    // Never from the chat itself, so a 401 there can't reload it over and over.
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- a full load: the session changed
+    if (typeof window !== "undefined" && window.location.pathname !== "/") window.location.assign("/");
     throw new ApiError(401, "Please sign in again.");
   }
   if (!response.ok) throw normalizeError(response.status, await readBody(response));

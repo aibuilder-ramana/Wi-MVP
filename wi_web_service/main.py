@@ -3,6 +3,7 @@ import logging
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import List, Optional
 
@@ -23,7 +24,7 @@ from wi_common.security.service_auth import install_http_hardening
 from wi_common.security.whatsapp_signing import expires_at as whatsapp_token_expires_at
 from wi_common.security.whatsapp_signing import verify_token as verify_whatsapp_token
 from wi_common.utils.logging import configure_logging
-from wi_common.utils.phone import find_or_create_user_by_phone, find_user_by_phone, normalize_phone_number
+from wi_common.utils.phone import find_user_by_phone, normalize_phone_number
 
 from . import app_ui, ui, user_front
 from .api.chat import router as chat_router
@@ -35,10 +36,12 @@ from .api.settings import router as settings_router
 from .api.usage import router as usage_router
 from .api.waitlist import router as waitlist_router
 from .api.whatsapp_number import router as whatsapp_number_router
+from .api.whatsapp_verify import router as whatsapp_verify_router
 from .api.workspace import router as workspace_router
-from .auth import expert_signin, google_signin, guest, invites, oauth, otp, rate_limit, store, swiggy_oauth
+from .auth import expert_signin, google_signin, guest, invites, oauth, otp, phone_signin, rate_limit, store, swiggy_oauth
 from .auth.expert_signin import router as expert_signin_router
 from .auth.google_signin import router as google_signin_router
+from .auth.merge import merge_accounts
 from .auth.oauth import AVAILABLE_SOURCES
 from .auth.session import (
     CurrentUser,
@@ -53,6 +56,7 @@ from .expert import router as expert_router
 from .expert_front import router as expert_front_router
 from .expert_gate import close_client as close_expert_gate_client
 from .expert_gate import install_gate as install_expert_gate
+from .expert_gate.demo_inbox import router as demo_inbox_router
 from .expert_gate.links import router as expert_chat_links_router
 
 configure_logging("wi-web-service")
@@ -149,11 +153,13 @@ app.include_router(invite_router)
 app.include_router(usage_router)
 app.include_router(chat_router)
 app.include_router(whatsapp_number_router)
+app.include_router(whatsapp_verify_router)
 app.include_router(waitlist_router)
 app.include_router(google_signin_router)
 app.include_router(expert_signin_router)  # public config; the Google round trip is V01's
 app.include_router(ops_router)
 app.include_router(expert_router)
+app.include_router(demo_inbox_router)  # /api/demo-inbox: the owner's demo-expert inbox
 app.include_router(expert_chat_links_router)  # GET /c/{token}: the session is issued here, the link is wi-expert's
 app.include_router(expert_front_router)
 # The expert gate: every expert route goes to wi-expert (wi_expert/README.md).
@@ -190,13 +196,13 @@ async def health_check() -> dict[str, str]:
 @app.get("/", response_model=None)
 async def landing_page(request: Request) -> Response:
     """Signed in: the chat with Wi (user_front.py; the old workspace without
-    that build). A visitor gets the chat too while guests are on (Google
-    sign-in on, auth/guest.py): a few free messages, then Continue with
-    Google. Otherwise the welcome page - pick ChatGPT or WhatsApp; no
-    sign-up form (app_ui.render_welcome_page)."""
+    that build). A visitor gets the chat too (auth/guest.py): a few free
+    messages, then sign up with the WhatsApp code. Without the build, the
+    welcome page - pick ChatGPT or WhatsApp; no sign-up form
+    (app_ui.render_welcome_page)."""
     if await get_signed_in_user_or_none(request) is not None:
         return await user_front.page(request, "") or RedirectResponse("/workspace")
-    if google_signin.signin_available() and (chat := user_front.home_for_visitor()) is not None:
+    if (chat := user_front.home_for_visitor()) is not None:
         return chat
     settings = get_settings()
     return HTMLResponse(app_ui.render_welcome_page(
@@ -375,7 +381,9 @@ async def google_callback(
     # cookie expiring during the round trip to Google and back, in which
     # case there's nowhere useful to land but /login.
     if await get_signed_in_user_or_none(request) is not None:
-        return RedirectResponse("/workspace", status_code=303)
+        # Back to the chat, which runs the request that was waiting for
+        # Google (owner, 2026-12-16; api/chat.py /replay).
+        return RedirectResponse("/?connected=google" if user_front.available() else "/workspace", status_code=303)
     return RedirectResponse("/login", status_code=303)
 
 
@@ -525,20 +533,8 @@ async def verify_otp_and_login(body: OTPVerifyBody, request: Request, response: 
     except otp.OTPInvalid as error:
         raise HTTPException(status_code=401, detail=str(error)) from error
 
-    phone = normalize_phone_number(body.phone_number)
-    async with db_manager.session() as session:
-        invited_by_id = None
-        if await find_user_by_phone(session, phone) is None:
-            try:
-                invited_by_id = await invites.resolve_inviter(session, phone, body.invite_code)
-            except invites.SignupNotAllowed as error:
-                raise HTTPException(status_code=403, detail=str(error)) from error
-        user = await find_or_create_user_by_phone(session, body.phone_number, invited_by_id=invited_by_id)
-        await session.flush()
-        user_id = user.id
-        name = user.name
-
-    issue_session_cookie(response, user_id)
+    _, name = await phone_signin.sign_in_by_phone(request, response, body.phone_number, how="otp",
+                                                  invite_code=body.invite_code)
     return {"status": "signed_in", "name": name}
 
 
@@ -569,8 +565,13 @@ async def login_page(request: Request) -> RedirectResponse | str:
     # out even when signed in. Now skips straight past the form instead.
     if await get_signed_in_user_or_none(request) is not None:
         return RedirectResponse("/workspace")
-    free = get_settings().app.guest_free_messages if guest.guests_on() else 0
-    return app_ui.render_login_page(google_signin.signin_available(), free)
+    # Owner, 2026-12-16: the first page is always the chat - free messages,
+    # and signing up (the WhatsApp code) happens inside it. So a visitor sent
+    # here (a bookmark, an expired session, a signed-in page) lands on the chat.
+    if user_front.available():
+        return RedirectResponse("/")
+    # Without the chat build: the WhatsApp code form, never Google (whatever GOOGLE_SIGNIN_MODE says).
+    return app_ui.render_login_page(google=False)
 
 
 @app.get("/settings", response_model=None)

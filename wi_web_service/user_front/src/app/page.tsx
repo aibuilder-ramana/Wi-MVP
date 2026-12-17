@@ -4,31 +4,57 @@
 // A message is answered by the same agent; Wi's buttons send their id back, so
 // a tap here goes exactly to its item, as on WhatsApp. The history is read
 // once when the chat opens, never on a timer.
+import Link from "next/link";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { ArrowDownIcon, ArrowUpIcon, ChatMarkdown, CheckIcon, CopyIcon, GoogleMark, Spinner, cn } from "@/components/ui";
+import {
+  ArrowDownIcon,
+  ArrowUpIcon,
+  BriefcaseIcon,
+  CalculatorIcon,
+  ChatMarkdown,
+  CheckIcon,
+  CopyIcon,
+  GraduationCapIcon,
+  MessageCircleIcon,
+  ScaleIcon,
+  ShieldIcon,
+  SparkleIcon,
+  Spinner,
+  UserIcon,
+  WiAvatar,
+  cn,
+} from "@/components/ui";
 import { useChatScroll } from "@/components/wi/useChatScroll";
 import { nextKey, useChatStore, type WiChatMessage } from "@/components/wi/ChatStore";
 import { buttonPrimary, buttonSecondary } from "@/components/wi/parts";
 import { useWaiting } from "@/components/wi/WaitingContext";
 import { ApiError } from "@/lib/api/client";
-import { GOOGLE_SIGN_IN, getWiHistory, sendToWi, type ExpertCard, type WiButton } from "@/lib/api/wi";
+import { getWiHistory, replayAfterConnect, sendToWi, type ChatMe, type ExpertCard, type WiButton } from "@/lib/api/wi";
+import { SIGN_UP_BUTTON_ID, SignUpTerms, WhatsAppSignUp, openSignUp } from "@/components/wi/WhatsAppSignUp";
 import { EXPERT_CHATS_CHANGED, expertChatHref } from "@/lib/api/experts";
 import { isMember, useChatter } from "@/components/wi/ChatterContext";
 
 const SUGGESTIONS = [
-  "What's on my calendar today?",
-  "Anything important in my email?",
-  "Remind me to call mom at 7 pm",
-  "Find me an expert for my back pain",
+  { text: "What's on my calendar today?", icon: null },
+  { text: "Anything important in my email?", icon: null },
+  { text: "Remind me to call mom at 7 pm", icon: null },
+  { text: "Find me an expert for my back pain", icon: null },
 ];
 // Before signing in there's no Gmail or Calendar to ask about.
 const GUEST_SUGGESTIONS = [
-  "Back pain after sitting",
-  "A tax notice I don't understand",
-  "My child struggles with maths",
-  "Switching careers at 35",
+  { text: "What should my child major in?", icon: <GraduationCapIcon size={16} /> },
+  { text: "Switching careers at 35", icon: <BriefcaseIcon size={16} /> },
+  { text: "I'm an NRI selling property in India", icon: <CalculatorIcon size={16} /> },
+  { text: "Property dispute in India", icon: <ScaleIcon size={16} /> },
+  { text: "My acne keeps coming back", icon: <SparkleIcon size={16} /> },
 ];
-// A message typed before signing in waits here through Google sign-in,
+const GUEST_PLACEHOLDER_HINTS = [
+  "Ask about a health concern",
+  "Understand a tax or legal issue",
+  "Plan your education or career",
+  "Find the right expert for your situation",
+];
+// A message typed before signing up waits here through the WhatsApp sign-up,
 // and is back in the box afterwards (this tab only).
 const PENDING_KEY = "wi.pending";
 
@@ -111,9 +137,11 @@ export default function WiChat() {
   }, [cacheKey, messages, loaded, keepWiChat]);
   const [sending, setSending] = useState(false);
   const [draft, setDraft] = useState("");
+  const [guestHint, setGuestHint] = useState(0);
+  const [quickPromptSelected, setQuickPromptSelected] = useState(false);
   const { me, setFreeLeft } = useChatter();
   const name = isMember(me) ? me?.name ?? null : null;
-  // Not signed in: no free messages (owner, 2026-12-15) - sending asks to sign in or sign up first.
+  // Not signed up: 10 free messages (owner, 2026-12-16), then sending asks to sign up with WhatsApp.
   const signInNeeded = !!me && !isMember(me) && !me.free_left;
   const [askSignIn, setAskSignIn] = useState(false);
   const [failed, setFailed] = useState(false);   // the earlier messages couldn't be read
@@ -122,16 +150,7 @@ export default function WiChat() {
   const [turnPinned, setTurnPinned] = useState(false);
   const sendingRef = useRef(false);
 
-  // Signed in: the message typed before is back in the box.
   const member = isMember(me);
-  useEffect(() => {
-    if (!member) return;
-    const pending = readPending();
-    if (!pending) return;
-    writePending("");
-    const timer = window.setTimeout(() => setDraft((d) => d || pending), 0);
-    return () => window.clearTimeout(timer);
-  }, [member]);
 
   const load = useCallback(async () => {
     if (sendingRef.current) return;     // the reply on its way would be overwritten
@@ -224,6 +243,53 @@ export default function WiChat() {
     [refresh, setFreeLeft, pinOnNextRender, refreshWebChat, signInNeeded],
   );
 
+  // Back from connecting Google (/?connected=google): the request that was
+  // waiting for it ("send an email to ...") runs again here, once the chat
+  // has been read (owner, 2026-12-16: it only ran again on WhatsApp).
+  const replayed = useRef(false);
+  useEffect(() => {
+    if (!member || !loaded || replayed.current) return;
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("connected") !== "google") return;
+    replayed.current = true;
+    url.searchParams.delete("connected");
+    window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+    sendingRef.current = true;
+    queueMicrotask(() => {
+      setSending(true);
+      pinOnNextRender();
+      replayAfterConnect()
+        .then((reply) => {
+          if (!reply.replayed || !reply.messages.length) return;
+          setMessages((m) => [
+            ...m,
+            { key: nextKey(), role: "user" as const, text: reply.question ?? "" },
+            ...reply.messages.map((r) => ({ key: nextKey(), role: "wi" as const, text: r.text, buttons: r.buttons,
+                                            expert: r.expert, noExpert: r.no_expert, reveal: !reducedMotion() })),
+          ].filter((x) => x.text));
+        })
+        .catch(() => {})
+        .finally(() => {
+          sendingRef.current = false;
+          setSending(false);
+          void refresh();
+        });
+    });
+  }, [member, loaded, pinOnNextRender, refresh]);
+
+  // Signed up after the free messages: the message that was waiting is sent
+  // on its own (owner, 2026-12-16), once the chat (with the free messages in
+  // it) has been read, so it lands after them. Once per visit.
+  const sentPending = useRef(false);
+  useEffect(() => {
+    if (!member || !loaded || sentPending.current) return;
+    const pending = readPending();
+    if (!pending) return;
+    sentPending.current = true;
+    writePending("");
+    queueMicrotask(() => void send(pending));
+  }, [member, loaded, send]);
+
   const tap = (message: ChatMessage, button: WiButton) => {
     if (sendingRef.current) return;
     setMessages((m) => m.map((x) => (x.key === message.key ? { ...x, used: true } : x)));
@@ -234,6 +300,7 @@ export default function WiChat() {
     event?.preventDefault();
     const text = draft.trim();
     if (!text || sending) return;
+    setQuickPromptSelected(false);
     setDraft("");
     void send(text);
   };
@@ -246,6 +313,8 @@ export default function WiChat() {
   };
 
   const empty = loaded && messages.length === 0;
+  // Only the latest of Wi's messages takes answers to its questions.
+  const lastWiKey = [...messages].reverse().find((x) => x.role === "wi")?.key;
   const lastUser = messages.map((m) => m.role).lastIndexOf("user");
 
   const revealed = useCallback((key: string) => {
@@ -254,7 +323,25 @@ export default function WiChat() {
   // Several messages in one reply appear one after the other.
   const firstRevealing = messages.findIndex((m) => m.reveal);
 
-  const renderMessage = (m: ChatMessage, pin: boolean) =>
+  // Each message with who said it: Wi's logo on the left, the person's photo
+  // (or a generated avatar) on the right (owner, 2026-12-16).
+  const renderMessage = (m: ChatMessage, pin: boolean) => {
+    const body = renderBody(m, pin);
+    if (!body) return null;
+    return m.role === "user" ? (
+      <div key={m.key} className="flex items-start justify-end gap-2.5">
+        {body}
+        <UserAvatar me={me} />
+      </div>
+    ) : (
+      <div key={m.key} className="flex items-start gap-3">
+        <WiAvatar size={24} className="mt-0.5" />
+        <div className="flex min-w-0 flex-1 flex-col">{body}</div>
+      </div>
+    );
+  };
+
+  const renderBody = (m: ChatMessage, pin: boolean) =>
     m.reveal && messages[firstRevealing]?.key !== m.key ? null : m.reveal ? (
       <div key={m.key} className="group flex min-w-0 flex-col gap-3">
         <Reveal text={m.text} onDone={() => revealed(m.key)} />
@@ -269,10 +356,25 @@ export default function WiChat() {
       </div>
     ) : (
       <div key={m.key} className="group flex min-w-0 flex-col gap-3">
-        <ChatMarkdown text={m.text} className={cn("answer text-ink", m.error && "text-danger-text")} />
+        {(() => {
+          const questions = parseQuestions(m.text);
+          return questions ? (
+            <ClarifyForm questions={questions} disabled={!!m.used || sending || m.key !== lastWiKey}
+                         onSubmit={(text) => {
+                           setMessages((ms) => ms.map((x) => (x.key === m.key ? { ...x, used: true } : x)));
+                           void send(text);
+                         }} />
+          ) : (
+            <ChatMarkdown text={m.text} className={cn("answer text-ink", m.error && "text-danger-text")} />
+          );
+        })()}
         {!!m.buttons?.length && (
           <div className={cn("flex gap-2", m.buttons.some((b) => b.description) ? "max-w-[420px] flex-col" : "flex-wrap")}>
-            {m.buttons.map((b) => isSitePath(b.url) ? (
+            {m.buttons.filter((b) => !parseQuestions(m.text) || !isOptionButton(b)).map((b) => b.id === SIGN_UP_BUTTON_ID ? (
+              <button key={b.id} type="button" onClick={openSignUp} className={cn(buttonPrimary, "min-h-10 self-start sm:min-h-8")}>
+                {b.title}
+              </button>
+            ) : isSitePath(b.url) ? (
               <a key={b.id} href={b.url} className={cn(buttonPrimary, "min-h-10 self-start sm:min-h-8")}>
                 {b.title}
               </a>
@@ -295,7 +397,7 @@ export default function WiChat() {
             ))}
           </div>
         )}
-        {m.expert && <ExpertMatch card={m.expert} />}
+        {m.expert && <ExpertMatch card={m.expert} member={member} />}
         {m.noExpert && !m.expert && (
           <p className="caption m-0 max-w-[560px] rounded-xl border border-border-subtle bg-surface-card px-4 py-3 text-text-secondary">
             {m.noExpert}
@@ -305,11 +407,17 @@ export default function WiChat() {
       </div>
     );
   const guest = !!me && !member;
+  useEffect(() => {
+    if (!guest || !empty || draft) return;
+    const timer = window.setInterval(() => setGuestHint((hint) => (hint + 1) % GUEST_PLACEHOLDER_HINTS.length), 4000);
+    return () => window.clearInterval(timer);
+  }, [draft, empty, guest]);
 
   const composer = (
     <Composer
       draft={draft}
       setDraft={(text) => {
+        setQuickPromptSelected(false);
         setDraft(text);
         if (signInNeeded) writePending(text);
       }}
@@ -317,20 +425,20 @@ export default function WiChat() {
       onKeyDown={onKeyDown}
       disabled={sending}
       big={empty}
-      placeholder={empty ? (guest ? "Explain your problem. The more you say, the better Wi helps." : "What do you need help with?") : "Reply to Wi"}
-      hint={
+      placeholder={quickPromptSelected ? "" : empty ? (guest ? GUEST_PLACEHOLDER_HINTS[guestHint] : "What do you need help with?") : "Reply to Wi"}
+      hint={quickPromptSelected ? null : (
         guest ? (
           signInNeeded ? (
-            "Sign in or sign up with Google to chat with Wi"
+            "Sign up with WhatsApp to keep chatting with Wi"
           ) : (
             <>
-              {me?.free_left} free {me?.free_left === 1 ? "message" : "messages"} · no sign-up
+              Try Wi for free · No sign-up required
             </>
           )
         ) : empty ? (
           "Same Wi as on WhatsApp"
         ) : null
-      }
+      )}
     />
   );
 
@@ -343,12 +451,12 @@ export default function WiChat() {
               {guest ? (
                 <>
                   <h1 className="hero m-0 text-ink">
-                    Explain a problem.
+                    Big decisions.
                     <br />
-                    Wi sorts it out.
+                    Better answers. Real experts.
                   </h1>
                   <p className="m-0 text-base leading-6 text-text-secondary">
-                    Wi answers, plans the next steps, and when you need a person, finds an expert you can talk to.
+                    Get in-depth answers, practical guidance and connect with the right people — from your own network to trusted experts.
                   </p>
                 </>
               ) : (
@@ -362,24 +470,34 @@ export default function WiChat() {
               {composer}
               {askSignIn && <SignInCard />}
               <div className="flex flex-wrap justify-center gap-1.5">
-                {(member ? SUGGESTIONS : GUEST_SUGGESTIONS).map((s) => (
+                {(member ? SUGGESTIONS : GUEST_SUGGESTIONS).map(({ text, icon }) => (
                   <button
-                    key={s}
+                    key={text}
                     type="button"
-                    onClick={() => void send(s)}
+                    onClick={() => {
+                      setQuickPromptSelected(true);
+                      setDraft("");
+                      writePending("");
+                      void send(text);
+                    }}
                     disabled={sending}
-                    className="inline-flex h-10 items-center rounded-pill bg-surface-subtle px-3.5 text-[13px] font-medium text-ink hover:bg-surface-sunk sm:h-8"
+                    className={cn("inline-flex h-10 items-center rounded-pill bg-surface-subtle px-3.5 text-[13px] font-medium text-ink hover:bg-surface-sunk sm:h-8", icon && "gap-2")}
                   >
-                    {s}
+                    {icon && <span className="text-text-muted">{icon}</span>}
+                    {text}
                   </button>
                 ))}
               </div>
             </div>
             {guest && (
               <ul className="m-0 flex list-none flex-wrap justify-center gap-x-6 gap-y-1 p-0 pt-4">
-                {["Your data stays yours", "Wi asks before it books or pays", "Same Wi on WhatsApp"].map((t) => (
-                  <li key={t} className="caption text-text-muted">
-                    {t}
+                {[
+                  { text: "Privacy in your control", icon: <ShieldIcon size={14} /> },
+                  { text: "Verified human experts", icon: <CheckIcon size={14} /> },
+                  { text: "Available on WhatsApp", icon: <MessageCircleIcon size={14} /> },
+                ].map(({ text, icon }) => (
+                  <li key={text} className="caption inline-flex items-center gap-1.5 text-text-muted">
+                    {icon}{text}
                   </li>
                 ))}
               </ul>
@@ -520,32 +638,18 @@ function SendButton({ disabled }: { disabled: boolean }) {
   );
 }
 
-/** Before the first message: sign in or sign up with Google (one button); the message waits in the box. */
+/** Out of free messages (or straight away when there are none): sign up with WhatsApp here; the message waits in the box. */
 function SignInCard() {
   return (
-    <div className="flex flex-col gap-3.5 rounded-xl border border-border-subtle bg-surface-card p-5">
-      <h2 className="h3 m-0 text-[15px]">Sign in to chat with Wi</h2>
-      <p className="caption m-0 text-text-secondary">
-        New or returning, it&apos;s the same Google button. It&apos;s free, and your message will be waiting.
-      </p>
-      <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
-        {["Wi keeps everything you've told it", "Connect Gmail and Calendar only if you want", "Add WhatsApp later for reminders"].map((t) => (
-          <li key={t} className="caption flex items-center gap-2 text-text-secondary">
-            <CheckIcon size={14} className="text-success" />
-            {t}
-          </li>
-        ))}
-      </ul>
-      <div className="flex flex-wrap items-center gap-3">
-        <a
-          href={GOOGLE_SIGN_IN}
-          className="inline-flex h-11 items-center gap-2.5 rounded-pill border border-border-control bg-surface-card px-5 text-sm font-medium text-ink no-underline hover:bg-surface-subtle hover:text-ink"
-        >
-          <GoogleMark />
-          Continue with Google
-        </a>
-        <span className="caption text-text-muted">Already on Wi? Same button.</span>
+    <div className="flex w-full max-w-[440px] flex-col gap-4 self-center rounded-2xl border border-border-subtle bg-surface-card px-6 pb-5 pt-6 shadow-card">
+      <div className="flex flex-col gap-1">
+        <h2 className="m-0 text-[17px] font-semibold leading-6 text-ink">Continue with WhatsApp</h2>
+        <p className="m-0 text-[13.5px] leading-5 text-text-secondary">
+          Sign up or sign in to keep chatting. It&apos;s free, and your conversation so far is kept.
+        </p>
       </div>
+      <WhatsAppSignUp />
+      <SignUpTerms />
     </div>
   );
 }
@@ -607,8 +711,10 @@ function CopyButton({ text }: { text: string }) {
 }
 
 /** The listed expert who fits this question, under Wi's answer (the mockup's "Best match"). */
-function ExpertMatch({ card }: { card: ExpertCard }) {
+function ExpertMatch({ card, member }: { card: ExpertCard; member: boolean }) {
   const href = card.chat_id ? expertChatHref(card.chat_id) : "/";
+  // A visitor signs up first (WhatsApp); the card and its chat stay with them.
+  const ask = member ? undefined : (event: React.MouseEvent) => { event.preventDefault(); openSignUp(); };
   return (
     <div className="flex max-w-[560px] flex-col gap-3 rounded-xl border border-border-subtle bg-surface-card px-4 pb-3.5 pt-4">
       <span className="text-xs font-semibold text-brand-blue">Best match</span>
@@ -633,13 +739,114 @@ function ExpertMatch({ card }: { card: ExpertCard }) {
         </div>
       )}
       <div className="flex gap-2 pt-0.5">
-        <a href={href} className="inline-flex h-10 items-center rounded-md border border-border-control bg-surface-card px-3.5 text-sm font-medium text-ink no-underline hover:bg-surface-subtle hover:text-ink sm:h-9">
-          Chat free
-        </a>
-        <a href={href} className="inline-flex h-10 items-center rounded-pill bg-brand-blue px-4 text-sm font-medium text-white no-underline hover:bg-brand-blue-hover hover:text-white sm:h-9">
+        {/* Same app: client navigation, no reload (owner, 2026-12-17). */}
+        <Link href={href} onClick={ask} className="inline-flex h-10 items-center rounded-md border border-border-control bg-surface-card px-3.5 text-sm font-medium text-ink no-underline hover:bg-surface-subtle hover:text-ink sm:h-9">
+          Chat
+        </Link>
+        <Link href={card.chat_id ? `${href}&book=1` : href} onClick={ask} className="inline-flex h-10 items-center rounded-pill bg-brand-blue px-4 text-sm font-medium text-white no-underline hover:bg-brand-blue-hover hover:text-white sm:h-9">
           Book a call
-        </a>
+        </Link>
       </div>
     </div>
+  );
+}
+
+
+// --- Clarifying questions as choices (owner, 2026-12-16) ----------------------------
+// Wi's questions arrive as text (wi_super_root agent/clarify/question.py:
+// QUESTIONS_INTRO, then "N. question (option / option)" lines). Read from the
+// text, the choices also come back with the history after a reload.
+const QUESTIONS_INTRO = "To get this right for you, a few quick questions:";
+
+type Question = { ask: string; options: string[] };
+
+function parseQuestions(text: string): Question[] | null {
+  const lines = text.split("\n").map((l) => l.trim());
+  if (lines[0] !== QUESTIONS_INTRO) return null;
+  const questions: Question[] = [];
+  for (const line of lines.slice(1)) {
+    if (!line) break;
+    const body = line.replace(/^\d+\.\s*/, "");
+    const match = body.match(/^(.*?)\s*\(([^()]*)\)\s*$/);
+    questions.push(match ? { ask: match[1], options: match[2].split(" / ").map((o) => o.trim()).filter(Boolean) }
+                         : { ask: body, options: [] });
+  }
+  return questions.length ? questions : null;
+}
+
+/** A likely-answer button (the open item's option buttons): the form's chips stand in for them. */
+const isOptionButton = (b: WiButton) => /^oi:[^:]+:o[a-c]$/.test(b.id);
+
+function ClarifyForm({ questions, disabled, onSubmit }: {
+  questions: Question[]; disabled: boolean; onSubmit: (text: string) => void;
+}) {
+  const [picked, setPicked] = useState<string[]>(() => questions.map(() => ""));
+  const [other, setOther] = useState<string[]>(() => questions.map(() => ""));
+  const answer = (i: number) => (other[i].trim() || picked[i]).trim();
+  const ready = questions.some((_, i) => answer(i));
+  const submit = () => {
+    const parts = questions.map((q, i) => [q, answer(i)] as const).filter(([, a]) => a);
+    if (!parts.length) return;
+    onSubmit(questions.length === 1 ? parts[0][1]
+      : parts.map(([q, a]) => `${questions.indexOf(q) + 1}. ${a}`).join("\n"));
+  };
+  return (
+    <div className="flex max-w-[560px] flex-col gap-4">
+      <p className="m-0 text-[15px] leading-6 text-ink">{QUESTIONS_INTRO}</p>
+      {questions.map((q, i) => (
+        <fieldset key={q.ask} disabled={disabled} className="m-0 flex flex-col gap-2 border-0 p-0">
+          <legend className="mb-2 p-0 text-[15px] font-medium leading-6 text-ink">
+            {questions.length > 1 ? `${i + 1}. ` : ""}{q.ask}
+          </legend>
+          <div className="flex flex-wrap gap-2">
+            {q.options.map((o) => {
+              const on = picked[i] === o && !other[i].trim();
+              return (
+                <button key={o} type="button" aria-pressed={on}
+                        onClick={() => { setPicked((p) => p.map((x, j) => (j === i ? (on ? "" : o) : x))); setOther((p) => p.map((x, j) => (j === i ? "" : x))); }}
+                        className={cn("min-h-9 rounded-pill border px-3.5 text-[13.5px] font-medium transition-colors disabled:opacity-60",
+                                      on ? "border-ink bg-ink text-surface-card" : "border-border-control bg-surface-card text-ink hover:bg-surface-subtle")}>
+                  {o}
+                </button>
+              );
+            })}
+            <input aria-label={`Other answer: ${q.ask}`} value={other[i]} placeholder={q.options.length ? "Other…" : "Your answer"}
+                   onChange={(e) => setOther((p) => p.map((x, j) => (j === i ? e.target.value : x)))}
+                   onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); submit(); } }}
+                   className="min-h-9 min-w-[120px] flex-1 rounded-pill border border-border-control bg-surface-card px-3.5 text-[13.5px] text-ink outline-none focus:border-ink" />
+          </div>
+        </fieldset>
+      ))}
+      {!disabled && (
+        <div className="flex items-center gap-3">
+          <button type="button" disabled={!ready} onClick={submit} className={cn(buttonPrimary, "min-h-9 self-start")}>
+            Submit
+          </button>
+          <span className="caption text-text-muted">Skip any you like - Wi assumes the rest.</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** The person beside their messages: their Google photo, else their initials (or a
+ * person) on a colour of their own, the same every visit. */
+const AVATAR_COLOURS = ["#3B6FD8", "#1F8A70", "#B4572E", "#7A4FBF", "#C2410C", "#0E7490", "#9D174D", "#4D7C0F"];
+
+function UserAvatar({ me }: { me: ChatMe | null }) {
+  const size = 28;
+  if (me?.avatar_url) {
+    // eslint-disable-next-line @next/next/no-img-element -- a Google photo URL, not a local asset
+    return <img src={me.avatar_url} alt="" width={size} height={size} referrerPolicy="no-referrer"
+                className="mt-0.5 shrink-0 rounded-pill object-cover" style={{ width: size, height: size }} />;
+  }
+  const seed = me?.avatar_seed ?? "0";
+  const colour = AVATAR_COLOURS[[...seed].reduce((n, c) => n + c.charCodeAt(0), 0) % AVATAR_COLOURS.length];
+  const initials = (me?.name ?? "").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase()).join("");
+  return (
+    <span aria-hidden="true" className="mt-0.5 inline-flex shrink-0 items-center justify-center rounded-pill text-[11px] font-semibold text-white"
+          style={{ width: size, height: size, background: colour }}>
+      {initials || <UserIcon size={14} />}
+    </span>
   );
 }

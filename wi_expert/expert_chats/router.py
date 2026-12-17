@@ -33,7 +33,7 @@ from datetime import UTC, datetime
 from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from wi_common.db.models import ExpertConsultation, User
+from wi_common.db.models import ExpertChat, ExpertChatMessage, ExpertConsultation, User
 from wi_common.db.session import db_manager
 from wi_expert.config import get_settings
 from wi_expert.expert_calendar import google as google_calendar
@@ -43,7 +43,7 @@ from wi_expert.expert_calendar.schemas import JoinOut
 from wi_expert.expert_onboarding.router import fail
 
 from ..auth import CurrentUser
-from . import actions, consultation, events, expert_profile, hooks, twin, views
+from . import actions, consultation, events, expert_profile, hooks, service, twin, views
 from .access import ChatAccess, Viewer, load_chat_for, load_viewer, parse_chat_id
 from .deps import require_chats_enabled
 from .schemas import (
@@ -154,17 +154,38 @@ async def stream_events(user: User = CurrentUser) -> events.EventStreamResponse:
         events.stream(user_id, slot, on_connected=lambda: events.deliver_on_connect(user_id)))
 
 
+async def _release(session: AsyncSession, access: ChatAccess) -> list[ExpertChatMessage]:
+    """The person (never the expert) opening or writing in the chat sends the
+    question an expert card held for it (service.release_held)."""
+    return await service.release_held(session, access.chat) if access.role == "user" else []
+
+
+async def _announce_released(chat: ExpertChat, released: list[ExpertChatMessage]) -> None:
+    """After the commit. A chat the twin hasn't answered yet gets its first
+    reply from the person's arrival (POST /arrive), so only the events go out;
+    in a chat already going, the question is answered like any message."""
+    if not released:
+        return
+    if chat.first_reply_at is None:
+        for message in released:
+            await events.safely("message", events.message_saved(chat.id, message), chat_id=str(chat.id))
+    else:
+        await hooks.notify_saved(chat, released)
+
+
 @router.get("/{chat_id}", response_model=ChatDetail)
 async def get_chat(chat_id: str, user: User = CurrentUser) -> ChatDetail:
     chat_uuid = parse_chat_id(chat_id)
     async with db_manager.session() as session:
         access = await load_chat_for(session, user, chat_uuid)
+        released = await _release(session, access)
         viewer = await load_viewer(session, user)
         moved = await actions.mark_delivered(session, viewer, [access.chat.id])
         # A twin bubble left spinning by a process that ended shows as failed.
         stale = await twin.fail_stale(session, chat_uuid)
         detail = await views.load_detail(session, viewer, chat_uuid)
     await events.safely("ticks", events.ticks_changed(moved))
+    await _announce_released(access.chat, released)
     await hooks.notify_saved(access.chat, stale)
     return detail
 
@@ -187,8 +208,10 @@ async def send_message(chat_id: str, body: SendIn, user: User = CurrentUser) -> 
     chat_uuid = parse_chat_id(chat_id)
     async with db_manager.session() as session:
         access = await load_chat_for(session, user, chat_uuid, lock=True)
+        released = await _release(session, access)
         result = await actions.send_message(session, access, body.body, body.client_id)
         out = views.message_out(access.chat, result.message, access.role)
+    await _announce_released(access.chat, released)
     if result.created:
         await hooks.notify_saved(access.chat, result.saved)
     return out

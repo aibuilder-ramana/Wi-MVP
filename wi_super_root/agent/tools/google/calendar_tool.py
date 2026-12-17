@@ -21,7 +21,13 @@ from wi_super_root import telemetry
 from wi_super_root.agent import untrusted
 from wi_super_root.agent.clarify import calendar as calendar_clarify
 from wi_super_root.agent.clarify import missing_details
-from wi_super_root.agent.connections.google import account_to_use, authed_service, authed_services, not_connected_message
+from wi_super_root.agent.connections.google import (
+    account_to_use,
+    authed_service,
+    authed_services,
+    connect_first,
+    not_connected_message,
+)
 from wi_super_root.agent.memory.user_attributes import stored_timezone
 from wi_super_root.agent.waiting import drafts, open_items
 from wi_super_root.agent.waiting.store import UNDO_EVENT_KIND, claim, create_pending_action, ref
@@ -298,6 +304,9 @@ async def make_draft(  # noqa: PLR0913 - the event's fields
     if not (start_has_offset and end_has_offset):
         return "start_iso/end_iso must include a UTC offset (e.g. -07:00 or Z) - retry with one, don't ask the user.", None
 
+    # Without Google there is no draft: the Connect Google prompt instead.
+    if (prompt := await connect_first(user_id)) is not None:
+        return prompt
     account, problem = await account_to_use(user_id, from_account)
     if problem:
         return problem, None

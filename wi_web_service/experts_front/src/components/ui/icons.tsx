@@ -19,6 +19,7 @@ import {
   Clock,
   EllipsisVertical,
   Folder,
+  Globe,
   IdCard,
   Info,
   Landmark,
@@ -82,6 +83,7 @@ export const ChevronLeftIcon = wi(ChevronLeft);
 export const ChevronRightIcon = wi(ChevronRight);
 export const ChevronDownIcon = wi(ChevronDown);
 export const LinkIcon = wi(Link);
+export const GlobeIcon = wi(Globe);
 export const UploadIcon = wi(Upload);
 export const CalendarIcon = wi(Calendar);
 export const FolderIcon = wi(Folder);

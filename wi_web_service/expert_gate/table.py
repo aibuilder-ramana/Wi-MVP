@@ -111,6 +111,11 @@ _ROWS: tuple[tuple[str, str, str, Auth, tuple[Mark, ...]], ...] = (
     ("POST", "/api/me/expert/ai/profile", "expert_onboarding", Auth.USER, ()),
     ("POST", "/api/me/expert/ai/transcribe", "expert_onboarding", Auth.USER, (UPLOAD,)),
     ("POST", "/api/me/expert/consents", "expert_onboarding", Auth.USER, ()),
+    # v3, the sign-up canvas (expert_onboarding/v3.py)
+    ("PUT", "/api/me/expert/identity", "expert_onboarding", Auth.USER, ()),
+    ("POST", "/api/me/expert/cv/skip", "expert_onboarding", Auth.USER, ()),
+    ("POST", "/api/me/expert/links/search", "expert_onboarding", Auth.USER, ()),
+    ("PUT", "/api/me/expert/links", "expert_onboarding", Auth.USER, ()),
     ("PATCH", "/api/me/expert/expertises/{expertise}", "expert_onboarding", Auth.USER, ()),
     ("PUT", "/api/me/expert/source", "expert_onboarding", Auth.USER, ()),
     ("POST", "/api/me/expert/source/resume", "expert_onboarding", Auth.USER, (UPLOAD,)),
@@ -140,6 +145,8 @@ _ROWS: tuple[tuple[str, str, str, Auth, tuple[Mark, ...]], ...] = (
     # The user app's experts (expert_chats/directory.py); the chat itself is /api/chats above.
     ("GET", "/api/experts", "expert_chats", Auth.USER, ()),
     ("POST", "/api/experts/{expert_id}/chats", "expert_chats", Auth.USER, ()),
+    # The expert's public page (expert_chats/public_profile.py): anyone with the link.
+    ("GET", "/api/public/experts/{expert_id}", "expert_chats", Auth.OPTIONAL_USER, ()),
 )
 
 ROUTES: tuple[GateRoute, ...] = tuple(GateRoute(*row) for row in _ROWS)

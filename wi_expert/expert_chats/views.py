@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, exists, func, or_, select
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
@@ -27,6 +27,9 @@ from wi_common.utils.timezones import valid_timezone
 from wi_expert.config import get_settings
 from wi_expert.expert_calendar.join import JOIN_OPENS_BEFORE
 from wi_expert.expert_chats import rules
+
+# A question an expert card prepared (service.release_held): never shown to the expert.
+HELD = "held"
 
 from .access import Viewer, first_name_of
 from .schemas import (
@@ -118,9 +121,17 @@ class _Row:
 async def _rows(session: AsyncSession, viewer: Viewer, chat_ids: list[uuid.UUID] | None) -> list[_Row]:
     expert_account = aliased(User)
     consulting = aliased(User)
+    # A chat an expert card prepared stays out of both lists until the person
+    # taps Chat or Book a call (owner, 2026-12-16: not in the left bar before),
+    # which opens it and releases the question: only held messages so far means
+    # nobody has started it yet. The person loading it by id (after
+    # access.load_chat_for) still gets it; the expert never does.
+    shown = exists().where(ExpertChatMessage.chat_id == ExpertChat.id, ExpertChatMessage.status != HELD)
     mine = ExpertChat.user_id == viewer.user_id
+    if chat_ids is None:
+        mine = and_(mine, shown)
     if viewer.expert_id is not None:
-        mine = or_(mine, ExpertChat.expert_id == viewer.expert_id)
+        mine = or_(mine, and_(ExpertChat.expert_id == viewer.expert_id, shown))
     query = (
         select(
             ExpertChat, Expert.first_name, Expert.last_name, Expert.avatar_url, Expert.profile["headline"].as_string(),
@@ -159,7 +170,7 @@ async def _last_messages(session: AsyncSession, chat_ids: list[uuid.UUID]) -> di
     newest = (
         select(m.chat_id, func.max(m.seq).label("seq"))
         .where(m.chat_id.in_(chat_ids), or_(m.kind != "system", m.meta["event"].astext == "booked"),
-               m.status != "pending")
+               m.status.notin_(("pending", HELD)))
         .group_by(m.chat_id)
         .subquery()
     )
@@ -260,7 +271,8 @@ async def unread_counts(session: AsyncSession, viewer: Viewer, chat_ids: list[uu
     as_user = c.user_id == viewer.user_id
     for_user = and_(as_user, m.sender.in_(("twin", "expert")), m.status == "done",
                     or_(c.user_read_at.is_(None), m.created_at > c.user_read_at))
-    for_expert = and_(~as_user, m.sender == "user", or_(c.expert_read_at.is_(None), m.created_at > c.expert_read_at))
+    for_expert = and_(~as_user, m.sender == "user", m.status != HELD,
+                      or_(c.expert_read_at.is_(None), m.created_at > c.expert_read_at))
     query = (
         select(m.chat_id, func.count())
         .join(c, c.id == m.chat_id)
@@ -421,6 +433,8 @@ async def load_messages(
             m.meta["event"].astext.is_(None),
             m.meta["event"].astext.notin_(USER_HIDDEN_TWIN_EVENTS),
         ))
+    if role == "expert":
+        query = query.where(m.status != HELD)              # a card's question until the person opens the chat
     if before_seq is not None:
         query = query.where(m.seq < before_seq)
     found = list((await session.execute(query)).scalars())

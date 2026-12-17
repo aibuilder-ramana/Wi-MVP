@@ -7,6 +7,7 @@
 //   - login / generic 401/404: {"detail": "text"}
 //   - FastAPI validation: {"detail": [{loc, msg, type}, ...]}
 // ApiError normalizes all three.
+import { leaveForSignIn } from "@/lib/expert/leave";
 
 const BASE_PATH = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
 
@@ -139,18 +140,11 @@ function normalizeError(status: number, body: unknown): ApiError {
 
 function redirectToLogin() {
   if (typeof window === "undefined") return;
+  // A page anyone may open (the public page, legal, the demo inbox) stays put; the
+  // expert app's layout decides the rest (lib/expert/leave.ts), once.
   const current = window.location.pathname;
-  // The Wi web app signs in on the main site's login, not the expert onboarding.
-  if (current.startsWith(appPath("/wi"))) {
-    // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- a wi_web_service page, not part of this app
-    window.location.href = "/login"; // the main site's login, outside this app
-    return;
-  }
-  const target = appPath("/onboarding/phone");
-  // The login screens and the legal pages must stay put: /api/me is 401
-  // there by definition, and bouncing would make the code screen unusable.
-  if (current === target || current === appPath("/onboarding/otp") || current.startsWith(appPath("/legal"))) return;
-  window.location.assign(target);
+  if (current.startsWith(appPath("/p/")) || current.startsWith(appPath("/legal")) || current.startsWith(appPath("/demo-inbox"))) return;
+  leaveForSignIn();
 }
 
 export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {

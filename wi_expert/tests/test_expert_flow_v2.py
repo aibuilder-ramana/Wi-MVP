@@ -128,8 +128,18 @@ def test_linkedin_guesses_only_while_add_source(live_db, client, v2):  # noqa: F
     expert = _expert(live_db, with_source=True)
     signed = sign_in(client, live_db.get(Expert, expert.id).user_id)
     body = signed.get("/api/me/expert").json()
-    assert body["next_action"] == "about_you"
+    assert body["next_action"] == "main_expertise"
     assert body["linkedin_guesses"] == []
+
+
+@requires_db
+def test_after_the_source_v2_asks_for_the_main_expertise_not_about_you(live_db, client, v2):  # noqa: F811
+    expert = _expert(live_db, with_source=True)
+    signed = sign_in(client, live_db.get(Expert, expert.id).user_id)
+    body = signed.put("/api/me/expert/main-expertise", json={"items": ["Veterinary medicine"]}).json()
+    assert body["about_you"]["skipped"] is True and body["about_you"]["answer"] == ""
+    assert body["about_you"]["main_expertise"] == ["Veterinary medicine"]
+    assert body["next_action"] == "review_profile"
 
 
 @requires_db

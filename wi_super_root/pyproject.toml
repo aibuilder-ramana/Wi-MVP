@@ -50,6 +50,7 @@ packages = [
     "wi_super_root.agent.tools.user",
     "wi_super_root.agent.connections",
     "wi_super_root.demo",
+    "wi_super_root.experts",
     "wi_super_root.demo.circle",
     "wi_super_root.demo.circle.steps",
     "wi_super_root.agent.waiting",

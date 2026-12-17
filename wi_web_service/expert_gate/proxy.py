@@ -43,6 +43,7 @@ from wi_common.security.service_auth import SERVICE_TOKEN_HEADER, service_header
 
 from ..auth.session import SESSION_COOKIE, get_current_user, get_signed_in_user_or_none
 from ..config import get_settings
+from .demo_inbox import DEMO_AS_COOKIE, acting_user
 from .table import ROUTES, Auth, GateRoute, Mark, match_order
 
 logger = logging.getLogger("wi_web_service.expert_gate")
@@ -124,7 +125,7 @@ def _forwarded_cookie(header: str | None) -> str | None:
         jar.load(header)
     except Exception:  # noqa: BLE001 - a malformed Cookie header is forwarded as nothing, never an error
         return None
-    kept = [f"{name}={morsel.coded_value}" for name, morsel in jar.items() if name != SESSION_COOKIE]
+    kept = [f"{name}={morsel.coded_value}" for name, morsel in jar.items() if name not in (SESSION_COOKIE, DEMO_AS_COOKIE)]
     return "; ".join(kept) or None
 
 
@@ -204,6 +205,8 @@ async def forward(request: Request, route: GateRoute) -> Response:
         user = await get_current_user(request)      # raises the same 401 as today; nothing is sent
     elif route.auth is Auth.OPTIONAL_USER:
         user = await get_signed_in_user_or_none(request)
+    # The owner acting as a demo expert (demo_inbox.py): only then another user.
+    user = await acting_user(request, user)
 
     request_id = current_trace_id() or uuid.uuid4().hex
     limit = MAX_UPLOAD_BODY_BYTES if Mark.UPLOAD in route.marks else MAX_BODY_BYTES

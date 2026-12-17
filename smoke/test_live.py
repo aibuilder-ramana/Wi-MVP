@@ -20,14 +20,14 @@ def test_service_is_healthy(http, name):
 
 # --- 2. the website works for a signed-out visitor ----------------------------------
 
-def test_login_page_loads(http):
-    response = http.get(f"{URLS['web']}/login")
-    assert response.status_code == 200 and "text/html" in response.headers["content-type"]
+def test_the_old_login_page_goes_to_the_chat(http):
+    # Owner, 2026-12-16: no sign-in page - the chat is the first page and the WhatsApp code comes inside it.
+    response = http.get(f"{URLS['web']}/login", follow_redirects=False)
+    assert response.status_code in (302, 303, 307) and response.headers["location"] == "/"
 
 
 def test_a_visitor_gets_the_chat_or_the_welcome_page(http):
-    # With Google sign-in on, a visitor sees the chat at / and signs in to send (no free messages);
-    # without it, the welcome page. The chat page picks its chat from the
+    # A visitor sees the chat at / (3 free messages, then sign up with WhatsApp). The chat page picks its chat from the
     # address in the browser (?c=, #364), so the served HTML is the app's frame
     # ("New problem") rather than the message box.
     response = http.get(f"{URLS['web']}/")

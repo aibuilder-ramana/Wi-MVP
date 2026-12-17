@@ -6,7 +6,7 @@
 // States: loading, empty (no messages yet: write the first one), no WhatsApp number (409: no conversation, the box
 // is off), error.
 import { useRouter } from "next/navigation";
-import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useContext, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
   Button,
   Callout,
@@ -18,12 +18,13 @@ import {
   MessageList,
   Spinner,
   SystemMessage,
+  ChatPane,
 } from "@/components/ui";
 import { ApiError } from "@/lib/api/client";
 import { sendToWi, type WiButton, type WiHistoryMessage } from "@/lib/api/wi";
 import { formatBubbleTime } from "@/lib/chats/format";
 import { useWiHistory } from "@/lib/chats/wi-history";
-import { useRequireSession } from "./AppShell";
+import { useSession } from "@/lib/chats/session";
 import { openInternalLink } from "./open-link";
 
 const NOT_ANSWERED = "Wi couldn't answer just now. Please try again in a moment.";
@@ -48,9 +49,10 @@ function Centered({ children }: { children: ReactNode }) {
 
 export function WiChat() {
   const router = useRouter();
-  const session = useRequireSession();
+  const session = useSession();
   const { history, reload } = useWiHistory(session.status === "ready");
-  const header = <ChatHeader variant="wi" name="Wi" onBack={() => router.push("/chats")} />;
+  const pane = useContext(ChatPane);
+  const header = <ChatHeader variant="wi" name="Wi" onBack={() => (pane ? pane.close() : router.push("/chats"))} />;
 
   if (session.status === "ready" && (history.status === "ready" || history.status === "empty")) {
     const initial = history.status === "ready" ? history.messages : [];

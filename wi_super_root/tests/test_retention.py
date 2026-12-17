@@ -79,7 +79,7 @@ async def saver(live_db, monkeypatch):  # noqa: F811 - live_db points db_manager
 def agent_with(saver, *replies):
     agent = create_react_agent(ScriptedModel(messages=iter([AIMessage(r) for r in replies])), [], checkpointer=saver)
     graph_module._graphs.clear()
-    graph_module._graphs[False] = agent
+    graph_module._graphs[(False, False)] = agent
     return agent
 
 
@@ -171,7 +171,7 @@ async def test_a_thread_with_nothing_left_is_deleted_not_emptied(saver, monkeypa
     user_id = uuid.uuid4()
     agent = create_react_agent(ScriptedModel(messages=iter([AIMessage("ok")])), [lookup], checkpointer=saver)
     graph_module._graphs.clear()
-    graph_module._graphs[False] = agent
+    graph_module._graphs[(False, False)] = agent
     await say(agent, user_id, "OLDSECRET", at=OLD)
     assert await retention.compact_thread(user_id, NOW) == "deleted"
     assert b"OLDSECRET" not in await stored_bytes(saver, user_id)

@@ -14,13 +14,15 @@ import {
   PanelLeftCloseIcon,
   PanelLeftOpenIcon,
   MessageCircleIcon,
+  AwardIcon,
+  InboxIcon,
   PlugIcon,
   SettingsIcon,
   SmartphoneIcon,
-  UsersIcon,
   cn,
 } from "@/components/ui";
-import { GOOGLE_SIGN_IN, signOut, type ChatMe } from "@/lib/api/wi";
+import { signOut, type ChatMe } from "@/lib/api/wi";
+import { SignUpDialog, nextAfterSignUp, openSignUp } from "./WhatsAppSignUp";
 import { EXPERT_CHATS_CHANGED, expertChatHref, getExpertChats, type ExpertChatSummary } from "@/lib/api/experts";
 import { ChatterProvider, isMember, useChatter } from "./ChatterContext";
 import { ChatStoreProvider } from "./ChatStore";
@@ -30,7 +32,7 @@ import { WaitingProvider } from "./WaitingContext";
 
 // The rest of the app, at the bottom of the menu (they need an account).
 const NAV = [
-  { href: "/circle", label: "Circle Intelligence", Icon: UsersIcon },
+  // Circle Intelligence hidden for now (owner, 2026-12-17); the page stays at /circle.
   { href: "/connectors", label: "Connectors", Icon: PlugIcon },
   { href: "/channels", label: "Channels", Icon: SmartphoneIcon },
   { href: "/settings", label: "Settings", Icon: SettingsIcon },
@@ -52,6 +54,7 @@ const TITLES: Record<string, string> = {
   "/connectors": "Connectors",
   "/channels": "Channels",
   "/settings": "Settings",
+  "/expert-signup": "Become an expert",
 };
 
 function titleOf(pathname: string): string {
@@ -83,6 +86,33 @@ function useExpertChats(enabled: boolean): ExpertChatSummary[] {
 }
 
 const COLLAPSED_KEY = "wi.menu.collapsed";
+
+/** The owner's demo-expert inbox (wi_web_service/expert_gate/demo_inbox.py): a 404 for everyone else. */
+function useDemoInboxOwner(enabled: boolean): boolean {
+  const [owner, setOwner] = useState(false);
+  useEffect(() => {
+    if (!enabled) return;
+    let live = true;
+    fetch("/api/demo-inbox", { credentials: "same-origin", cache: "no-store" })
+      .then((r) => live && setOwner(r.ok), () => {});
+    return () => {
+      live = false;
+    };
+  }, [enabled]);
+  return owner;
+}
+
+/** Already signed in on the sign-in address the expert app sent them to (/?signup&next=/experts/...):
+ *  straight back there, without the dialog. */
+function BackToExpertApp() {
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (!params.has("signup")) return;
+    const next = nextAfterSignUp();
+    if (next !== "/") window.location.replace(next);
+  }, []);
+  return null;
+}
 
 function readCollapsed(): boolean {
   try {
@@ -125,6 +155,7 @@ function NavRow({
   collapsed,
   onNavigate,
   badge,
+  external = false,
 }: {
   href: string;
   label: string;
@@ -132,12 +163,14 @@ function NavRow({
   collapsed: boolean;
   onNavigate?: () => void;
   badge?: number;
+  external?: boolean;
 }) {
   const pathname = usePathname();
   const active = isActive(pathname, href);
+  const Anchor = external ? "a" : Link;
   return (
     <li>
-      <Link
+      <Anchor
         href={href}
         onClick={onNavigate}
         aria-current={active ? "page" : undefined}
@@ -154,7 +187,7 @@ function NavRow({
         {!!badge && collapsed && (
           <span className="absolute right-1.5 top-1.5 size-2 rounded-pill bg-brand-blue" aria-label={`${badge} waiting on you`} />
         )}
-      </Link>
+      </Anchor>
     </li>
   );
 }
@@ -172,6 +205,7 @@ function Menu({
 }) {
   const member = isMember(me);
   const experts = useExpertChats(member);
+  const demoInbox = useDemoInboxOwner(member);
   const shownExperts = experts;
   return (
     <nav aria-label="Main" className={cn("flex h-full flex-col gap-5 py-3", collapsed ? "items-center px-2" : "px-3")}>
@@ -210,7 +244,7 @@ function Menu({
             {shownExperts.map((e) => {
               return (
                 <li key={e.id}>
-                  <a
+                  <Link
                     href={expertChatHref(e.id)}
                     onClick={onNavigate}
                     className="flex h-10 items-center gap-2.5 rounded-md px-2 text-sm text-text-secondary no-underline hover:bg-surface-sunk hover:text-ink lg:h-8"
@@ -224,7 +258,7 @@ function Menu({
                         {e.unread}
                       </span>
                     )}
-                  </a>
+                  </Link>
                 </li>
               );
             })}
@@ -239,6 +273,14 @@ function Menu({
           {NAV.map((item) => (
             <NavRow key={item.href} {...item} collapsed={collapsed} onNavigate={onNavigate} />
           ))}
+          {/* The owner's demo-expert inbox (owner, 2026-12-17): only the server's owners get it. */}
+          {demoInbox && <NavRow href="/experts/demo-inbox" label="Demo inbox" Icon={InboxIcon} collapsed={collapsed} external />}
+          {/* Expert view / User view (owner, 2026-12-16): the expert app is another app, so a full load. */}
+          {me?.is_expert ? (
+            <NavRow href="/experts/me" label="Expert view" Icon={AwardIcon} collapsed={collapsed} external />
+          ) : (
+            <NavRow href="/expert-signup" label="Become an expert" Icon={AwardIcon} collapsed={collapsed} onNavigate={onNavigate} />
+          )}
         </ul>
       )}
 
@@ -280,22 +322,32 @@ function Menu({
 function SignInBox({ collapsed, freeLeft }: { collapsed: boolean; freeLeft: number | null }) {
   if (collapsed) {
     return (
-      <a href={GOOGLE_SIGN_IN} aria-label="Sign in with Google" title="Sign in with Google"
-         className="flex size-10 items-center justify-center rounded-md bg-brand-blue text-white no-underline hover:bg-brand-blue-hover hover:text-white">
+      <button type="button" onClick={openSignUp} aria-label="Sign up or sign in" title="Sign up or sign in"
+         className="flex size-10 items-center justify-center rounded-md bg-brand-blue text-white hover:bg-brand-blue-hover">
         <LogInIcon size={16} />
-      </a>
+      </button>
     );
   }
   return (
     <div className="flex flex-col gap-2.5 rounded-xl border border-border-subtle bg-surface-card p-3">
       <p className="caption m-0 text-text-secondary">
         {freeLeft ? `${freeLeft} free ${freeLeft === 1 ? "message" : "messages"} left. ` : ""}
-        Sign in or sign up to chat with Wi, connect Gmail and Calendar, get reminders and talk to experts.
+        Sign up with WhatsApp to keep chatting, get reminders, connect Gmail and Calendar and talk to experts.
       </p>
-      <a href={GOOGLE_SIGN_IN}
-         className="inline-flex h-9 items-center justify-center gap-2 rounded-md bg-brand-blue px-4 text-sm font-medium text-white no-underline hover:bg-brand-blue-hover hover:text-white">
-        Sign in with Google
-      </a>
+      <button type="button" onClick={openSignUp}
+         className="inline-flex h-9 items-center justify-center gap-2 rounded-md bg-brand-blue px-4 text-sm font-medium text-white hover:bg-brand-blue-hover">
+        Sign up with WhatsApp
+      </button>
+    </div>
+  );
+}
+
+/** User | Expert: the expert app (/experts) is another app, so Expert is a full page load. */
+function ViewSwitch() {
+  return (
+    <div role="group" aria-label="Switch view" className="mr-1.5 inline-flex shrink-0 rounded-pill bg-surface-subtle p-0.5 text-[13px] font-medium lg:mr-0">
+      <span aria-current="page" className="rounded-pill bg-surface-card px-3.5 py-1.5 text-ink shadow-sm">User</span>
+      <a href="/experts/chats" className="rounded-pill px-3.5 py-1.5 text-text-secondary no-underline hover:text-ink">Expert</a>
     </div>
   );
 }
@@ -364,18 +416,26 @@ function Frame({ children }: { children: ReactNode }) {
           ) : (
             <h1 className="m-0 min-w-0 flex-1 truncate text-base font-semibold leading-6 text-ink">{titleOf(pathname)}</h1>
           )}
+          {/* User | Expert for experts; Become an expert for everyone else signed in (owner, 2026-12-16). */}
+          {me && isMember(me) && (me.is_expert ? <ViewSwitch /> : (
+            <a href="/expert-signup" className="hidden h-9 items-center rounded-pill border border-border-control px-3.5 text-[13px] font-medium text-ink no-underline hover:bg-surface-subtle hover:text-ink sm:inline-flex">
+              Become an expert
+            </a>
+          ))}
           {me && !isMember(me) && (
             <div className="flex items-center gap-1 pr-1.5 lg:pr-0">
-              <a href={GOOGLE_SIGN_IN} className="hidden h-9 items-center rounded-md px-3 text-sm font-medium text-text-secondary no-underline hover:bg-surface-subtle hover:text-ink sm:inline-flex">
+              <button type="button" onClick={openSignUp} className="hidden h-9 items-center rounded-md px-3 text-sm font-medium text-text-secondary hover:bg-surface-subtle hover:text-ink sm:inline-flex">
                 Sign in
-              </a>
-              <a href={GOOGLE_SIGN_IN} className="inline-flex h-9 items-center rounded-pill bg-brand-blue px-4 text-sm font-medium text-white no-underline hover:bg-brand-blue-hover hover:text-white">
+              </button>
+              <button type="button" onClick={openSignUp} className="inline-flex h-9 items-center rounded-pill bg-brand-blue px-4 text-sm font-medium text-white hover:bg-brand-blue-hover">
                 Get started
-              </a>
+              </button>
             </div>
           )}
         </header>
         <TitleContext.Provider value={setCustom}>{children}</TitleContext.Provider>
+        {me && !isMember(me) && <SignUpDialog />}
+        {me && isMember(me) && <BackToExpertApp />}
       </div>
     </div>
   );

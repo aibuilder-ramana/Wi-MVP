@@ -96,8 +96,18 @@ def test_the_public_config_is_public_and_never_cached(monkeypatch):
     client_ = TestClient(main.app)
     response = client_.get("/auth/expert-google/config")
     assert response.status_code == 200
-    assert response.json() == {"onboarding_v2": True, "signin_available": False}
+    assert response.json() == {"onboarding_v2": True, "signin_available": False, "onboarding_v3": False}
     assert response.headers["cache-control"] == "no-store"
+
+
+def test_the_public_config_says_when_sign_up_is_in_the_user_app(monkeypatch):
+    # v3 (owner, 2026-12-17): the expert app sends signed-out people to /expert-signup.
+    app = get_settings().app
+    monkeypatch.setattr(app, "expert_onboarding_v2_enabled", True)
+    monkeypatch.setattr(app, "expert_onboarding_v3_enabled", True)
+    assert TestClient(main.app).get("/auth/expert-google/config").json()["onboarding_v3"] is True
+    monkeypatch.setattr(app, "expert_onboarding_v2_enabled", False)       # v3 needs v2
+    assert TestClient(main.app).get("/auth/expert-google/config").json()["onboarding_v3"] is False
 
 
 def test_the_public_config_follows_the_resolved_mode(monkeypatch):
@@ -232,3 +242,64 @@ def test_live_asks_for_identity_and_calendar_events_only(client, v2, monkeypatch
     assert CALENDAR in scopes
     assert "https://www.googleapis.com/auth/calendar" not in scopes
     assert query["access_type"] == ["offline"] and "state" in query
+
+
+# --- v3: the sign-up canvas (owner, 2026-12-16/17) -----------------------------------
+
+@pytest.fixture
+def v3(v2):
+    v2.expert_onboarding_v3_enabled = True
+    yield v2
+    v2.expert_onboarding_v3_enabled = False
+
+
+@requires_db
+def test_v3_google_attaches_to_the_signed_in_account_and_returns_to_the_sign_up(live_db, client, v3, expert):  # noqa: F811
+    from wi_common.tests.test_web_live_db import sign_in
+
+    asha = _user(live_db, phone_number="+918000000051")
+    signed = sign_in(client, asha.id)
+    start = signed.get("/auth/expert-google", params={"tz": "Asia/Kolkata", "mock_email": "asha@example.com"},
+                       follow_redirects=False)
+    back = signed.get(start.headers["location"], follow_redirects=False)
+    assert back.status_code == 303 and back.headers["location"] == "/expert-signup?google=ok"
+    [connection] = live_db.scalars(select(GoogleConnection))
+    assert connection.user_id == asha.id and GMAIL in connection.granted_scopes and CALENDAR in connection.granted_scopes
+    body = _signin_body(expert)
+    assert body["user_id"] == str(asha.id) and body["terms_version"] is None
+    assert len(live_db.scalars(select(User))) == 1                     # no second account by email
+
+
+@requires_db
+def test_v3_without_a_session_goes_back_to_the_sign_up(client, live_db, v3, expert):  # noqa: F811
+    start = client.get("/auth/expert-google", params={"tz": "Asia/Kolkata"}, follow_redirects=False)
+    assert start.status_code == 303 and start.headers["location"] == "/expert-signup"
+    assert expert.calls == []
+
+
+@requires_db
+def test_v3_a_google_already_connected_as_a_user_makes_the_expert_without_a_second_consent(live_db, client, v3, expert):  # noqa: F811
+    """Owner, 2026-12-17: one Google account serves both sides."""
+    from wi_common.tests.test_web_live_db import sign_in
+
+    asha = _user(live_db, phone_number="+918000000052", name="Asha Rao")
+    connection = _connection(live_db, asha, subject="g-asha", scopes=[GMAIL, CALENDAR])
+    signed = sign_in(client, asha.id)
+    assert signed.get("/auth/expert-google/connected").json() == {"connected": True, "email": "asha@example.com",
+                                                                   "ready": True}
+    assert signed.post("/auth/expert-google/use-connected", json={"tz": "Asia/Kolkata"}).json() == {"status": "ok"}
+    body = _signin_body(expert)
+    assert body["google_connection_id"] == str(connection.id) and body["first_name"] == "Asha"
+    assert body["last_name"] == "Rao" and body["google_sub"] == "g-asha" and body["terms_version"] is None
+
+
+@requires_db
+def test_v3_a_connected_google_without_calendar_must_add_it_first(live_db, client, v3, expert):  # noqa: F811
+    from wi_common.tests.test_web_live_db import sign_in
+
+    asha = _user(live_db, phone_number="+918000000053")
+    _connection(live_db, asha, subject="g-asha-2", scopes=[GMAIL])
+    signed = sign_in(client, asha.id)
+    assert signed.get("/auth/expert-google/connected").json()["ready"] is False
+    assert signed.post("/auth/expert-google/use-connected", json={}).status_code == 409
+    assert expert.calls == []

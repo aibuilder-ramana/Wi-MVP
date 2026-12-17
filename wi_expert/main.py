@@ -35,6 +35,7 @@ from .expert_calendar.google_routes import router as expert_calendar_google_rout
 from .expert_calendar.router import router as expert_calendar_router
 from .expert_chats.directory import router as expert_directory_router
 from .expert_chats.internal import router as expert_chats_internal_router
+from .expert_chats.public_profile import router as expert_public_router
 from .expert_chats.router import router as expert_chats_router
 from .expert_chats.suggest import router as expert_suggest_router
 from .expert_onboarding.google import callback_router as expert_google_callback_router
@@ -42,6 +43,7 @@ from .expert_onboarding.google import router as expert_google_router
 from .expert_onboarding.internal import router as expert_onboarding_internal_router
 from .expert_onboarding.router import router as expert_onboarding_router
 from .expert_onboarding.signin import router as expert_onboarding_signin_router
+from .expert_onboarding.v3 import router as expert_onboarding_v3_router
 from .expert_onboarding.verify import router as expert_onboarding_verify_router
 from .links import router as links_router
 from .summary import router as summary_router
@@ -95,6 +97,7 @@ instrument_app(app)  # request spans, HTTP metrics, X-Request-ID
 app.include_router(expert_onboarding_router)
 app.include_router(expert_twin_training_router)
 app.include_router(expert_onboarding_verify_router)
+app.include_router(expert_onboarding_v3_router)
 app.include_router(expert_onboarding_signin_router)
 app.include_router(expert_onboarding_internal_router)
 app.include_router(expert_chats_internal_router)
@@ -104,6 +107,7 @@ app.include_router(expert_chats_router)
 app.include_router(expert_calendar_router)
 app.include_router(expert_suggest_router)  # /internal/experts/suggest(ions): the web chat's expert card
 app.include_router(expert_directory_router)  # /api/experts: the user app's experts, then the real chats
+app.include_router(expert_public_router)  # /api/public/experts/{id}: the expert's public page, no sign-in
 app.include_router(expert_calendar_google_router)
 app.include_router(expert_google_router)
 app.include_router(expert_google_callback_router)

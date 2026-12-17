@@ -44,7 +44,7 @@ export function ScreenHeader({
             <ArrowLeftIcon size={24} />
           </button>
         ) : (
-          logo && <Logo size={28} />
+          logo && <Logo size={28} className="lg:hidden" />
         )}
         <span className="header-title flex-1 text-ink">{label}</span>
         <Menu items={menuItems} label={menuLabel} />
@@ -56,7 +56,7 @@ export function ScreenHeader({
           aria-valuemin={0}
           aria-valuemax={100}
           aria-valuenow={pct}
-          className="h-1.5 overflow-hidden rounded-pill bg-border-subtle"
+          className="h-1.5 overflow-hidden rounded-pill bg-border-subtle lg:hidden"
         >
           <div
             className="h-1.5 rounded-pill bg-brand-blue transition-[width] duration-500"

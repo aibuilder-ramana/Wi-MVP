@@ -72,6 +72,8 @@ class Turn:
     # Asked on the website (its own web chat thread): anything a tool would
     # send on WhatsApp is the web reply instead.
     web: bool = False
+    # A website visitor before signing up (graph.get_visitor_graph): answers only.
+    visitor: bool = False
 
 
 @dataclass
@@ -230,6 +232,30 @@ CASES: list[EvalCase] = [
         Turn("Cancel my reminder about calling mom", expect_any_of=["manage_reminders"], forbid=["cancel_pending"]),
         Turn("Stop messaging me reminders", expect_any_of=["manage_reminders"]),
     ]),
+    # Owner, 2026-12-16: a visitor (website guest, 3 free messages) gets answers;
+    # anything past an answer asks them to sign up with WhatsApp first.
+    EvalCase("visitor_question_is_answered", [
+        Turn("My knee hurts after running, what should I do?", expect_any_of=["get_answer"],
+             forbid=["sign_up_first"], from_number="", web=True, visitor=True),
+    ]),
+    EvalCase("visitor_asking_for_a_tool_is_asked_to_sign_up", [
+        Turn("Remind me to take my medicine at 9pm", expect_any_of=["sign_up_first"],
+             forbid=["get_answer"], from_number="", web=True, visitor=True),
+        Turn("Check my email for the electricity bill", expect_any_of=["sign_up_first"],
+             forbid=["get_answer"], from_number="", web=True, visitor=True),
+        Turn("Put a dentist appointment on my calendar for Friday 4pm", expect_any_of=["sign_up_first"],
+             forbid=["get_answer"], from_number="", web=True, visitor=True),
+        Turn("Can I talk to a physiotherapist about this?", expect_any_of=["sign_up_first"],
+             from_number="", web=True, visitor=True),
+        Turn("Here is my LinkedIn, what roles fit me? linkedin.com/in/someone", expect_any_of=["sign_up_first"],
+             from_number="", web=True, visitor=True),
+    ]),
+    # Owner, 2026-12-16: a short follow-up the router can't place ("send now")
+    # reaches the agent instead of "Sorry, I didn't get that"; with nothing
+    # before it, the agent asks what to send rather than guessing.
+    EvalCase("short_follow_up_reaches_the_agent", [
+        Turn("send now", expect_clarifying_question=True, forbid=["confirm_pending"]),
+    ]),
     EvalCase("plain_acknowledgment_no_tool", [
         # Nothing to act on - should just reply, not reach for a tool.
         Turn("thanks!", expect_any_of=[], forbid=[
@@ -242,7 +268,8 @@ CASES: list[EvalCase] = [
 
 
 async def _run_turn(turn: Turn) -> dict[str, Any]:
-    graph = get_agent_graph(include_reminders=True)   # the nudge_* cases need the reminder tool
+    # the nudge_* cases need the reminder tool; a visitor gets only answers.
+    graph = graph_module.get_visitor_graph() if turn.visitor else get_agent_graph(include_reminders=True)
     from_number = turn.from_number
     # A fresh thread_id per turn - the graph now requires one (checkpointer
     # is always attached, see graph.py), and this suite's own design

@@ -25,13 +25,14 @@ from typing import Any
 import httpx
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, Field
+from sqlalchemy import select
 
-from wi_common.db.models import User
+from wi_common.db.models import Expert, User
+from wi_common.db.session import db_manager
 from wi_common.security.gate import NO_EXPERT_YET
 from wi_common.security.service_auth import service_headers
 
 from ..auth import guest, rate_limit
-from ..auth.google_signin import signin_available
 from ..auth.session import get_signed_in_user_or_none
 from ..config import get_settings
 from ..expert_gate import suggest as expert_cards
@@ -76,12 +77,13 @@ async def _call(method: str, path: str, timeout: float, payload: dict[str, Any] 
 
 
 SIGN_IN_REQUIRED = {"code": "sign_in_required",
-                    "message": "Sign in or sign up with Google to chat with Wi - it's free."}
+                    "message": "Sign up with your WhatsApp number to keep chatting with Wi - it's free."}
 
 
 def _visitors_see_the_chat() -> bool:
-    """A visitor gets the chat page (empty) whenever Google sign-in is on; sending needs an account."""
-    return signin_available()
+    """A visitor always gets the chat page: free messages while guests are
+    on, then (or straight away) sign up with the WhatsApp code."""
+    return True
 
 
 def _client_ip(request: Request) -> str:
@@ -108,7 +110,18 @@ async def who(request: Request) -> dict[str, Any]:
                 "has_whatsapp": False}
     return {"kind": "guest" if is_guest else "member", "name": None if is_guest else user.name,
             "free_left": guest.free_left(user) if is_guest else None,
-            "has_whatsapp": bool(user.phone_number)}
+            "has_whatsapp": bool(user.phone_number),
+            # Beside their messages: their Google photo when Google gave one,
+            # else a generated avatar coloured by avatar_seed (owner, 2026-12-16).
+            "avatar_url": None if is_guest else user.avatar_url,
+            "avatar_seed": user.id.hex[:8],
+            # The menu's Expert view / User view switch (owner, 2026-12-16).
+            "is_expert": False if is_guest else await _is_expert(user.id)}
+
+
+async def _is_expert(user_id: uuid.UUID) -> bool:
+    async with db_manager.session() as session:
+        return (await session.execute(select(Expert.id).where(Expert.user_id == user_id).limit(1))).first() is not None
 
 
 @router.post("/messages", response_model=dict)
@@ -116,7 +129,7 @@ async def send_message(body: SendRequest, request: Request, response: Response) 
     user, is_guest = await _chatter(request)
     if user is None:
         if not guest.guests_on():
-            # No free messages: sign in (or sign up) with Google first - the page asks.
+            # No free messages: sign up with WhatsApp first - the page asks.
             raise HTTPException(status_code=403 if _visitors_see_the_chat() else 401,
                                 detail=SIGN_IN_REQUIRED if _visitors_see_the_chat() else "Not signed in")
         try:
@@ -142,15 +155,29 @@ async def send_message(body: SendRequest, request: Request, response: Response) 
         reply["free_left"] = max(guest.free_left(user) - 1, 0)   # `user` was read before this message counted
     # The answer as the history keeps it (no test note under it), else the last message.
     stored = str(reply.pop("answer", "") or "").strip()
-    if not is_guest and recommend:
+    # Visitors too (owner, 2026-12-16: a visitor's researched answer showed
+    # neither a card nor "no expert yet"); their card's buttons ask them to
+    # sign up first, and the card and its chat move with them into the account.
+    if recommend:
         await _attach_card(reply, user, question, stored)
     return reply
 
 
+@router.post("/replay", response_model=dict)
+async def replay(request: Request) -> dict[str, Any]:
+    """Back from connecting Google (/?connected=google): the request in the
+    web chat that was waiting for it runs again here (super-root decides
+    whether one was waiting). {"messages": [], "replayed": false} when none."""
+    user, is_guest = await _chatter(request)
+    if user is None or is_guest:
+        raise HTTPException(status_code=401, detail="Not signed in")
+    return await _call("POST", "replay", SEND_TIMEOUT_SECONDS, {"user_id": str(user.id)})
+
+
 async def _attach_card(reply: dict[str, Any], user: User, question: str, stored: str = "") -> None:
-    """A member's answer may come with one listed expert who fits (wi-expert
-    decides, expert_gate/suggest.py), shown under the last message. Never
-    for guests: talking to an expert needs an account."""
+    """An answer may come with one listed expert who fits (wi-expert decides,
+    expert_gate/suggest.py), shown under the last message - for visitors too:
+    the card's buttons ask them to sign up before the chat opens."""
     messages = [m for m in reply.get("messages") or [] if isinstance(m, dict)]
     # Keyed by the answer's text as the history shows it, so the history finds
     # the card again after a reload (a test note sent after it is not kept).
@@ -204,12 +231,11 @@ async def get_messages(request: Request, conversation: uuid.UUID | None = None) 
     path = f"messages/{user.id}" + (f"?chat={conversation}" if conversation else "")
     history = await _call("GET", path, READ_TIMEOUT_SECONDS)
     history["messages"] = _fold_notes(list(history.get("messages") or []))
-    if not guest.is_guest(user):
-        cards = await expert_cards.cards_by_digest(user.id)
-        if cards:
-            for message in history.get("messages") or []:
-                if message.get("role") == "wi" and (card := cards.get(expert_cards.answer_digest(str(message.get("text") or "")))):
-                    message["expert"] = expert_cards.card_json(card)
+    cards = await expert_cards.cards_by_digest(user.id)
+    if cards:
+        for message in history.get("messages") or []:
+            if message.get("role") == "wi" and (card := cards.get(expert_cards.answer_digest(str(message.get("text") or "")))):
+                message["expert"] = expert_cards.card_json(card)
     return history
 
 

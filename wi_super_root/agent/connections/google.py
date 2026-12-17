@@ -95,6 +95,22 @@ async def _record_refresh_failure(connection_id: uuid.UUID) -> None:
     logger.warning("connection %s flipped to REAUTH_REQUIRED after a live refresh failure", connection_id)
 
 
+async def connect_first(user_id: uuid.UUID) -> tuple[str, dict[str, Any]] | None:
+    """The Connect Google prompt when the user has no active Google account,
+    else None. A draft that can only be carried out with Google (an email,
+    a calendar event) asks for the connection BEFORE it is drafted: live
+    2026-12-16 a draft with no Google got "Sending to ... in 20 seconds", and
+    the send then failed on every sweep."""
+    if await active_connections(user_id):
+        return None
+    async with db_manager.session() as session:
+        latest = (await session.execute(
+            select(GoogleConnection).where(GoogleConnection.user_id == user_id)
+            .order_by(GoogleConnection.connected_at.desc()).limit(1)
+        )).scalar_one_or_none()
+    return await not_connected_message(user_id, latest)
+
+
 async def account_to_use(user_id: uuid.UUID, wanted: str) -> tuple[str, str | None]:
     """(the account to act on, or "" for the primary when there's only one;
     why not, when `wanted` isn't one of their connected accounts)."""

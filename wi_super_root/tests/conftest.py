@@ -65,6 +65,12 @@ def _one_google_account(monkeypatch):
     monkeypatch.setattr(calendar_tool, "account_to_use", one_account)
     monkeypatch.setattr(email_tool, "account_to_use", one_account)
 
+    async def connected(_user_id):
+        return None          # Google is connected: draft (test_connect_first.py covers the other case)
+
+    monkeypatch.setattr(calendar_tool, "connect_first", connected)
+    monkeypatch.setattr(email_tool, "connect_first", connected)
+
 
 @pytest.fixture(autouse=True)
 def _messages_are_not_held_for_merging(monkeypatch):

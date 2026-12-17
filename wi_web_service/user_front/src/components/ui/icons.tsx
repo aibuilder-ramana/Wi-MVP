@@ -11,8 +11,11 @@ import {
   Search,
   Copy,
   Award,
+  Inbox,
   Bot,
   BotOff,
+  BriefcaseBusiness,
+  Calculator,
   Calendar,
   Check,
   CheckCheck,
@@ -21,12 +24,17 @@ import {
   ChevronRight,
   Clock,
   EllipsisVertical,
+  ExternalLink,
+  FileText,
+  Globe,
   Folder,
+  GraduationCap,
   IdCard,
   Info,
   Landmark,
   Link,
   Lock,
+  MapPin,
   LogIn,
   LogOut,
   Mail,
@@ -42,6 +50,7 @@ import {
   PinOff,
   Plug,
   Plus,
+  Scale,
   Send,
   Settings,
   Smartphone,
@@ -94,9 +103,14 @@ export const BankIcon = wi(Landmark);
 export const ClockIcon = wi(Clock);
 export const IdCardIcon = wi(IdCard);
 export const AwardIcon = wi(Award);
+export const InboxIcon = wi(Inbox);
 export const LockIcon = wi(Lock);
 export const UsersIcon = wi(Users);
 export const WalletIcon = wi(Wallet);
+export const BriefcaseIcon = wi(BriefcaseBusiness);
+export const CalculatorIcon = wi(Calculator);
+export const GraduationCapIcon = wi(GraduationCap);
+export const ScaleIcon = wi(Scale);
 
 // Twin training sources
 export const VideoIcon = wi(Video);
@@ -127,3 +141,7 @@ export const PlugIcon = wi(Plug);
 export const SmartphoneIcon = wi(Smartphone);
 export const PanelLeftCloseIcon = wi(PanelLeftClose);
 export const PanelLeftOpenIcon = wi(PanelLeftOpen);
+export const MapPinIcon = wi(MapPin);
+export const FileTextIcon = wi(FileText);
+export const ExternalLinkIcon = wi(ExternalLink);
+export const GlobeIcon = wi(Globe);

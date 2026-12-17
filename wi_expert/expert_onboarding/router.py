@@ -428,12 +428,18 @@ async def set_about_you(body: AboutYouIn, user: User = CurrentUser) -> ExpertOut
 @router.put("/main-expertise", response_model=ExpertOut)
 async def set_main_expertise(body: MainExpertiseIn, user: User = CurrentUser) -> ExpertOut:
     """The main expertise the expert named after skipping About you (D42 v2).
-    Lives in about_you, so no migration; a new source still resets it."""
+    Lives in about_you, so no migration; a new source still resets it.
+    v2 no longer shows About you, so naming it without an answer marks About
+    you as skipped (verification and the profile read it that way)."""
     if not get_settings().app.expert_onboarding_v2_enabled:
         raise HTTPException(status_code=404, detail="Not Found")
     async with db_manager.session() as session:
         expert = await _expert_of(session, user, lock=True)
-        expert.about_you = {**(expert.about_you or {}), "main_expertise": body.items}
+        current = expert.about_you or {}
+        about = {"answer": "", "input_mode": None, "ideas": [], **current, "main_expertise": body.items}
+        if not about.get("answer"):
+            about["skipped"] = True
+        expert.about_you = about
         expert.updated_at = datetime.now(UTC)
         return await _out(session, expert)
 
@@ -444,12 +450,21 @@ async def generate_profile(user: User = CurrentUser) -> ExpertOut:
     stored profile without calling the model."""
     async with db_manager.session() as session:
         expert = await _expert_of(session, user)
-        source = await _source_of(session, expert)
-        inputs = _inputs_hash(source.text, expert.about_you)
+        if state.v3_on():
+            # v3: the CV is optional - the profile is written from the CV and/or
+            # the links the expert kept (v3.profile_text).
+            from .v3 import profile_text  # noqa: PLC0415 - v3 imports this module
+            existing = await session.get(ExpertSource, expert.id)
+            source_text = profile_text(existing.text if existing else None, expert.onboarding)
+            if not source_text:
+                fail(409, "source_missing")
+        else:
+            source_text = (await _source_of(session, expert)).text
+        inputs = _inputs_hash(source_text, expert.about_you)
         if expert.profile is not None and expert.profile_inputs_hash == inputs:
             return state.to_out(await state.load(session, expert))
         await _ai_allowed(session, user)
-        market, text = expert.market, source.text
+        market, text = expert.market, source_text
         name = " ".join(p for p in (expert.first_name, expert.last_name) if p)
         answer = None if (expert.about_you or {}).get("skipped") else (expert.about_you or {}).get("answer")
         main = ((expert.about_you or {}).get("main_expertise") or []

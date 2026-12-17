@@ -140,6 +140,10 @@ class Expert(Base, UUIDMixin, TimestampMixin):
     # {headline, about, city, years_experience, expertise: [...], extras: [...]}.
     # Read and written whole by one screen; fields become columns only if
     # matching needs to filter by them.
+    # The sign-up's own steps (onboarding v3, owner 2026-12-16): {"city",
+    # "identity_confirmed_at", "cv_skipped", "links_found": [...], "links":
+    # [...], "links_reviewed_at"}. wi_expert/expert_onboarding/v3.py.
+    onboarding: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
     profile: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
     # Hash of source + answer at the last generation: regenerating with the
     # same inputs returns the stored profile without calling the model.

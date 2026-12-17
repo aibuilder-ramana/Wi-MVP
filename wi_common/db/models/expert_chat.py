@@ -40,7 +40,8 @@ from .expert import _one_of
 
 MESSAGE_SENDERS = ("user", "twin", "expert", "system")
 MESSAGE_KINDS = ("text", "system", "slots")
-MESSAGE_STATUSES = ("done", "pending", "failed")
+# held: a question an expert card prepared, kept from the expert until the person opens the chat.
+MESSAGE_STATUSES = ("done", "pending", "failed", "held")
 # Messages the twin writes in one chat before it stops.
 TWIN_TURNS = 6
 # Upper bound of twin_stop_at: the 6 initial turns can grow by 6 once.

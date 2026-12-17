@@ -30,6 +30,7 @@ from wi_super_root.agent.connections.google import (
     account_to_use,
     authed_service,
     authed_services,
+    connect_first,
     not_connected_message,
 )
 from wi_super_root.agent.waiting import drafts
@@ -155,7 +156,10 @@ async def make_draft(  # noqa: PLR0913 - the email's fields
     """The email draft, shown with Yes / No - from the tool, or from code
     when the user's answer completed it (agent/clarify/email.py).
     unchecked: recipients the user didn't type - flagged in the draft.
-    With several Google accounts the draft names the one it sends from."""
+    With several Google accounts the draft names the one it sends from.
+    Without Google there is no draft: the Connect Google prompt instead."""
+    if (prompt := await connect_first(user_id)) is not None:
+        return prompt
     account, problem = await account_to_use(user_id, from_account)
     if problem:
         return problem, None

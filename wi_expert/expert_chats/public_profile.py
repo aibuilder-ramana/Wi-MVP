@@ -1,0 +1,95 @@
+"""The expert's public page (owner, 2026-12-17): beta.getwi.app/experts/p/<id>,
+open to anyone with the link, no sign-in.
+
+    GET /api/public/experts/{expert_id}   the public profile, the links the expert
+                                          kept at sign-up, and the next open times
+
+Only an expert who finished sign-up and isn't blocked has a page; anything else
+is a 404, the same as an unknown id. Only what the chat's profile already shows
+(expert_profile.py) plus the expert's own links and a few open times: never the
+email, phone, documents, consents or the calendar itself. The open times come
+from the expert's availability and Wi's bookings (not Google's busy times, which
+need a live call); the booking in the chat confirms the real time.
+"""
+import uuid
+from datetime import UTC, datetime
+from zoneinfo import ZoneInfo
+
+from fastapi import APIRouter, Depends
+from pydantic import BaseModel
+
+from wi_common.db.models import Expert, ExpertAvailability
+from wi_common.db.session import db_manager
+from wi_common.utils.timezones import valid_timezone
+from wi_expert.expert_onboarding.router import fail
+
+from .consultation import _free_slots, slot_label
+from .deps import require_chats_enabled
+from .expert_profile import profile_of
+from .schemas import ExpertProfileOut
+
+router = APIRouter(tags=["expert-public"], dependencies=[Depends(require_chats_enabled)])
+
+OPEN_TIMES = 3
+DEFAULT_MINUTES = 30
+
+
+class PublicLink(BaseModel):
+    url: str
+    label: str
+    title: str
+
+
+class OpenTime(BaseModel):
+    starts_at: str
+    label: str
+
+
+class PublicExpertOut(BaseModel):
+    id: str
+    profile: ExpertProfileOut
+    links: list[PublicLink]
+    # The next few open times for the shortest call, labelled in `timezone` (the expert's).
+    open_times: list[OpenTime]
+    open_minutes: int
+    timezone: str | None
+
+
+def _public(expert: Expert | None) -> bool:
+    return expert is not None and expert.lifecycle != "onboarding" and expert.blocked_reason is None
+
+
+def _links(expert: Expert) -> list[PublicLink]:
+    kept = (expert.onboarding or {}).get("links") or []
+    out: list[PublicLink] = []
+    for item in kept:
+        if not isinstance(item, dict):
+            continue
+        url = str(item.get("url") or "")
+        if url.startswith(("https://", "http://")):
+            out.append(PublicLink(url=url, label=str(item.get("label") or ""), title=str(item.get("title") or "")))
+    return out
+
+
+@router.get("/api/public/experts/{expert_id}", response_model=PublicExpertOut)
+async def public_expert(expert_id: str) -> PublicExpertOut:
+    try:
+        expert_uuid = uuid.UUID(expert_id)
+    except ValueError:
+        fail(404, "expert_not_found")
+    async with db_manager.session() as session:
+        expert = await session.get(Expert, expert_uuid)
+        if not _public(expert):
+            fail(404, "expert_not_found")
+        assert expert is not None  # noqa: S101 - narrowed by _public  # nosec B101
+        profile = await profile_of(session, expert)
+        minutes = min((o.duration_minutes for o in profile.offerings), default=DEFAULT_MINUTES)
+        availability = await session.get(ExpertAvailability, expert.id)
+        zone = availability.timezone if availability is not None and valid_timezone(availability.timezone) else None
+        open_times: list[OpenTime] = []
+        if zone is not None:
+            starts = await _free_slots(session, expert.id, minutes, datetime.now(UTC), want=OPEN_TIMES)
+            open_times = [OpenTime(starts_at=s.isoformat(), label=slot_label(s.astimezone(ZoneInfo(zone))))
+                          for s in starts]
+        return PublicExpertOut(id=str(expert.id), profile=profile, links=_links(expert),
+                               open_times=open_times, open_minutes=minutes, timezone=zone)

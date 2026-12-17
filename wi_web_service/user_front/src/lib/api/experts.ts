@@ -111,4 +111,5 @@ export function pickSlot(chatId: string, messageId: string, optionId: string): P
 }
 
 /** The expert chat page (experts app, basePath /experts): a signed-in user goes straight there, no /c/ link. */
-export const expertChatHref = (chatId: string) => `/experts/chat?c=${encodeURIComponent(chatId)}`;
+// The user's side of an expert chat is this app's page (owner, 2026-12-17: never the expert app).
+export const expertChatHref = (chatId: string) => `/expert-chat?chat=${encodeURIComponent(chatId)}`;

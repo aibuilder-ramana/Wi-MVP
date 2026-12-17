@@ -50,16 +50,19 @@ export type WiWorkspace = {
   connected_count: number;
 };
 
-/** Who is chatting: a signed-in member, a guest (free messages, then sign in with Google) or a visitor. */
+/** Who is chatting: a signed-in member, a guest (free messages, then sign up with WhatsApp) or a visitor. */
 export type ChatMe = {
   kind: "member" | "guest" | "visitor";
   name: string | null;
   free_left: number | null;
   has_whatsapp: boolean;
+  /** Their Google photo, when Google gave one (owner, 2026-12-16). */
+  avatar_url?: string | null;
+  /** Colours the generated avatar when there is no photo. */
+  avatar_seed?: string;
+  /** Has an expert profile: the menu offers the Expert view (owner, 2026-12-16). */
+  is_expert?: boolean;
 };
-
-/** Where "Continue with Google" goes (wi_web_service/auth/google_signin.py). */
-export const GOOGLE_SIGN_IN = "/auth/google";
 
 export function getChatMe(): Promise<ChatMe> {
   return apiFetch<ChatMe>("/api/chat/me");
@@ -84,6 +87,11 @@ export function sendToWi(
   conversation?: string | null,
 ): Promise<{ messages: WiReplyMessage[]; free_left?: number; chat?: WebChat }> {
   return apiJson("/api/chat/messages", "POST", { text, conversation: conversation ?? null });
+}
+
+/** Back from connecting Google: the request that was waiting for it, run again (api/chat.py /replay). */
+export function replayAfterConnect(): Promise<{ messages: WiReplyMessage[]; replayed: boolean; question?: string; chat?: WebChat }> {
+  return apiJson("/api/chat/replay", "POST");
 }
 
 export async function getConversations(): Promise<WebChat[]> {
