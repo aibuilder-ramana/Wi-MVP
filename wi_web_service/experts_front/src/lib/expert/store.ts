@@ -85,6 +85,12 @@ export function getExpertState(): ExpertState {
   return state;
 }
 
+/** The expert as already loaded, without asking the server (a page frame reads it:
+ *  asking would send a signed-out visitor of /login to the sign-in screen). */
+export function useLoadedExpert(): ExpertState {
+  return useSyncExternalStore(subscribe, () => state, () => initialState);
+}
+
 export function useExpert(): ExpertState {
   const snapshot = useSyncExternalStore(subscribe, () => state, () => initialState);
   useEffect(() => {

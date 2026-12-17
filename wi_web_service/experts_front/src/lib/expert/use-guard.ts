@@ -8,6 +8,13 @@ import { canVisit, pathFor } from "./routing";
 import { useExpert, type ExpertState } from "./store";
 import { useSigninConfig } from "./use-signin-config";
 
+/** v3 (owner, 2026-12-17): sign-up is the user app's /expert-signup (WhatsApp, then Google).
+ *  Someone without an expert side - signed out or a plain user - goes there. */
+export function toUserAppSignUp() {
+  // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- the user app, outside /experts
+  window.location.assign("/expert-signup");
+}
+
 const ENTRY_SLUGS = new Set<StepSlug>(["phone", "otp", "start"]);
 // With v2, these screens do not exist at all (never the twin, nor About you).
 const V2_HIDDEN_SLUGS = new Set<StepSlug>(["phone", "otp", "google", "twin", "reading", "about-you"]);
@@ -19,6 +26,10 @@ export function useStepGuard(slug: StepSlug): ExpertState {
 
   useEffect(() => {
     if (!config || state.status === "loading" || state.status === "error") return;
+    if (config.onboarding_v3 && (state.status === "signed_out" || state.status === "no_expert")) {
+      toUserAppSignUp();
+      return;
+    }
     const v2 = config.onboarding_v2;
     if (state.status === "signed_out") {
       if (v2) {
@@ -55,6 +66,10 @@ export function useExpertAreaGuard(): ExpertState {
 
   useEffect(() => {
     if (!config || state.status === "loading" || state.status === "error") return;
+    if (config.onboarding_v3 && (state.status === "signed_out" || state.status === "no_expert")) {
+      toUserAppSignUp();
+      return;
+    }
     if (state.status === "signed_out") {
       router.replace(config.onboarding_v2 ? "/onboarding/start" : "/onboarding/phone");
       return;

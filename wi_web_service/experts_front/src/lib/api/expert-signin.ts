@@ -8,6 +8,8 @@ export interface ExpertSigninConfig {
   onboarding_v2: boolean;
   /** False when the Google sign-in is off: keep the button disabled. */
   signin_available: boolean;
+  /** EXPERT_ONBOARDING_V3_ENABLED (with v2): sign-up is the user app's /expert-signup. */
+  onboarding_v3?: boolean;
 }
 
 export function getExpertSigninConfig(): Promise<ExpertSigninConfig> {

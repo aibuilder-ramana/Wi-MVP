@@ -5,7 +5,7 @@ lives here (D36). It reuses, without editing, `google_signin.find_or_create_acco
 and `issue_session_cookie` from this package and the Google connection helpers in
 `wi_common.google.connections`.
 
-    GET /auth/expert-google/config             public: {onboarding_v2, signin_available}
+    GET /auth/expert-google/config             public: {onboarding_v2, signin_available, onboarding_v3}
     GET /auth/expert-google                    browser: 307 to Google (identity + Calendar)
     GET /auth/expert-google/signin-callback    back from Google: session + 303 to the front
 
@@ -78,6 +78,8 @@ router = APIRouter(tags=["auth"])
 class ExpertSigninConfigOut(BaseModel):
     onboarding_v2: bool
     signin_available: bool
+    # v3: sign-up lives in the user app (/expert-signup); the expert app sends people there.
+    onboarding_v3: bool = False
 
 
 class TooManyUsers(Exception):
@@ -249,6 +251,7 @@ async def config(response: Response) -> ExpertSigninConfigOut:
     return ExpertSigninConfigOut(
         onboarding_v2=get_settings().app.expert_onboarding_v2_enabled,
         signin_available=_mode() != "off",
+        onboarding_v3=_v3(),
     )
 
 

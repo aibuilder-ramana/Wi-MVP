@@ -8,7 +8,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import { CalendarIcon, CheckIcon, Logo, MessageCircleIcon, ShieldCheckIcon, cn } from "@/components/ui";
-import { useExpert } from "@/lib/expert/store";
+import { useLoadedExpert } from "@/lib/expert/store";
 import { stepsFor, type StepSlug } from "@/lib/onboarding/steps";
 
 // In-between screens: never listed as a step of their own.
@@ -16,7 +16,7 @@ const HIDDEN: StepSlug[] = ["otp", "reading", "ready"];
 
 export function FocusRail() {
   const pathname = usePathname() ?? "";
-  const features = useExpert().expert?.features;
+  const features = useLoadedExpert().expert?.features;
   const slug = pathname.startsWith("/onboarding/") ? (pathname.split("/")[2] as StepSlug) : null;
   const steps = stepsFor(features).filter((s) => !HIDDEN.includes(s.slug));
   // otp counts as phone, reading as linkedin, ready as the last step done.

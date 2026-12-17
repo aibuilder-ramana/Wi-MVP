@@ -6,6 +6,7 @@ import { useEffect } from "react";
 import { Button, Callout, Screen, ScreenHeader, Spinner } from "@/components/ui";
 import { pathFor } from "@/lib/expert/routing";
 import { refresh, useExpert } from "@/lib/expert/store";
+import { toUserAppSignUp } from "@/lib/expert/use-guard";
 import { useSigninConfig } from "@/lib/expert/use-signin-config";
 
 export default function OnboardingEntry() {
@@ -15,6 +16,10 @@ export default function OnboardingEntry() {
 
   useEffect(() => {
     if (!config) return;
+    if (config.onboarding_v3 && (state.status === "signed_out" || state.status === "no_expert")) {
+      toUserAppSignUp();
+      return;
+    }
     if (state.status === "signed_out") {
       router.replace(config.onboarding_v2 ? "/onboarding/start" : "/onboarding/phone");
     }
