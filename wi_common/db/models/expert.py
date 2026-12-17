@@ -140,14 +140,15 @@ class Expert(Base, UUIDMixin, TimestampMixin):
     verified_name: Mapped[str | None] = mapped_column(String(160), nullable=True)
 
     # "Tell us about you": {ideas: [...], answer, input_mode, skipped}; the
-    # short v2 onboarding also keeps {main_expertise: [1-5 short texts]}.
+    # short v2 onboarding also keeps {main_expertise: [1-5 short texts]} and
+    # v3 stores the reviewed enrichment in {details: {...}, reviewed_at}.
     about_you: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
     # {headline, about, city, years_experience, expertise: [...], extras: [...]}.
     # Read and written whole by one screen; fields become columns only if
     # matching needs to filter by them.
-    # The sign-up's own steps (onboarding v3, owner 2026-12-16): {"city",
-    # "identity_confirmed_at", "cv_skipped", "links_found": [...], "links":
-    # [...], "links_reviewed_at"}. wi_expert/expert_onboarding/v3.py.
+    # The sign-up's own steps (onboarding v3, owner 2026-12-16) include
+    # LinkedIn choices, enrichment/review timestamps, identity, CV and public
+    # link state. See wi_expert/expert_onboarding/v3.py.
     onboarding: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
     profile: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
     # Hash of source + answer at the last generation: regenerating with the

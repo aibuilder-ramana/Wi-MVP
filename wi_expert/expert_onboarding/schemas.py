@@ -5,7 +5,7 @@ model_fields_set to tell them apart).
 """
 import uuid
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
@@ -14,7 +14,8 @@ NextAction = Literal[
     "connect_google", "add_source", "about_you", "main_expertise", "review_profile", "set_offerings",
     "complete", "verify_identity", "wait_identity", "add_payout", "wait_payout", "none",
     # v3 (the sign-up canvas): name and city, CV or not, links, expertise, terms
-    "confirm_identity", "add_cv", "review_links", "choose_expertise", "accept_terms",
+    "linkedin", "add_cv", "enrich_about_you", "review_about_you", "confirm_identity", "review_links",
+    "choose_expertise", "accept_terms",
 ]
 Market = Literal["IN", "US"]
 Currency = Literal["INR", "USD"]
@@ -64,6 +65,8 @@ class AboutYouOut(BaseModel):
     input_mode: Literal["voice", "text"] | None
     skipped: bool
     main_expertise: list[str] = Field(default_factory=list)   # v2: named after skipping About you
+    details: dict[str, Any] | None = None
+    reviewed: bool = False
 
 
 class AboutYouIn(BaseModel):
@@ -71,6 +74,37 @@ class AboutYouIn(BaseModel):
     answer: str = Field(max_length=6000)
     input_mode: Literal["voice", "text"] | None = None
     skipped: bool = False
+
+
+class LinkedInChoiceIn(BaseModel):
+    """The optional LinkedIn step in v3. A person may say yes and still skip the URL."""
+    model_config = ConfigDict(extra="forbid")
+    has_linkedin: bool
+    linkedin_url: Annotated[str, StringConstraints(strip_whitespace=True, max_length=512)] = ""
+
+
+AboutYouItem = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+
+
+class AboutYouLinkIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    url: Annotated[str, StringConstraints(strip_whitespace=True, min_length=8, max_length=512,
+                                          pattern=r"^https?://[^\s/$.?#].[^\s]*$")]
+    label: Annotated[str, StringConstraints(strip_whitespace=True, max_length=40)] = ""
+    title: Annotated[str, StringConstraints(strip_whitespace=True, max_length=120)] = ""
+
+
+class EnrichedAboutYouIn(BaseModel):
+    """Structured, editable evidence gathered during the v3 enrichment step."""
+    model_config = ConfigDict(extra="forbid")
+    summary: Annotated[str, StringConstraints(strip_whitespace=True, max_length=6000)] = ""
+    headline: Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)] = ""
+    location: Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)] = ""
+    experience: Annotated[list[AboutYouItem], Field(max_length=20)] = Field(default_factory=list)
+    education: Annotated[list[AboutYouItem], Field(max_length=20)] = Field(default_factory=list)
+    skills: Annotated[list[AboutYouItem], Field(max_length=50)] = Field(default_factory=list)
+    certifications: Annotated[list[AboutYouItem], Field(max_length=20)] = Field(default_factory=list)
+    public_profiles: Annotated[list[AboutYouLinkIn], Field(max_length=10)] = Field(default_factory=list)
 
 
 MainExpertiseItem = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
@@ -247,7 +281,12 @@ class OnboardingOut(BaseModel):
     """The sign-up's own steps (v3)."""
     city: str
     identity_confirmed: bool
+    linkedin_answered: bool
+    has_linkedin: bool
+    linkedin_url: str
     cv_skipped: bool
+    enrichment_attempted: bool
+    about_you_reviewed: bool
     links_found: list[LinkOut]
     links: list[LinkOut]
     links_reviewed: bool

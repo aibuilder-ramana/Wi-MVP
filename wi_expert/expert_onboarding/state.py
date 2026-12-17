@@ -171,17 +171,23 @@ def terms_accepted(b: ExpertBundle) -> bool:
 
 
 def _next_action_v3(b: ExpertBundle) -> str:
-    """The sign-up canvas (owner, 2026-12-16), after Google: name and city,
-    a CV or not, the links, the expertise (at least one confirmed), the terms.
-    No about-you and no prices (those are set in the dashboard)."""
+    """The sign-up canvas after Google: optional LinkedIn, optional CV,
+    enriched About You review, then the existing identity, links, expertise
+    and terms steps. Prices are still set later in the dashboard."""
     e = b.expert
     if e.lifecycle != "onboarding":
         return "none"
     ob = e.onboarding or {}
-    if not ob.get("identity_confirmed_at"):
-        return "confirm_identity"
+    if not ob.get("linkedin_answered_at"):
+        return "linkedin"
     if b.source is None and not ob.get("cv_skipped"):
         return "add_cv"
+    if not ob.get("enrichment_attempted_at"):
+        return "enrich_about_you"
+    if not ob.get("about_you_reviewed_at"):
+        return "review_about_you"
+    if not ob.get("identity_confirmed_at"):
+        return "confirm_identity"
     if not ob.get("links_reviewed_at"):
         return "review_links"
     if not any(row.status == "confirmed" for row, _, _ in b.expertises):
@@ -309,7 +315,12 @@ def _links(raw: Any) -> list[LinkOut]:
 def _onboarding_out(ob: dict[str, Any] | None) -> OnboardingOut:
     ob = ob or {}
     return OnboardingOut(city=str(ob.get("city") or ""), identity_confirmed=bool(ob.get("identity_confirmed_at")),
+                         linkedin_answered=bool(ob.get("linkedin_answered_at")),
+                         has_linkedin=bool(ob.get("has_linkedin")),
+                         linkedin_url=str(ob.get("linkedin_url") or ""),
                          cv_skipped=bool(ob.get("cv_skipped")), links_found=_links(ob.get("links_found")),
+                         enrichment_attempted=bool(ob.get("enrichment_attempted_at")),
+                         about_you_reviewed=bool(ob.get("about_you_reviewed_at")),
                          links=_links(ob.get("links")), links_reviewed=bool(ob.get("links_reviewed_at")))
 
 
@@ -350,6 +361,8 @@ def to_out(b: ExpertBundle) -> ExpertOut:
             input_mode=e.about_you.get("input_mode"),
             skipped=bool(e.about_you.get("skipped", False)),
             main_expertise=[str(item) for item in e.about_you.get("main_expertise", [])],
+            details=e.about_you.get("details") if isinstance(e.about_you.get("details"), dict) else None,
+            reviewed=bool((e.onboarding or {}).get("about_you_reviewed_at")),
         ) if e.about_you else None,
         profile=ProfileOut(
             headline=profile["headline"], about=profile["about"], city=profile["city"],

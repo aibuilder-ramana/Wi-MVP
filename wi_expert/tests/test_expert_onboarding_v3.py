@@ -20,6 +20,9 @@ V = rules.CURRENT_CONSENTS["IN"]["terms"]
 P = rules.CURRENT_CONSENTS["IN"]["privacy_notice"]
 FOUND = [{"url": "https://www.linkedin.com/in/priya-sharma", "label": "LinkedIn", "title": "Priya Sharma - Vet"},
          {"url": "https://medium.com/@priya", "label": "Medium", "title": "Notes on puppies"}]
+ENRICHED = {"summary": "Priya is an experienced veterinarian.", "headline": "Veterinarian", "location": "Pune",
+            "experience": ["Veterinarian, Pet Clinic, 2018-present"], "education": ["BVSc"],
+            "skills": ["Small-animal care"], "certifications": [], "public_profiles": []}
 
 
 @pytest.fixture
@@ -34,7 +37,15 @@ def on(monkeypatch):
         searched.append((name, city, country))
         return FOUND
 
+    async def enrich(payload):
+        return ENRICHED
+
+    async def linkedin(*args):
+        return {}
+
     monkeypatch.setattr(v3, "_search", search)
+    monkeypatch.setattr(v3, "_enrich", enrich)
+    monkeypatch.setattr(v3, "_linkedin_snapshot", linkedin)
     return searched
 
 
@@ -57,15 +68,23 @@ def test_the_profile_text_is_the_cv_and_the_kept_links():
 def test_the_steps_come_in_the_canvas_order(live_db, client, on):  # noqa: F811
     expert, signed = _signed(live_db, client)
     body = signed.get("/api/me/expert").json()
-    assert body["next_action"] == "confirm_identity" and body["features"]["onboarding_v3"] is True
+    assert body["next_action"] == "linkedin" and body["features"]["onboarding_v3"] is True
     assert body["onboarding"]["identity_confirmed"] is False
 
-    body = signed.put("/api/me/expert/identity", json={"first_name": "Priya", "last_name": "S", "city": "Pune"}).json()
-    assert body["next_action"] == "add_cv" and body["onboarding"]["city"] == "Pune"
-    assert body["identity"]["last_name"] == "S"
+    body = signed.put("/api/me/expert/linkedin", json={"has_linkedin": True, "linkedin_url": ""}).json()
+    assert body["next_action"] == "add_cv" and body["onboarding"]["linkedin_answered"] is True
 
     body = signed.post("/api/me/expert/cv/skip").json()
-    assert body["next_action"] == "review_links" and body["onboarding"]["cv_skipped"] is True
+    assert body["next_action"] == "enrich_about_you" and body["onboarding"]["cv_skipped"] is True
+
+    body = signed.post("/api/me/expert/about-you/enrich").json()
+    assert body["next_action"] == "review_about_you" and body["about_you"]["details"]["headline"] == "Veterinarian"
+
+    body = signed.put("/api/me/expert/about-you/enriched", json={**ENRICHED, "summary": "Edited and approved."}).json()
+    assert body["next_action"] == "confirm_identity" and body["about_you"]["answer"] == "Edited and approved."
+
+    body = signed.put("/api/me/expert/identity", json={"first_name": "Priya", "last_name": "S", "city": "Pune"}).json()
+    assert body["next_action"] == "review_links" and body["identity"]["last_name"] == "S"
 
     body = signed.post("/api/me/expert/links/search").json()
     assert on == [("Priya S", "Pune", "IN")]
@@ -99,9 +118,13 @@ def test_the_steps_come_in_the_canvas_order(live_db, client, on):  # noqa: F811
 @requires_db
 def test_a_cv_counts_without_skipping_and_finishing_early_is_refused(live_db, client, on):  # noqa: F811
     expert, signed = _signed(live_db, client)
-    signed.put("/api/me/expert/identity", json={"first_name": "Priya", "city": "Pune"})
+    signed.put("/api/me/expert/linkedin", json={"has_linkedin": False})
     live_db.add(ExpertSource(expert_id=expert.id, kind="resume", file_name="cv.pdf", text="CV",
                              extracted_at=datetime.now(UTC)))
+    assert signed.get("/api/me/expert").json()["next_action"] == "enrich_about_you"
+    signed.post("/api/me/expert/about-you/enrich")
+    signed.put("/api/me/expert/about-you/enriched", json=ENRICHED)
+    signed.put("/api/me/expert/identity", json={"first_name": "Priya", "city": "Pune"})
     assert signed.get("/api/me/expert").json()["next_action"] == "review_links"
     refused = signed.post("/api/me/expert/complete")
     assert refused.status_code == 422 and refused.json()["detail"]["missing"] == ["review_links"]
@@ -114,8 +137,11 @@ def test_a_failed_search_finds_nothing_and_links_can_be_empty(live_db, client, o
 
     monkeypatch.setattr(v3, "_search", down)
     _, signed = _signed(live_db, client)
-    signed.put("/api/me/expert/identity", json={"first_name": "Priya", "city": "Pune"})
+    signed.put("/api/me/expert/linkedin", json={"has_linkedin": False})
     signed.post("/api/me/expert/cv/skip")
+    signed.post("/api/me/expert/about-you/enrich")
+    signed.put("/api/me/expert/about-you/enriched", json=ENRICHED)
+    signed.put("/api/me/expert/identity", json={"first_name": "Priya", "city": "Pune"})
     assert signed.post("/api/me/expert/links/search").json()["onboarding"]["links_found"] == []
     body = signed.put("/api/me/expert/links", json={"links": []}).json()
     assert body["next_action"] == "choose_expertise"                    # "carry on without"
@@ -150,7 +176,7 @@ def test_google_makes_the_v3_expert_without_terms(live_db, client, on):  # noqa:
         "user_id": str(user.id), "google_connection_id": str(connection.id), "tz": "Asia/Kolkata",
         "first_name": "Priya", "last_name": "Sharma", "email": "priya@example.com",
         "avatar_url": None, "google_sub": "g-1"})
-    assert response.status_code == 200 and response.json()["next_action"] == "confirm_identity"
+    assert response.status_code == 200 and response.json()["next_action"] == "linkedin"
     assert live_db.scalars(select(ExpertConsent)) == []
     assert uuid.UUID(response.json()["id"])
 
