@@ -119,7 +119,7 @@ def _moved(path: str, request: Request) -> str | None:
         chat_id = request.query_params.get("c", "")
         return f"/expert-chat?{urlencode({'chat': chat_id})}" if chat_id else "/"
     if first in ("onboarding", "login"):      # sign-up and sign-in live in the user app
-        return "/expert-signup"
+        return "/expert"
     return None
 
 

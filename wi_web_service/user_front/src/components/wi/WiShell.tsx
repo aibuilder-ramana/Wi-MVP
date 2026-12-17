@@ -54,7 +54,7 @@ const TITLES: Record<string, string> = {
   "/connectors": "Connectors",
   "/channels": "Channels",
   "/settings": "Settings",
-  "/expert-signup": "Become an expert",
+  "/expert": "Become an expert",
 };
 
 function titleOf(pathname: string): string {
@@ -279,7 +279,7 @@ function Menu({
           {me?.is_expert ? (
             <NavRow href="/experts/me" label="Expert view" Icon={AwardIcon} collapsed={collapsed} external />
           ) : (
-            <NavRow href="/expert-signup" label="Become an expert" Icon={AwardIcon} collapsed={collapsed} onNavigate={onNavigate} />
+            <NavRow href="/expert" label="Become an expert" Icon={AwardIcon} collapsed={collapsed} onNavigate={onNavigate} />
           )}
         </ul>
       )}
@@ -418,7 +418,7 @@ function Frame({ children }: { children: ReactNode }) {
           )}
           {/* User | Expert for experts; Become an expert for everyone else signed in (owner, 2026-12-16). */}
           {me && isMember(me) && (me.is_expert ? <ViewSwitch /> : (
-            <a href="/expert-signup" className="hidden h-9 items-center rounded-pill border border-border-control px-3.5 text-[13px] font-medium text-ink no-underline hover:bg-surface-subtle hover:text-ink sm:inline-flex">
+            <a href="/expert" className="hidden h-9 items-center rounded-pill border border-border-control px-3.5 text-[13px] font-medium text-ink no-underline hover:bg-surface-subtle hover:text-ink sm:inline-flex">
               Become an expert
             </a>
           ))}

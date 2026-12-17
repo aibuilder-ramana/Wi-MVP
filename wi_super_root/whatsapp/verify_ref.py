@@ -24,7 +24,7 @@ VERIFIED = ("Welcome to Wi! Your number is verified, and your notifications will
 MISMATCH = ("Got it. This message came from a different number than the one you entered - "
             "go back to your browser to choose which number to use.")
 UNKNOWN = "That code has expired. Please start again on the website."
-RESUME_PATH = "/expert-signup"
+RESUME_PATH = "/expert"
 
 
 def resume_link(token: str) -> str:

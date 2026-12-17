@@ -103,9 +103,9 @@ def test_a_chat_has_its_own_address_and_old_addresses_move_in_one_step(front):
         "/experts/chat?c=abc": "/experts/chats/abc",
         "/experts/chat?c=wi": "/experts/chats",
         "/experts/expert?c=abc": "/expert-chat?chat=abc",
-        "/experts/onboarding/phone": "/expert-signup",
-        "/experts/onboarding": "/expert-signup",
-        "/experts/login?next=/experts/chats": "/expert-signup",
+        "/experts/onboarding/phone": "/expert",
+        "/experts/onboarding": "/expert",
+        "/experts/login?next=/experts/chats": "/expert",
     }
     for old, new in moved.items():
         response = front.get(old, follow_redirects=False)
