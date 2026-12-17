@@ -7,11 +7,13 @@ token goes to wi-expert in a POST body (RESOLVE_LINK_PATH), never in a URL
 that could be logged.
 
 - Valid link: a fresh session cookie for the link's user (it replaces any
-  other user's session: the link is the explicit intent) and a 303 to
-  /experts/chat?c={chat_id}, or /experts/chats for a link without a chat.
+  other user's session: the link is the explicit intent) and one 303 to where
+  that person reads the chat (owner, 2026-12-17): the expert of the chat to
+  /experts/chats/{chat_id}, its user to the user app's /expert-chat?chat=..;
+  /experts/chats for a link without a chat.
 - Unknown, expired or no longer valid (and every link while wi-expert has the
-  chats off: it answers 404): a 303 to /experts/login, with
-  next=/experts/chat?c={chat_id} when the link named a chat.
+  chats off: it answers 404): a 303 to the user app's WhatsApp sign-in
+  (/?signup), with next=/experts/chats/{chat_id} when the link named a chat.
 - wi-expert down or answering an error: 502. A session is never granted on a
   guess.
 
@@ -30,6 +32,8 @@ import httpx
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import RedirectResponse
 
+from wi_common.db.models import ExpertChat
+from wi_common.db.session import db_manager
 from wi_common.security.gate import RESOLVE_LINK_PATH, ChatLinkRequest, ChatLinkResolution
 from wi_common.security.service_auth import service_headers
 
@@ -40,22 +44,30 @@ logger = logging.getLogger("wi_web_service.expert_gate")
 
 router = APIRouter(tags=["expert-chats-links"])
 
-LOGIN_PATH = "/experts/login"
 CHATS_PATH = "/experts/chats"
 
 _TIMEOUT = httpx.Timeout(connect=CONNECT_SECONDS, read=10.0, write=10.0, pool=CONNECT_SECONDS)
 
 
 def chat_path(chat_id: uuid.UUID) -> str:
-    return f"/experts/chat?{urlencode({'c': str(chat_id)})}"
+    return f"{CHATS_PATH}/{chat_id}"
+
+
+def user_chat_path(chat_id: uuid.UUID) -> str:
+    return f"/expert-chat?{urlencode({'chat': str(chat_id)})}"
+
+
+async def path_for(user_id: uuid.UUID, chat_id: uuid.UUID) -> str:
+    """The chat where this person reads it: the user app for its user, the expert app otherwise."""
+    async with db_manager.session() as session:
+        chat = await session.get(ExpertChat, chat_id)
+    return user_chat_path(chat_id) if chat is not None and chat.user_id == user_id else chat_path(chat_id)
 
 
 def login_path(chat_id: uuid.UUID | None) -> str:
-    """The OTP login, coming back to the chat afterwards when known. `next`
+    """The user app's WhatsApp sign-in, coming back to the chat afterwards when known. `next`
     is always one of our own paths, never anything the request carried."""
-    if chat_id is None:
-        return LOGIN_PATH
-    return f"{LOGIN_PATH}?{urlencode({'next': chat_path(chat_id)})}"
+    return f"/?{urlencode({'signup': '', 'next': chat_path(chat_id) if chat_id else CHATS_PATH})}"
 
 
 async def resolve_chat_link(token: str) -> ChatLinkResolution:
@@ -93,7 +105,7 @@ async def open_chat_link(token: str) -> RedirectResponse:
         logger.info("expert chat link refused",
                     extra={"reason": found.reason, "chat_id": str(found.chat_id) if found.chat_id else None})
         return _redirect(login_path(found.chat_id))
-    response = _redirect(chat_path(found.chat_id) if found.chat_id else CHATS_PATH)
+    response = _redirect(await path_for(found.user_id, found.chat_id) if found.chat_id else CHATS_PATH)
     # A new signed cookie for this user: whatever session the browser held
     # (another user's, or a stale one) is replaced, never reused.
     issue_session_cookie(response, found.user_id)

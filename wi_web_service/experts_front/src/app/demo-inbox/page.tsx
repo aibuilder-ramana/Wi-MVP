@@ -30,7 +30,6 @@ export default function DemoInboxPage() {
   return (
     <div className="flex min-h-dvh w-full flex-col items-center bg-surface-page px-4 py-10 text-ink sm:py-16">
       <div className="flex w-full max-w-[560px] flex-col gap-6">
-        {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- the user app at the site root */}
         <a href="/" className="flex items-center gap-1.5 self-start text-[13.5px] font-medium text-text-secondary no-underline hover:text-ink">
           <ArrowLeftIcon size={16} />Back to Wi
         </a>

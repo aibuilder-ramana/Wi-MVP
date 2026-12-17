@@ -36,6 +36,17 @@ export function tabsFor(session: SessionState, counts: TabCounts, features?: Fea
   return features?.calendar ? [CHATS, twin, CALENDAR, PROFILE] : [CHATS, twin, PROFILE, SETTINGS];
 }
 
+/** The tab a page belongs to, on the tab screens only (a phone shows the tab bar there).
+ *  An open chat, an editor or a detail page has the whole screen: no tab. */
+export function tabForPath(pathname: string): TabId | null {
+  if (pathname === "/chats") return "chats";
+  if (pathname === "/twin" || pathname.startsWith("/twin/")) return "twin";
+  if (pathname === "/calendar" || pathname === "/calendar/past") return "calendar";
+  if (pathname === "/me") return "me";
+  if (pathname === "/settings") return "settings";
+  return null;
+}
+
 export function AppTabBar({ active }: { active: TabId }) {
   const session = useSession();
   const features = useExpert().expert?.features;

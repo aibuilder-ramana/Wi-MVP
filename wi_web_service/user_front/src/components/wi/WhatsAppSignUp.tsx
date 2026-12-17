@@ -169,10 +169,12 @@ export function SignUpTerms() {
   );
 }
 
-/** Where to go once signed in: an expert's public page when the address says so, else the chat. */
-function nextAfterSignUp(): string {
+/** Where to go once signed in: the expert app page that sent them here (?next=/experts/...),
+ *  else the chat. Only this site's /experts paths: never another site, never `//` or `..`. */
+export function nextAfterSignUp(): string {
   const next = new URLSearchParams(window.location.search).get("next") ?? "";
-  return /^\/experts\/p\/[A-Za-z0-9-]+(\?do=(chat|book))?$/.test(next) ? next : "/";
+  const safe = /^\/experts\/[A-Za-z0-9/_?=&%.-]*$/.test(next) && !next.includes("//") && !next.includes("..");
+  return safe ? next : "/";
 }
 
 /** The sign-up dialog, opened by openSignUp() or a page address with ?signup. */

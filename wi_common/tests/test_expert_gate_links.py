@@ -77,7 +77,8 @@ def _session_user(response) -> uuid.UUID | None:
 
 def _login_next(response) -> str | None:
     parts = urlsplit(response.headers["location"])
-    assert parts.path == "/experts/login" and not parts.netloc
+    # The user app's WhatsApp sign-in (owner, 2026-12-17: sign-in lives there).
+    assert parts.path == "/" and not parts.netloc and "signup" in parse_qs(parts.query, keep_blank_values=True)
     return (parse_qs(parts.query).get("next") or [None])[0]
 
 
@@ -89,7 +90,8 @@ def test_a_valid_link_signs_the_user_in_and_opens_the_chat(live_db, client, wi_e
     assert url.startswith(BASE + "/c/")
     response = _go(client, url)
     assert response.status_code == 303
-    assert response.headers["location"] == f"/experts/chat?c={chat_id}"
+    # The link's user is the chat's user: the user app's chat, in one redirect.
+    assert response.headers["location"] == f"/expert-chat?chat={chat_id}"
     assert _session_user(response) == consumer.id
     set_cookie = response.headers["set-cookie"].lower()
     assert "httponly" in set_cookie and "secure" in set_cookie and "samesite=lax" in set_cookie
@@ -119,7 +121,7 @@ def test_an_expired_link_goes_to_the_login_and_back_to_the_chat(live_db, client,
     live_db.sql("UPDATE chat_links SET expires_at = now() - interval '1 second'")
     response = _go(client, url)
     assert response.status_code == 303 and _session_user(response) is None
-    assert _login_next(response) == f"/experts/chat?c={chat_id}"
+    assert _login_next(response) == f"/experts/chats/{chat_id}"
     assert response.headers["cache-control"] == "no-store" and response.headers["referrer-policy"] == "no-referrer"
 
 
@@ -129,7 +131,7 @@ def test_an_unknown_token_goes_to_the_plain_login(live_db, client, wi_expert, to
     _opened(live_db, client)
     response = _go(client, f"/c/{token}")
     assert response.status_code == 303 and _session_user(response) is None
-    assert response.headers["location"] == "/experts/login"
+    assert response.headers["location"] == "/?signup=&next=%2Fexperts%2Fchats"
 
 
 @requires_db
@@ -138,7 +140,7 @@ def test_with_the_chats_off_in_wi_expert_a_link_signs_no_one_in(live_db, client,
     monkeypatch.setattr(expert_settings().app, "expert_chats_enabled", False)
     response = _go(client, url)
     assert response.status_code == 303 and _session_user(response) is None
-    assert response.headers["location"] == "/experts/login"
+    assert response.headers["location"] == "/?signup=&next=%2Fexperts%2Fchats"
 
 
 @requires_db
@@ -146,16 +148,16 @@ def test_with_the_chats_off_in_wi_expert_a_link_signs_no_one_in(live_db, client,
 def test_nothing_in_the_request_can_send_the_browser_off_site(live_db, client, wi_expert, query):  # noqa: F811
     chat_id, url, _ = _opened(live_db, client)
     valid = _go(client, _path(url) + query, headers={"Host": "evil.example", "X-Forwarded-Host": "evil.example"})
-    assert valid.headers["location"] == f"/experts/chat?c={chat_id}"
-    assert _go(client, f"/c/{UNKNOWN}{query}").headers["location"] == "/experts/login"
+    assert valid.headers["location"] == f"/expert-chat?chat={chat_id}"
+    assert _go(client, f"/c/{UNKNOWN}{query}").headers["location"] == "/?signup=&next=%2Fexperts%2Fchats"
     live_db.sql("UPDATE chat_links SET expires_at = now() - interval '1 second'")
-    assert _login_next(_go(client, _path(url) + query)) == f"/experts/chat?c={chat_id}"
+    assert _login_next(_go(client, _path(url) + query)) == f"/experts/chats/{chat_id}"
 
 
 def test_the_login_next_is_always_one_of_our_paths():
     chat_id = uuid.uuid4()
-    assert links.login_path(None) == "/experts/login"
-    assert links.login_path(chat_id) == f"/experts/login?next=%2Fexperts%2Fchat%3Fc%3D{chat_id}"
+    assert links.login_path(None) == "/?signup=&next=%2Fexperts%2Fchats"
+    assert links.login_path(chat_id) == f"/?signup=&next=%2Fexperts%2Fchats%2F{chat_id}"
 
 
 # ---------------------------------------------------------------- the rate limit and the logs

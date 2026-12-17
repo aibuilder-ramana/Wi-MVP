@@ -431,7 +431,8 @@ def test_a_chat_link_is_looked_up_in_wi_expert_and_the_session_is_issued_here(li
     user, chat_id = _user(live_db), uuid.uuid4()
     _link_reply(expert, user_id=str(user.id), chat_id=str(chat_id), reason="ok")
     response = client.get("/c/" + "t" * 43, follow_redirects=False)
-    assert response.status_code == 303 and response.headers["location"] == f"/experts/chat?c={chat_id}"
+    # Not this user's chat (or not in the database): the expert app's address for it.
+    assert response.status_code == 303 and response.headers["location"] == f"/experts/chats/{chat_id}"
     assert response.headers["referrer-policy"] == "no-referrer"
     assert web_session.SESSION_COOKIE in response.cookies
     call = expert.last
@@ -445,11 +446,11 @@ def test_a_refused_chat_link_goes_to_the_login_and_back_to_its_chat(live_db, cli
     chat_id = uuid.uuid4()
     _link_reply(expert, user_id=None, chat_id=str(chat_id), reason="expired")
     response = client.get("/c/" + "t" * 43, follow_redirects=False)
-    assert response.status_code == 303 and response.headers["location"].startswith("/experts/login?next=")
+    assert response.status_code == 303 and response.headers["location"].startswith("/?signup=&next=")
     assert web_session.SESSION_COOKIE not in response.cookies
     expert.reply = lambda request: Response(status_code=404, content=b'{"detail":"Not Found"}', media_type="application/json")
     unknown = client.get("/c/" + "t" * 43, follow_redirects=False)
-    assert unknown.headers["location"] == "/experts/login" and web_session.SESSION_COOKIE not in unknown.cookies
+    assert unknown.headers["location"] == "/?signup=&next=%2Fexperts%2Fchats" and web_session.SESSION_COOKIE not in unknown.cookies
 
 
 @requires_db

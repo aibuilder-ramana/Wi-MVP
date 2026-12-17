@@ -27,7 +27,7 @@ export function ExpertDashboard({ expert, twin, verified, onLegal }: {
   const prices = expert.offerings.map((o) => `${formatDuration(o.duration_minutes)} · ${formatMoney(o.price_minor / 100, o.currency)}`);
 
   const steps: Step[] = [
-    { icon: <WalletIcon />, title: "Set your consultation prices", href: "/onboarding/consultations",
+    { icon: <WalletIcon />, title: "Set your consultation prices", href: "/prices",
       done: expert.offerings.length > 0,
       detail: expert.offerings.length ? prices.join("  ·  ") : "People can book you once your prices are set" },
     // Never "twin" in what people read (owner, 2026-12-13): "Set up your chat".
@@ -64,7 +64,7 @@ export function ExpertDashboard({ expert, twin, verified, onLegal }: {
                 </div>
               </div>
             </div>
-            <Link href="/onboarding/profile" className="self-start text-[13px] font-medium text-text-secondary no-underline hover:text-ink">
+            <Link href="/profile/edit" className="self-start text-[13px] font-medium text-text-secondary no-underline hover:text-ink">
               Edit profile →
             </Link>
           </Panel>

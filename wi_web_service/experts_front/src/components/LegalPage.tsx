@@ -11,7 +11,7 @@ export function LegalPage({ title, children }: { title: string; children: ReactN
         Draft — placeholder text, to be replaced by the reviewed version.
       </Callout>
       <div className="body m-0 flex flex-col gap-3 text-text-secondary">{children}</div>
-      <Link href="/onboarding/start" className="link-text min-h-touch text-brand-blue">
+      <Link href="/me" className="link-text min-h-touch text-brand-blue">
         Back to Wi Experts
       </Link>
     </Screen>
