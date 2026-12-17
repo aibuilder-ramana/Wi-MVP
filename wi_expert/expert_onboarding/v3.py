@@ -98,9 +98,9 @@ async def _guess(payload: dict[str, Any]) -> list[dict[str, str]]:
     rows = response.json().get("candidates") or []
     out: list[dict[str, str]] = []
     for row in rows[:3]:
-        url = normalize_linkedin_url(str(row.get("url") or "")) if isinstance(row, dict) else None
-        if url:
-            out.append({"url": url, "name": str(row.get("name") or "")[:120],
+        profile = normalize_linkedin_url(str(row.get("url") or "")) if isinstance(row, dict) else None
+        if profile:
+            out.append({"url": profile, "name": str(row.get("name") or "")[:120],
                         "headline": str(row.get("headline") or "")[:200],
                         "source": "cv" if row.get("source") == "cv" else "search",
                         "match": "strong" if row.get("match") == "strong" else "possible"})
