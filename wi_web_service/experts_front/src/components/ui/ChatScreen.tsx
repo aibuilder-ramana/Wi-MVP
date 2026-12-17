@@ -28,7 +28,7 @@ export function ChatScreen({
     // A wide screen: a readable chat column, not a phone strip (owner, 2026-12-17);
     // in the two-pane chats, the whole right pane.
     <div className={inPane ? "flex h-full min-h-0 w-full flex-col bg-chat-surface text-ink"
-      : "flex h-dvh w-full max-w-screen-mobile flex-col bg-chat-surface text-ink lg:max-w-[760px] lg:border-x lg:border-border-subtle"}>
+      : "flex h-dvh w-full flex-col bg-chat-surface text-ink"}>
       {header}
       {banner}
       {children}

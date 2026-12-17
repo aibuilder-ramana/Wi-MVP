@@ -158,8 +158,8 @@
 
   body {
     margin: 0;
-    /* Desktop backdrop around the 390px phone frame (not a product surface). */
-    background: color-mix(in srgb, var(--border-subtle) 45%, var(--surface-page));
+    /* Every screen fills the page now (owner, 2026-12-17); the page colour behind it. */
+    background: var(--surface-page);
     color: var(--ink);
     font-family: var(--font-sans);
   }

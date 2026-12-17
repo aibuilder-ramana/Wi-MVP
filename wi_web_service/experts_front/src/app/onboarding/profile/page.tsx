@@ -80,9 +80,15 @@ export default function Profile() {
       .catch((err: unknown) => setExpertisesError(messageOf(err)));
   }, [expert?.profile, expert?.expertises.length]);
 
+  // Opened again after sign-up (the dashboard's "Edit profile"): an app page, not a sign-up step.
+  const editing = Boolean(expert && expert.lifecycle !== "onboarding");
+  const header = editing
+    ? <ScreenHeader label="Edit profile" logo={false} onBack={() => router.push("/me")} backLabel="Back to Profile" />
+    : <ScreenHeader label="Join Wi as an expert" progress={progress} />;
+
   if (state.status === "loading" || !expert) {
     return (
-      <Screen header={<ScreenHeader label="Join Wi as an expert" progress={progress} />}>
+      <Screen header={header}>
         <div className="flex flex-1 items-center justify-center">
           <Spinner size={24} className="text-brand-blue" />
         </div>
@@ -92,7 +98,7 @@ export default function Profile() {
 
   if (!expert.profile) {
     return (
-      <Screen header={<ScreenHeader label="Join Wi as an expert" progress={progress} />}>
+      <Screen header={header}>
         <div className="flex flex-1 flex-col items-center justify-center gap-4">
           {error ? (
             <>
@@ -155,10 +161,10 @@ export default function Profile() {
 
   return (
     <Screen
-      header={<ScreenHeader label="Join Wi as an expert" progress={progress} />}
+      header={header}
       footer={
         <Button disabled={saving || Boolean(formError)} busy={saving} hint={formError || undefined} onClick={() => void saveAndContinue()}>
-          Looks good
+          {editing ? "Save" : "Looks good"}
         </Button>
       }
     >

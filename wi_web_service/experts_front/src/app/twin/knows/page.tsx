@@ -164,7 +164,7 @@ export default function WhatItKnows() {
             {sources.length === 0 && (
               <p className="caption m-0 text-text-muted">No sources yet. Add one to teach your twin more.</p>
             )}
-            <Button variant="secondary" icon={<LinkIcon />} onClick={() => setAddSourceOpen(true)}>
+            <Button variant="secondary" icon={<LinkIcon />} onClick={() => setAddSourceOpen(true)} className="lg:w-auto lg:min-w-[168px] lg:self-start">
               Add a source
             </Button>
             {sources.length > 0 && (

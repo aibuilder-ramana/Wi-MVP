@@ -1,5 +1,5 @@
 // design-system/components/Sheet/README.md
-// A bottom sheet (the modal of the app: "Consultations"). Built on the native
+// A bottom sheet (the modal of the app: "Consultations"); a centred dialog on a wide screen. Built on the native
 // <dialog>: focus is trapped inside, the page behind is inert, Escape closes.
 "use client";
 
@@ -40,7 +40,7 @@ export function Sheet({
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
-      className="m-0 mx-auto mt-auto max-h-11/12 w-full max-w-screen-mobile overflow-hidden rounded-t-xl border-0 bg-surface-card p-0 text-ink backdrop:bg-scrim open:animate-[wiPop_0.3s_ease-out]"
+      className="m-0 mx-auto mt-auto max-h-11/12 w-full max-w-screen-mobile overflow-hidden rounded-t-xl border-0 bg-surface-card p-0 text-ink backdrop:bg-scrim open:animate-[wiPop_0.3s_ease-out] lg:my-auto lg:max-h-[80dvh] lg:max-w-[520px] lg:rounded-xl lg:shadow-card"
     >
       <div className="flex max-h-full flex-col">
         <div className="flex items-center gap-2 border-b border-border-subtle py-1 pr-2 pl-5">

@@ -101,7 +101,7 @@ export default function GoogleCalendar() {
           <InfoCard icon={<CalendarIcon size={18} />} title="Connected">
             {google.email ?? "Google Calendar"}
           </InfoCard>
-          <Button variant="secondary" onClick={() => void disconnectGoogle()} busy={state.saving}>
+          <Button variant="secondary" onClick={() => void disconnectGoogle()} busy={state.saving} className="lg:w-auto lg:min-w-[168px] lg:self-start">
             Disconnect
           </Button>
           <p className="caption m-0 text-text-secondary">
@@ -118,6 +118,7 @@ export default function GoogleCalendar() {
           </p>
           <Button
             icon={<CalendarIcon />}
+            className="lg:w-auto lg:min-w-[168px] lg:self-start"
             // A backend route that redirects to Google: a full navigation is the point.
             // eslint-disable-next-line @next/next/no-location-assign-relative-destination
             onClick={() => window.location.assign(CONNECT_PATH)}
