@@ -144,8 +144,8 @@ async def test_a_connect_prompt_asked_for_on_the_web_stays_in_the_web_chat(monke
             {"type": "tool_call", "id": "1", "name": "career_context", "args": {}},
             config={"configurable": {"user_id": USER}})
     assert sent == []
-    assert isinstance(reply, ToolMessage) and "linkedin.com/in/me" in reply.content
-    assert reply.artifact == {"kind": linkedin_tool.LINKEDIN_ARTIFACT_KIND, "text": reply.content}
+    # A career question with no LinkedIn on file is answered (2026-12-18), never a connect prompt.
+    assert isinstance(reply, ToolMessage) and reply.content == linkedin_tool.NO_LINKEDIN_NOTE
 
     assert await google.send_connect_prompt(USER) is not None             # outside a turn: WhatsApp
     assert sent == ["button"]

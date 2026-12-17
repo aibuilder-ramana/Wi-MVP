@@ -39,27 +39,26 @@ def _normalize(matched: str) -> str:
 
 
 LINKEDIN_ARTIFACT_KIND = "linkedin_connect_prompt"
+NO_LINKEDIN_NOTE = ("No LinkedIn profile is on file for this user. Answer their question fully now with what "
+                    "you know. Then add one short last line offering more: if they paste their LinkedIn profile "
+                    "link, you can tailor this to their background. Don't ask for it before answering.")
 
 
 @tool(response_format="content_and_artifact")
 async def career_context(config: RunnableConfig) -> tuple[str, dict[str, Any] | None]:
     """Call this when the user asks a career/profession-related question
     about THEIR OWN background (work history, job search, resume,
-    professional advice for themselves) before answering it. If their
-    LinkedIn info is already on file, this returns it as plain
-    information for you to use - go ahead and answer their question with
-    it, you're not done yet. If nothing's on file yet, this sends a real
-    connect prompt directly as its own message - that's already the
-    user-facing reply for this turn, so don't add anything else of your
-    own after calling it and don't call it again in the same turn.
+    professional advice for themselves) before answering it. It returns
+    their LinkedIn information when it's on file - use it. Either way, go
+    on and answer their question now; you're not done after calling it.
     """
     user_id = config["configurable"]["user_id"]
     stored = await get_stored_linkedin_context(user_id)
     if stored is not None:
         return stored, None
-    sent = await send_linkedin_connect_prompt(user_id)
-    text = sent if sent is not None else linkedin_connect_fallback_text()
-    return text, {"kind": LINKEDIN_ARTIFACT_KIND, "text": text}
+    # Owner, 2026-12-18: asking for the LinkedIn URL instead of helping felt broken ("hi, I want to
+    # switch to TPM" got only "connect your LinkedIn"). Answer now; offer LinkedIn as a bonus.
+    return (NO_LINKEDIN_NOTE, None)
 
 
 @tool
