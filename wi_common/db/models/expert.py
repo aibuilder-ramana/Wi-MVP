@@ -121,6 +121,11 @@ class Expert(Base, UUIDMixin, TimestampMixin):
     # ID documents, consent texts and credential rules.
     market: Mapped[str] = mapped_column(String(2), nullable=False)
     lifecycle: Mapped[str] = mapped_column(String(16), default="onboarding", nullable=False)
+    # Synthetic experts used to exercise matching, chats and booking. Real
+    # experts created by onboarding always keep the default false.
+    is_dummy: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=sql_text("false"), nullable=False,
+    )
     # Set = blocked (fraud / abuse): never bookable, left out of matching.
     blocked_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
 

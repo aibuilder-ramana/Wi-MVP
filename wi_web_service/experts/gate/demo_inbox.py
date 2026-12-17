@@ -9,8 +9,8 @@ The choice is the wi_demo_as cookie. The gate honours it only when, on every
 request, all of these hold - otherwise the request goes as the signed-in user:
   - the signed-in user is in DEMO_INBOX_OWNER_IDS;
   - the expert is in DEMO_INBOX_EXPERT_IDS;
-  - the expert is a demo in its data (email demo.*@example.com, as the seed
-    script makes them): a real expert can never be opened this way;
+  - the expert has experts.is_dummy=true: a real expert can never be opened
+    this way;
   - the request comes from a page of the expert app (/experts/..., the
     Referer the browser sends same-origin): the user app in another tab stays
     the owner's own, so both sides of one chat can be open at once.
@@ -57,8 +57,7 @@ def _demo_experts() -> list[uuid.UUID]:
 
 
 def _is_demo(expert: Expert | None) -> bool:
-    email = (expert.email or "").lower() if expert is not None else ""
-    return email.startswith("demo.") and email.endswith("@example.com")
+    return expert is not None and expert.is_dummy
 
 
 def _cookie_expert(request: Request) -> uuid.UUID | None:

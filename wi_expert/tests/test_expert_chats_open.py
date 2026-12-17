@@ -265,7 +265,9 @@ def test_the_seed_is_idempotent_and_uses_no_real_phone(live_db):
     first = _seed(live_db)
     assert _run_seed(live_db) == first
     expert = live_db.get(Expert, first)
-    assert (expert.lifecycle, expert.market, expert.first_name) == ("registered", "US", "Pedro")
+    assert (expert.lifecycle, expert.market, expert.first_name, expert.is_dummy) == (
+        "registered", "US", "Pedro", True,
+    )
     assert live_db.get(User, expert.user_id).phone_number == "+15550100001"
     assert _count(live_db, Expert) == 1 and _count(live_db, User) == 2
     assert _count(live_db, ExpertExpertise) == 2

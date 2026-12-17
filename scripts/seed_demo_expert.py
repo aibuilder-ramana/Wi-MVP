@@ -77,11 +77,13 @@ async def seed(session: AsyncSession) -> uuid.UUID:
         now = datetime.now(UTC)
         expert = Expert(
             user_id=user.id, market="IN", lifecycle="registered", first_name="Meera", last_name="Iyer",
-            email=EMAIL, profile=PROFILE, profile_generated_at=now, registered_at=now,
+            email=EMAIL, is_dummy=True, profile=PROFILE, profile_generated_at=now, registered_at=now,
             about_you={"ideas": [], "answer": ABOUT_YOU, "input_mode": "text", "skipped": False},
         )
         session.add(expert)
         await session.flush()
+    else:
+        expert.is_dummy = True
 
     taxonomy = {t.id for t in (await session.execute(
         select(TaxonomyExpertise).where(TaxonomyExpertise.id.in_([e[0] for e in EXPERTISES]))

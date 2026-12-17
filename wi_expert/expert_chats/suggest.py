@@ -8,11 +8,11 @@ expert sees what it is about. The user's Experts list is these chats.
     POST /internal/experts/suggest       after Wi answered a member: the one listed expert who fits, or null
     GET  /internal/experts/suggestions   the cards already shown to this member (for the history)
 
-Only experts of the directory (EXPERT_DIRECTORY_IDS, directory.py) are ever
-suggested, and only when one small model call (EXPERT_MATCH, under the daily
-LLM budget) says one clearly fits the question; small talk, tasks and
-questions outside their topics get no card. A pick is kept against the
-answer's digest (never its text), so the card is still there after a reload.
+Every finished, unblocked expert is eligible, real or dummy. One small model
+call (EXPERT_MATCH, under the daily LLM budget) picks one only when they
+clearly fit the question; small talk, tasks and questions outside their topics
+get no card. A pick is kept against the answer's digest (never its text), so
+the card is still there after a reload.
 Called by wi-web-service with the service token and the member's id, not
 forwarded by the gate. Never log the question or the answer.
 """
@@ -44,7 +44,6 @@ from wi_expert.config import get_settings
 
 from ..auth import CurrentUser
 from . import service
-from .directory import directory_ids
 from .expert_profile import profile_of
 from .schemas import ExpertProfileOut
 
@@ -108,15 +107,16 @@ async def pick(question: str, answer: str, candidates: list[Candidate], *, user_
 
 
 async def _candidates(session: AsyncSession, user: User) -> list[Candidate]:
-    out: list[Candidate] = []
-    for expert_id in directory_ids():
-        expert = await session.get(Expert, expert_id)
-        if expert is None or expert.lifecycle == "onboarding" or expert.blocked_reason is not None:
-            continue
-        if expert.user_id == user.id:
-            continue
-        out.append(Candidate(expert, await profile_of(session, expert)))
-    return out
+    experts = (await session.execute(
+        select(Expert)
+        .where(
+            Expert.lifecycle != "onboarding",
+            Expert.blocked_reason.is_(None),
+            Expert.user_id != user.id,
+        )
+        .order_by(Expert.created_at, Expert.id)
+    )).scalars().all()
+    return [Candidate(expert, await profile_of(session, expert)) for expert in experts]
 
 
 def _card(c: Candidate, reason: str, digest: str, chat_id: uuid.UUID | None = None) -> ExpertCard:
@@ -167,7 +167,7 @@ async def suggest(body: SuggestRequest, user: User = CurrentUser) -> ExpertCard 
 
 @router.get(EXPERT_SUGGESTIONS_PATH, response_model=ExpertCards)
 async def suggestions(user: User = CurrentUser) -> ExpertCards:
-    """The member's recent cards, newest first; experts no longer listed drop out."""
+    """The member's recent cards, newest first; ineligible experts drop out."""
     if not get_settings().app.expert_chats_enabled:
         return ExpertCards(cards=[])
     async with db_manager.session() as session:

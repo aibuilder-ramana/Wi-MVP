@@ -1,6 +1,6 @@
-"""The web chat's expert card (wi_expert/expert_chats/suggest.py): only listed
-experts, only when the pick says one fits, kept by the answer's digest so the
-history shows it again; any failure is no card."""
+"""The web chat's expert card (wi_expert/expert_chats/suggest.py): every
+finished real or dummy expert is considered, only a clear fit is shown, and
+the pick is kept by the answer's digest so history shows it again."""
 import uuid
 
 import pytest
@@ -23,7 +23,8 @@ ASKED = {"question": "My dog stopped eating since yesterday", "answer": "Here is
 def listed(live_db, client, monkeypatch):
     expert_id = _seed(live_db)
     monkeypatch.setattr(get_settings().app, "expert_chats_enabled", True)
-    monkeypatch.setattr(get_settings().app, "expert_directory_ids", str(expert_id))
+    # Matching is deliberately independent of the curated Experts menu.
+    monkeypatch.setattr(get_settings().app, "expert_directory_ids", "")
     sign_in(client, _consumer(live_db).id)
     return expert_id
 
@@ -69,9 +70,9 @@ def test_an_out_of_range_pick_is_no_card(live_db, client, listed, monkeypatch):
 
 
 @requires_db
-def test_nobody_listed_or_chats_off_means_no_model_call(live_db, client, listed, monkeypatch):
+def test_no_eligible_expert_or_chats_off_means_no_model_call(live_db, client, listed, monkeypatch):
     seen = _picks(monkeypatch, 1)
-    monkeypatch.setattr(get_settings().app, "expert_directory_ids", "")
+    live_db.sql("UPDATE experts SET blocked_reason = 'test block'")
     assert client.post(EXPERT_SUGGEST_PATH, json=ASKED).json() is None
     monkeypatch.setattr(get_settings().app, "expert_chats_enabled", False)
     assert client.post(EXPERT_SUGGEST_PATH, json=ASKED).json() is None
@@ -80,11 +81,23 @@ def test_nobody_listed_or_chats_off_means_no_model_call(live_db, client, listed,
 
 
 @requires_db
-def test_an_expert_no_longer_listed_drops_out_of_the_history(live_db, client, listed, monkeypatch):
+def test_an_expert_no_longer_eligible_drops_out_of_the_history(live_db, client, listed, monkeypatch):
     _picks(monkeypatch, 1)
     client.post(EXPERT_SUGGEST_PATH, json=ASKED)
-    monkeypatch.setattr(get_settings().app, "expert_directory_ids", "")
+    live_db.sql("UPDATE experts SET blocked_reason = 'test block'")
     assert client.get(EXPERT_SUGGESTIONS_PATH).json() == {"cards": []}
+
+
+@requires_db
+def test_matching_considers_finished_real_and_dummy_experts(live_db, client, listed, monkeypatch):
+    from wi_common.db.models import Expert
+
+    real_user = live_db.user(name="Real Account", phone_number="+918000000777")
+    live_db.add(Expert(user_id=real_user.id, market="IN", lifecycle="registered", first_name="Real",
+                       last_name="Expert", is_dummy=False))
+    seen = _picks(monkeypatch, 0, "")
+    assert client.post(EXPERT_SUGGEST_PATH, json=ASKED).json() is None
+    assert set(seen[0][1]) == {"Pedro Expert", "Real Expert"}
 
 
 async def test_a_failing_model_is_no_card(monkeypatch):

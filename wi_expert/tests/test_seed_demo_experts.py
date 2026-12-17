@@ -40,6 +40,7 @@ def test_seeding_twice_gives_the_same_demo_experts_ready_to_be_recommended(live_
     assert first == second and len(first) == len(seed_script.DEMOS) == 5
     experts = live_db.scalars(select(Expert))
     assert {e.lifecycle for e in experts} == {"silver"}
+    assert all(e.is_dummy for e in experts)
     assert all(e.profile["headline"].startswith("Demo expert") and "not a real person" in e.about_you["answer"]
                for e in experts)
     assert all(row.status == "confirmed" for row in live_db.scalars(select(ExpertExpertise)))

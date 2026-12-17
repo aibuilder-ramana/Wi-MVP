@@ -5,10 +5,11 @@
     POST /api/experts/{expert_id}/chats    open (or reuse) the chat with a first question
                                            (any finished expert: their public page starts chats too)
 
-Which experts are listed is EXPERT_DIRECTORY_IDS (expert ids, comma-separated),
-until the matching engine picks them. Everything after the first question is
-the real chat (/api/chats/...): stored messages, the expert's twin answering,
-the expert seeing the thread, and booking through the consultation flow.
+Which experts are listed in the Experts menu is EXPERT_DIRECTORY_IDS (expert
+ids, comma-separated). Proactive matching has its own all-experts candidate
+query. Everything after the first question is the real chat (/api/chats/...):
+stored messages, the expert's twin answering, the expert seeing the thread,
+and booking through the consultation flow.
 Behind EXPERT_CHATS_ENABLED like the rest of the chats. Never log the question.
 """
 import uuid
