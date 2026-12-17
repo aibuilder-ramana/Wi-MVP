@@ -13,6 +13,8 @@ import {
   Award,
   Bot,
   BotOff,
+  BriefcaseBusiness,
+  Calculator,
   Calendar,
   Check,
   CheckCheck,
@@ -25,6 +27,7 @@ import {
   FileText,
   Globe,
   Folder,
+  GraduationCap,
   IdCard,
   Info,
   Landmark,
@@ -46,6 +49,7 @@ import {
   PinOff,
   Plug,
   Plus,
+  Scale,
   Send,
   Settings,
   Smartphone,
@@ -101,6 +105,10 @@ export const AwardIcon = wi(Award);
 export const LockIcon = wi(Lock);
 export const UsersIcon = wi(Users);
 export const WalletIcon = wi(Wallet);
+export const BriefcaseIcon = wi(BriefcaseBusiness);
+export const CalculatorIcon = wi(Calculator);
+export const GraduationCapIcon = wi(GraduationCap);
+export const ScaleIcon = wi(Scale);
 
 // Twin training sources
 export const VideoIcon = wi(Video);

@@ -53,7 +53,7 @@ def guests_on(monkeypatch):
     app = get_settings().app
     monkeypatch.setattr(app, "google_signin_mode", "mock")
     monkeypatch.setattr(app, "env", "development")
-    monkeypatch.setattr(app, "guest_free_messages", 3)
+    monkeypatch.setattr(app, "guest_free_messages", 10)
     monkeypatch.setattr(app, "guest_accounts_per_ip", 3)
     return app
 
@@ -90,31 +90,31 @@ def test_with_no_free_messages_a_visitor_sees_the_chat_and_signs_in_to_send(live
     assert super_root == []                                  # nothing reached Wi, no guest account made
 
 
-def test_a_visitor_gets_three_free_messages_by_default():
+def test_a_visitor_gets_ten_free_messages_by_default():
     """Owner, 2026-12-16."""
     from wi_web_service.config import AppConfig
 
-    assert AppConfig.model_fields["guest_free_messages"].default == 3
+    assert AppConfig.model_fields["guest_free_messages"].default == 10
 
 
 @requires_db
 def test_a_visitor_gets_the_free_messages_then_must_sign_in(live_db, client, super_root, guests_on):  # noqa: F811
-    assert client.get("/api/chat/me").json() == {"kind": "visitor", "name": None, "free_left": 3, "has_whatsapp": False}
+    assert client.get("/api/chat/me").json() == {"kind": "visitor", "name": None, "free_left": 10, "has_whatsapp": False}
     assert client.get("/api/chat/messages").json() == {"messages": []}
 
     first = _send(client)
-    assert first.status_code == 200 and first.json()["free_left"] == 2
+    assert first.status_code == 200 and first.json()["free_left"] == 9
     assert client.cookies.get(guest.GUEST_COOKIE) and not client.cookies.get("wi_session")
     assert client.get("/api/chat/me").json()["kind"] == "guest"
-    assert [_send(client).json()["free_left"] for _ in range(2)] == [1, 0]
+    assert [_send(client).json()["free_left"] for _ in range(9)] == list(range(8, -1, -1))
 
     refused = _send(client)
     assert refused.status_code == 403 and refused.json()["detail"]["code"] == "sign_in_required"
     ids = _sent_as(super_root)
-    assert len(ids) == 3 and len(set(ids)) == 1        # one guest account, three answered messages
+    assert len(ids) == 10 and len(set(ids)) == 1       # one guest account, ten answered messages
 
     account = live_db.get(User, uuid.UUID(ids[0]))
-    assert account.preferences == {"guest": True, "guest_messages": 3}
+    assert account.preferences == {"guest": True, "guest_messages": 10}
     assert account.email is None and account.phone_number is None
 
 
