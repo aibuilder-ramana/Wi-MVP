@@ -106,3 +106,13 @@ def test_without_the_build_the_old_pages_are_served(tmp_path, monkeypatch):
     assert client.get("/", follow_redirects=False).headers["location"] == "/workspace"
     assert client.get("/connectors", follow_redirects=False).headers["location"] == "/workspace"
     assert client.get("/_next/static/app.js").status_code == 404
+
+
+def test_become_an_expert_is_one_address_for_everyone(build, visitor):
+    # Owner, 2026-12-17: /expert, open to anyone; the page works out where you are.
+    (build / "expert.html").write_text(_page("EXPERT"))
+    assert "EXPERT" in visitor.get("/expert").text
+    # The old address moves once, keeping Google's ?google=... answer.
+    old = visitor.get("/expert-signup?google=ok", follow_redirects=False)
+    assert (old.status_code, old.headers["location"]) == (301, "/expert?google=ok")
+    assert visitor.get("/expert-signup", follow_redirects=False).headers["location"] == "/expert"

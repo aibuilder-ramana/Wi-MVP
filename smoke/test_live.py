@@ -79,11 +79,11 @@ def test_internal_routes_refuse_anonymous_callers(http, name, method, path):
 
 def test_an_unknown_chat_link_goes_to_the_login(http):
     """GET /c/{token} asks wi-expert (private) through the gate: an unknown
-    token is a redirect to the login and no session. A 502 means the web
-    cannot reach wi-expert."""
+    token is a redirect to the user app's WhatsApp sign-in (since 2026-12-17)
+    and no session. A 502 means the web cannot reach wi-expert."""
     response = http.get(f"{URLS['web']}/c/smoke-not-a-real-token")
     assert response.status_code == 303, response.status_code
-    assert response.headers["location"] == "/experts/login"
+    assert response.headers["location"] == "/?signup=&next=%2Fexperts%2Fchats"
     assert "wi_session=" not in response.headers.get("set-cookie", "")
 
 
@@ -120,3 +120,10 @@ def test_whatsapp_webhook_handshake_refuses_a_wrong_verify_token(http):
 def test_api_docs_are_not_published(http, name, path):
     """They'd hand anyone a full map of every route (CASA / ZAP finding)."""
     assert http.get(f"{URLS[name]}{path}").status_code == 404
+
+
+def test_becoming_an_expert_is_one_address(http):
+    """Owner, 2026-12-17: /expert for everyone; the old /expert-signup moves there once."""
+    assert http.get(f"{URLS['web']}/expert", follow_redirects=False).status_code == 200
+    old = http.get(f"{URLS['web']}/expert-signup", follow_redirects=False)
+    assert (old.status_code, old.headers.get("location")) == (301, "/expert")

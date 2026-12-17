@@ -3,7 +3,7 @@ owner 2026-12-16), in the backend: after Google made the expert, the steps
 come in order - name and city, a CV or not, the links (searched by
 wi-super-root, then kept or edited), at least one expertise, the terms - and
 finishing keeps only the expertise the expert picked. No about-you and no
-prices. The browser side is wi_web_service/user_front app/expert-signup.
+prices. The browser side is wi_web_service/user_front app/expert.
 """
 import uuid
 from datetime import UTC, datetime

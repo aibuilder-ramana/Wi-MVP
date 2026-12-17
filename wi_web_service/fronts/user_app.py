@@ -29,7 +29,7 @@ router = APIRouter(tags=["user-front"])
 
 PAGES = {"": "index.html", "circle": "circle.html", "connectors": "connectors.html",
          "channels": "channels.html", "settings": "settings.html", "expert-chat": "expert-chat.html",
-         "expert-signup": "expert-signup.html"}
+         "expert": "expert.html"}
 _NEVER = ("api/", "auth/", "internal/", "experts/", "experts", "webhooks/", "mcp")
 
 
@@ -57,13 +57,21 @@ def home_for_visitor() -> Response | None:
     return expert_front._serve(PAGES[""], _root()) if available() else None
 
 
-@router.api_route("/expert-signup", methods=["GET", "HEAD"], include_in_schema=False)
-async def expert_signup_page(request: Request) -> Response:
-    """Expert sign-up (owner, 2026-12-16): open to anyone - a visitor verifies
-    their WhatsApp number here; a signed-in user skips that step."""
+@router.api_route("/expert", methods=["GET", "HEAD"], include_in_schema=False)
+async def become_an_expert_page(request: Request) -> Response:
+    """Become an expert (owner, 2026-12-17: one address, /expert): open to anyone.
+    The page works out where you are - a finished expert goes to the dashboard,
+    a started sign-up continues where it stopped, a visitor starts with the number."""
     if not available():
         return RedirectResponse("/")
-    return expert_front._serve(PAGES["expert-signup"], _root())
+    return expert_front._serve(PAGES["expert"], _root())
+
+
+@router.api_route("/expert-signup", methods=["GET", "HEAD"], include_in_schema=False)
+async def old_expert_signup(request: Request) -> Response:
+    """The old address: one redirect to /expert, keeping ?google=... from an older Google return."""
+    query = request.url.query
+    return RedirectResponse("/expert" + (f"?{query}" if query else ""), status_code=301)
 
 
 @router.api_route("/connectors", methods=["GET", "HEAD"], include_in_schema=False)

@@ -101,7 +101,7 @@ def test_the_public_config_is_public_and_never_cached(monkeypatch):
 
 
 def test_the_public_config_says_when_sign_up_is_in_the_user_app(monkeypatch):
-    # v3 (owner, 2026-12-17): the expert app sends signed-out people to /expert-signup.
+    # v3 (owner, 2026-12-17): the expert app sends signed-out people to /expert.
     app = get_settings().app
     monkeypatch.setattr(app, "expert_onboarding_v2_enabled", True)
     monkeypatch.setattr(app, "expert_onboarding_v3_enabled", True)
@@ -262,7 +262,7 @@ def test_v3_google_attaches_to_the_signed_in_account_and_returns_to_the_sign_up(
     start = signed.get("/auth/expert-google", params={"tz": "Asia/Kolkata", "mock_email": "asha@example.com"},
                        follow_redirects=False)
     back = signed.get(start.headers["location"], follow_redirects=False)
-    assert back.status_code == 303 and back.headers["location"] == "/expert-signup?google=ok"
+    assert back.status_code == 303 and back.headers["location"] == "/expert?google=ok"
     [connection] = live_db.scalars(select(GoogleConnection))
     assert connection.user_id == asha.id and GMAIL in connection.granted_scopes and CALENDAR in connection.granted_scopes
     body = _signin_body(expert)
@@ -273,7 +273,7 @@ def test_v3_google_attaches_to_the_signed_in_account_and_returns_to_the_sign_up(
 @requires_db
 def test_v3_without_a_session_goes_back_to_the_sign_up(client, live_db, v3, expert):  # noqa: F811
     start = client.get("/auth/expert-google", params={"tz": "Asia/Kolkata"}, follow_redirects=False)
-    assert start.status_code == 303 and start.headers["location"] == "/expert-signup"
+    assert start.status_code == 303 and start.headers["location"] == "/expert"
     assert expert.calls == []
 
 

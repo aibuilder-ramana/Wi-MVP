@@ -66,7 +66,7 @@ def test_the_message_from_the_number_typed_verifies_and_signs_this_browser_in(li
     run(verify_ref.handle("918000000041", started["ref"]))                  # Meta sends bare digits
 
     [(to, reply)] = whatsapp
-    assert to == "918000000041" and "Your number is verified" in reply and "/expert-signup#resume=" in reply
+    assert to == "918000000041" and "Your number is verified" in reply and "/expert#resume=" in reply
     done = _status(client)
     assert done == {"status": "verified", "phone": "••• ••• 0041"}
     me = client.get("/api/chat/me").json()

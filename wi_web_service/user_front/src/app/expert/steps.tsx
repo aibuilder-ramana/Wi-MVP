@@ -150,7 +150,9 @@ const STEP_DETAIL: Record<StepName, string> = {
 
 /** The left column on a wide screen: the four steps, or (before they start) what an expert gets. */
 function StepRail({ at }: { at: number }) {
-  if (at < 0) {
+  // The first screen a newcomer sees (the number step; /expert has no welcome screen) shows
+  // why experts join (#410's copy); from step 2 on, where you are in the sign-up.
+  if (at <= 0) {
     return (
       <aside className="hidden lg:sticky lg:top-10 lg:flex lg:flex-col lg:gap-6">
         <p className="m-0 text-[13px] font-medium text-text-muted">Turn your expertise into opportunity</p>

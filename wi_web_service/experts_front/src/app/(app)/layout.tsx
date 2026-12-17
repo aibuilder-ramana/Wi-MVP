@@ -6,7 +6,7 @@
 // navigation swaps the content and nothing else.
 //
 // Who may be here is decided once, here: signed out -> the user app's WhatsApp
-// sign-in, back to this page after; no expert side yet -> /expert-signup.
+// sign-in, back to this page after; no expert side yet -> /expert.
 import { useEffect, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
 import { Callout, Spinner } from "@/components/ui";

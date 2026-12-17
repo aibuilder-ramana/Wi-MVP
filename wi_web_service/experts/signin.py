@@ -63,7 +63,7 @@ SIGNIN_PATH = "/internal/experts/signin"
 # v3 (the sign-up canvas, owner 2026-12-16): Google connects to the account
 # already signed in with WhatsApp, asks for Gmail and Calendar, and the
 # person goes back to the sign-up page; the terms come at its end.
-V3_RETURN = "/expert-signup"
+V3_RETURN = "/expert"
 V3_SOURCES = ["gmail", "calendar"]
 GOOGLE_TIMEOUT_SECONDS = 30.0
 # A fake refresh token for mock mode: nothing ever sends it to Google.
@@ -77,7 +77,7 @@ router = APIRouter(tags=["auth"])
 class ExpertSigninConfigOut(BaseModel):
     onboarding_v2: bool
     signin_available: bool
-    # v3: sign-up lives in the user app (/expert-signup); the expert app sends people there.
+    # v3: sign-up lives in the user app (/expert); the expert app sends people there.
     onboarding_v3: bool = False
 
 

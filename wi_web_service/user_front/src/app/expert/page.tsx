@@ -1,5 +1,14 @@
 "use client";
-// Expert sign-up, step 1: verify the mobile number with the 6-digit code Wi
+// /expert (owner, 2026-12-17): the one address for becoming an expert. It works
+// out where you are and shows only that, once:
+//   a finished expert              -> the expert app's dashboard (/experts/me)
+//   signed in, sign-up started     -> the step you stopped at (the server's
+//                                     next_action: nothing done is asked again)
+//   signed in, not started         -> the first step you still need (Google, or
+//                                     straight past it when Gmail is connected)
+//   not signed in                  -> your number, with a WhatsApp code
+//
+// Step 1: verify the mobile number with the 6-digit code Wi
 // sends on WhatsApp - the same sign-in as the user app (owner, 2026-12-17:
 // "similar to the user, I need an OTP on my mobile which I verify on the
 // screen"; components/wi/WhatsAppSignUp.tsx, /auth/otp/request + verify).
@@ -7,7 +16,7 @@
 // someone already signed in with a number skips straight on. The steps after
 // (Google, profile, expertise, terms) follow in ./steps.tsx.
 import { useEffect, useState } from "react";
-import { CheckIcon, ClockIcon, LockIcon, Logo, SmartphoneIcon, SparkleIcon, UserIcon } from "@/components/ui";
+import { CheckIcon, LockIcon, SmartphoneIcon, Spinner } from "@/components/ui";
 import { isMember, useChatter } from "@/components/wi/ChatterContext";
 import { WhatsAppGlyph, primary } from "@/components/wi/PhoneField";
 import { WhatsAppSignUp } from "@/components/wi/WhatsAppSignUp";
@@ -16,54 +25,38 @@ import { Card, Check, ExpertSteps, Hint, Row, StepFrame } from "./steps";
 const DASHBOARD = "/experts/me";
 const PRIVACY = "https://getwi.app/privacy-policy.html";
 
-type Step = "welcome" | "phone" | "verified" | "expert";
+type Step = "where" | "phone" | "verified" | "expert";
 
-const go = (path: string) => {
-  window.location.assign(path);
-};
-
-export default function ExpertSignUp() {
+export default function BecomeAnExpert() {
   const { me } = useChatter();
-  const [step, setStep] = useState<Step>("welcome");
+  const [step, setStep] = useState<Step>("where");
   const [verifiedPhone, setVerifiedPhone] = useState("");
 
   // Back from Google (?google=ok|denied|failed): the expert steps.
   const [google] = useState<string | null>(() =>
     typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("google"));
-  useEffect(() => {
-    if (!google) return;
-    window.history.replaceState(null, "", window.location.pathname);
-    const later = window.setTimeout(() => setStep("expert"), 0);
-    return () => window.clearTimeout(later);
-  }, [google]);
 
-  const getStarted = () => {
-    if (me?.is_expert) return go(DASHBOARD);
-    if (isMember(me) && me?.has_whatsapp) return setStep("expert");   // a user already: no number step
-    setStep("phone");
-  };
+  // Where this person is, decided once when we know who they are.
+  useEffect(() => {
+    if (step !== "where" || me === null) return;
+    if (google) window.history.replaceState(null, "", window.location.pathname);
+    if (me.is_expert) {
+      window.location.replace(DASHBOARD);      // another app: a full load
+      return;
+    }
+    const next: Step = google || (isMember(me) && me.has_whatsapp) ? "expert" : "phone";
+    const later = window.setTimeout(() => setStep(next), 0);
+    return () => window.clearTimeout(later);
+  }, [me, step, google]);
 
   return (
     <div className="flex min-h-[calc(100dvh-52px)] justify-center px-4 py-8 sm:py-14 lg:px-12 lg:py-16">
       <div className="flex w-full max-w-[460px] flex-col lg:max-w-[880px]">
-        {step === "expert" && <ExpertSteps google={google} />}
-
-        {step === "welcome" && (
-          <StepFrame step={null} icon={<Logo size={26} />} title="Welcome to the Wi Expert Network"
-                     lead="Share what you know with people who need it. We're excited to have you onboard."
-                     footer={<button type="button" onClick={getStarted} className={primary}>
-                       {me?.is_expert ? "Go to your expert dashboard" : "Get started"}
-                     </button>}>
-            <Card title="3 simple steps">
-              <Row icon={<SmartphoneIcon size={18} />} title="Verify your mobile number" detail="A code on WhatsApp, then your email with Google" />
-              <div className="h-px bg-border-subtle" />
-              <Row icon={<UserIcon size={18} />} title="Review your public profile" detail="Your name, city and where people can find you" />
-              <div className="h-px bg-border-subtle" />
-              <Row icon={<SparkleIcon size={18} />} title="Confirm your expertise" detail="We suggest the areas; you keep the right ones" />
-            </Card>
-            <Hint icon={<ClockIcon size={15} />}>Takes about 3 minutes. You can stop and come back any time.</Hint>
-          </StepFrame>
+        {step === "where" && (
+          <div className="flex flex-1 items-center justify-center py-20"><Spinner size={22} className="text-text-muted" /></div>
         )}
+
+        {step === "expert" && <ExpertSteps google={google} />}
 
         {step === "phone" && (
           <StepFrame step="Verify" icon={<SmartphoneIcon size={20} />} title="Your mobile number"
