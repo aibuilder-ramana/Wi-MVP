@@ -8,8 +8,7 @@ from sqlalchemy import func, select
 
 from wi_common.db.models import User
 from wi_common.db.session import db_manager
-
-from ..auth.session import CurrentUser
+from wi_web_service.auth.session import CurrentUser
 
 router = APIRouter(prefix="/api/me/invite", tags=["invite"])
 

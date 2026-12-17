@@ -5,7 +5,7 @@ and runs there, so /app is first on sys.path: a folder /app/<name> hides
 the library <name> for every `import <name>` in the container. Live
 2026-12-04: wi_web_service/mcp/ hid the MCP SDK, and wi-web-service failed
 to start with "No module named 'mcp.server.auth'" - tests passed because
-locally the folder sits under wi_web_service/. Hence wi_web_service/mcp_connector/.
+locally the folder sits under wi_web_service/. Hence wi_web_service/connectors/claude_mcp/.
 """
 import importlib.metadata
 import re

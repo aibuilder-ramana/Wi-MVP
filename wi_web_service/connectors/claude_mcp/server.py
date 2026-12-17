@@ -37,14 +37,13 @@ from starlette.routing import BaseRoute, Match
 from starlette.types import Receive, Scope, Send
 
 from wi_common.security.service_auth import service_headers
+from wi_web_service.config import get_settings
+from wi_web_service.connectors.claude_mcp import tokens, widgets
+from wi_web_service.connectors.claude_mcp.consent import ConsentRoutes
+from wi_web_service.connectors.claude_mcp.persona import Need, Persona, known_fields, render_need, render_persona
+from wi_web_service.connectors.claude_mcp.provider import SCOPE, WiOAuthProvider
 
-from ..config import get_settings
-from . import tokens, widgets
-from .consent import ConsentRoutes
-from .persona import Need, Persona, known_fields, render_need, render_persona
-from .provider import SCOPE, WiOAuthProvider
-
-logger = logging.getLogger("wi_web_service.mcp_connector")
+logger = logging.getLogger("wi_web_service.connectors.claude_mcp")
 
 INSTRUCTIONS = (
     "Wi finds people a Wi Expert - a real professional they can chat with and book a call with on Wi. Use "

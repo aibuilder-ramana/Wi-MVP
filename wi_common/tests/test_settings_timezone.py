@@ -3,7 +3,7 @@ import pytest
 from fastapi import HTTPException
 
 from wi_web_service.api.settings import check_timezone
-from wi_web_service.app_ui import render_settings_page
+from wi_web_service.legacy.app_ui import render_settings_page
 
 
 @pytest.mark.parametrize("zone", ["Asia/Kolkata", "America/New_York", None])

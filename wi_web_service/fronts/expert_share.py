@@ -19,15 +19,15 @@ import re
 import uuid
 from html import escape
 from pathlib import Path
+from typing import Any
 
 import httpx
 
 from wi_common.security.service_auth import service_headers
+from wi_web_service.config import get_settings
+from wi_web_service.experts.gate.proxy import CONNECT_SECONDS, get_client
 
-from .config import get_settings
-from .expert_gate.proxy import CONNECT_SECONDS, get_client
-
-logger = logging.getLogger("wi_web_service.expert_share")
+logger = logging.getLogger("wi_web_service.fronts.expert_share")
 
 _TIMEOUT = httpx.Timeout(connect=CONNECT_SECONDS, read=4.0, write=4.0, pool=CONNECT_SECONDS)
 _TITLE = re.compile(r"<title>.*?</title>", re.S)
@@ -39,7 +39,7 @@ def _site() -> str:
     return get_settings().mcp.public_url.rstrip("/")
 
 
-async def _profile(expert_id: str) -> dict | None:
+async def _profile(expert_id: str) -> dict[str, Any] | None:
     try:
         uuid.UUID(expert_id)
     except ValueError:
@@ -56,7 +56,7 @@ async def _profile(expert_id: str) -> dict | None:
     return profile if isinstance(profile, dict) else None
 
 
-def card(expert_id: str, profile: dict) -> tuple[str, str, str]:
+def card(expert_id: str, profile: dict[str, Any]) -> tuple[str, str, str]:
     """(title, description, image URL) for one expert."""
     name = str(profile.get("name") or "A Wi expert")
     headline = str(profile.get("headline") or "")
@@ -72,7 +72,7 @@ def card(expert_id: str, profile: dict) -> tuple[str, str, str]:
     return title[:120], description[:200], image
 
 
-def with_card(html: str, expert_id: str, profile: dict) -> str:
+def with_card(html: str, expert_id: str, profile: dict[str, Any]) -> str:
     title, description, image = card(expert_id, profile)
     url = f"{_site()}/experts/p/{expert_id}"
     t, d, i, u = escape(title), escape(description), escape(image), escape(url)

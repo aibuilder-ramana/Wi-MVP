@@ -25,7 +25,7 @@ dependencies = [
     # Résumé text, extracted in-process (expert_onboarding/resume.py).
     "pypdf>=5.0.0",
     "defusedxml>=0.7.1",
-    # The Claude connector (wi_web_service/mcp_connector): MCP server + OAuth. 2.x API (MCPServer).
+    # The Claude connector (wi_web_service/connectors/claude_mcp): MCP server + OAuth. 2.x API (MCPServer).
     "mcp>=2.3.0,<3",
 ]
 
@@ -39,8 +39,13 @@ packages = [
     "wi_web_service.auth",
     "wi_web_service.circle",
     "wi_web_service.config",
-    "wi_web_service.expert_gate",
-    "wi_web_service.mcp_connector",
+    "wi_web_service.connectors",
+    "wi_web_service.connectors.claude_mcp",
+    "wi_web_service.experts",
+    "wi_web_service.experts.gate",
+    "wi_web_service.fronts",
+    "wi_web_service.legacy",
+    "wi_web_service.security",
 ]
 
 [tool.setuptools.package-dir]

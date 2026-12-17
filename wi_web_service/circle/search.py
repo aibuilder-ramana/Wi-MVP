@@ -14,8 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from wi_common.db.models import ExpertisePerson, ExpertiseTopic
-
-from .constants import CIRCLE_META, RELATIONSHIP_TYPE_LABEL, circle_for_person
+from wi_web_service.circle.constants import CIRCLE_META, RELATIONSHIP_TYPE_LABEL, circle_for_person
 
 _GROUP_WORDS = {
     "family": "family", "relatives": "family",

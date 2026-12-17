@@ -20,7 +20,7 @@ import jwt
 from cryptography.fernet import Fernet, InvalidToken
 from jwt import PyJWTError
 
-from ..config import get_settings
+from wi_web_service.config import get_settings
 
 ALGORITHM = "HS256"
 Kind = Literal["access", "refresh"]

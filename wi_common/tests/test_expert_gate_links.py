@@ -1,4 +1,4 @@
-"""GET /c/{token} end to end: the web's gate (wi_web_service/expert_gate/links.py,
+"""GET /c/{token} end to end: the web's gate (wi_web_service/experts/gate/links.py,
 which issues the session) in front of the real wi-expert app (which owns the
 link and answers the lookup), against a disposable Postgres. Before S04 these
 ran against the web's own copy of the chat code; now the only way a link
@@ -25,7 +25,7 @@ from wi_expert.tests.test_expert_chats_open import QUESTION, _consumer, _seed, s
 from wi_web_service import main
 from wi_web_service.auth import session as web_session
 from wi_web_service.config import get_settings
-from wi_web_service.expert_gate import links, use_client
+from wi_web_service.experts.gate import links, use_client
 
 TOKEN = "gate-links-test-service-token"  # noqa: S105 - a test value
 SERVICE = {"X-Service-Token": TOKEN}

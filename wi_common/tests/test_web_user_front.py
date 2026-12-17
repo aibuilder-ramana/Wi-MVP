@@ -1,4 +1,4 @@
-"""The Wi web app for users served at the site root (wi_web_service/user_front.py).
+"""The Wi web app for users served at the site root (wi_web_service/fronts/user_app.py).
 
 No database: the export is a temporary directory and sign-in is faked. With
 the build there, a signed-in user gets the new app at /, /circle,
@@ -10,7 +10,8 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from wi_web_service import main, user_front
+from wi_web_service import main
+from wi_web_service.fronts import user_app as user_front
 
 PAGES = {"/": "HOME", "/circle": "CIRCLE", "/connectors": "CONNECTORS", "/channels": "CHANNELS", "/settings": "SETTINGS",
          "/expert-chat": "EXPERTCHAT"}

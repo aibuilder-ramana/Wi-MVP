@@ -1,4 +1,4 @@
-"""wi-web-service's strict script CSP (wi_web_service/csp.py): per-response
+"""wi-web-service's strict script CSP (wi_web_service/security/csp.py): per-response
 nonce, no 'unsafe-inline' for scripts, inline handlers moved to data-on*,
 and headers (including repeated Set-Cookie) preserved."""
 import re
@@ -11,7 +11,7 @@ from fastapi import FastAPI
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.testclient import TestClient
 
-from wi_web_service.csp import StrictCSPMiddleware, harden_html
+from wi_web_service.security.csp import StrictCSPMiddleware, harden_html
 
 PAGE = """<!doctype html><html><head><title>t</title></head><body>
 <button onclick="sendCode()">Send</button>

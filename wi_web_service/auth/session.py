@@ -16,8 +16,7 @@ from sqlalchemy import select
 from wi_common.db.models import User
 from wi_common.db.session import db_manager
 from wi_common.security.session import JWT_ALGORITHM, signed_in_row
-
-from ..config import get_settings
+from wi_web_service.config import get_settings
 
 SESSION_COOKIE = "wi_session"
 

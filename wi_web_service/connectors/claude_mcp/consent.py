@@ -23,13 +23,12 @@ from starlette.responses import HTMLResponse, JSONResponse, Response
 
 from wi_common.db.session import db_manager
 from wi_common.utils.phone import find_user_by_phone
+from wi_web_service.auth import otp
+from wi_web_service.auth.session import get_signed_in_user_or_none, issue_session_cookie
+from wi_web_service.config import get_settings
+from wi_web_service.connectors.claude_mcp.provider import WiOAuthProvider
 
-from ..auth import otp
-from ..auth.session import get_signed_in_user_or_none, issue_session_cookie
-from ..config import get_settings
-from .provider import WiOAuthProvider
-
-logger = logging.getLogger("wi_web_service.mcp_connector.consent")
+logger = logging.getLogger("wi_web_service.connectors.claude_mcp.consent")
 
 # What the Allow page says the connection does - and doesn't.
 DOES = "Wi finds you the right expert for what you're working on: a real professional you can chat with or book a call with."

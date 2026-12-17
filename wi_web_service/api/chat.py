@@ -31,11 +31,10 @@ from wi_common.db.models import Expert, User
 from wi_common.db.session import db_manager
 from wi_common.security.gate import NO_EXPERT_YET
 from wi_common.security.service_auth import service_headers
-
-from ..auth import guest, rate_limit
-from ..auth.session import get_signed_in_user_or_none
-from ..config import get_settings
-from ..expert_gate import suggest as expert_cards
+from wi_web_service.auth import guest, rate_limit
+from wi_web_service.auth.session import get_signed_in_user_or_none
+from wi_web_service.config import get_settings
+from wi_web_service.experts.gate import suggest as expert_cards
 
 router = APIRouter(prefix="/api/chat", tags=["chat"])
 logger = logging.getLogger("wi_web_service.api.chat")

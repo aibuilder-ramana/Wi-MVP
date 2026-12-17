@@ -40,13 +40,12 @@ from llm_gateway.telemetry import current_trace_id
 from wi_common.db.models import User
 from wi_common.security.gate import REQUEST_ID_HEADER, USER_ID_HEADER
 from wi_common.security.service_auth import SERVICE_TOKEN_HEADER, service_headers
+from wi_web_service.auth.session import SESSION_COOKIE, get_current_user, get_signed_in_user_or_none
+from wi_web_service.config import get_settings
+from wi_web_service.experts.gate.demo_inbox import DEMO_AS_COOKIE, acting_user
+from wi_web_service.experts.gate.table import ROUTES, Auth, GateRoute, Mark, match_order
 
-from ..auth.session import SESSION_COOKIE, get_current_user, get_signed_in_user_or_none
-from ..config import get_settings
-from .demo_inbox import DEMO_AS_COOKIE, acting_user
-from .table import ROUTES, Auth, GateRoute, Mark, match_order
-
-logger = logging.getLogger("wi_web_service.expert_gate")
+logger = logging.getLogger("wi_web_service.experts.gate")
 
 _REQUEST_HEADERS = frozenset({
     "accept", "accept-language", "content-type", "content-length", "user-agent",

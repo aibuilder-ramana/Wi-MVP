@@ -16,10 +16,9 @@ from fastapi import HTTPException, Request, Response
 
 from wi_common.db.session import db_manager
 from wi_common.utils.phone import find_user_by_phone, normalize_phone_number
-
-from . import guest, invites
-from .merge import merge_accounts
-from .session import issue_session_cookie
+from wi_web_service.auth import guest, invites
+from wi_web_service.auth.merge import merge_accounts
+from wi_web_service.auth.session import issue_session_cookie
 
 logger = logging.getLogger("wi_web_service.auth.phone_signin")
 

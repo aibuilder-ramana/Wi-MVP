@@ -23,7 +23,7 @@ redirect: it is returned as it is, never followed).
 A test (wi_common/tests/test_expert_gate.py) compares this table with the
 routes wi-expert serves: a new expert route that is not added here fails CI.
 Not in the table, on purpose: GET /c/{token} (the gate's own session issuing,
-links.py here), the /experts front and the demo of wi_web_service.expert.
+links.py here), the /experts front and the demo of wi_web_service.experts.whatsapp_pages.
 """
 from dataclasses import dataclass
 from enum import StrEnum

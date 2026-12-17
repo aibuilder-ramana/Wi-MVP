@@ -11,8 +11,7 @@ from typing import Optional
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from wi_common.utils.phone import count_active_users, find_user_by_invite_code
-
-from ..config import get_settings
+from wi_web_service.config import get_settings
 
 
 class SignupNotAllowed(Exception):

@@ -21,10 +21,9 @@ from wi_common.security.gate import (
     answer_digest,
 )
 from wi_common.security.service_auth import service_headers
+from wi_web_service.experts.gate.proxy import CONNECT_SECONDS, get_client
 
-from .proxy import CONNECT_SECONDS, get_client
-
-logger = logging.getLogger("wi_web_service.expert_gate.suggest")
+logger = logging.getLogger("wi_web_service.experts.gate.suggest")
 
 # One small model call on wi-expert; the answer is already written, so the card waits at most this long.
 _SUGGEST_TIMEOUT = httpx.Timeout(connect=CONNECT_SECONDS, read=12.0, write=10.0, pool=CONNECT_SECONDS)

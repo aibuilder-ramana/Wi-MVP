@@ -36,11 +36,10 @@ from wi_common.db.models import ExpertChat
 from wi_common.db.session import db_manager
 from wi_common.security.gate import RESOLVE_LINK_PATH, ChatLinkRequest, ChatLinkResolution
 from wi_common.security.service_auth import service_headers
+from wi_web_service.auth.session import issue_session_cookie
+from wi_web_service.experts.gate.proxy import CONNECT_SECONDS, get_client
 
-from ..auth.session import issue_session_cookie
-from .proxy import CONNECT_SECONDS, get_client
-
-logger = logging.getLogger("wi_web_service.expert_gate")
+logger = logging.getLogger("wi_web_service.experts.gate")
 
 router = APIRouter(tags=["expert-chats-links"])
 

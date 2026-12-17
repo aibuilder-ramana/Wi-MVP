@@ -49,12 +49,11 @@ from wi_common.db.models import GoogleConnection, User, UserStatus
 from wi_common.db.session import db_manager
 from wi_common.google import GoogleProfile
 from wi_common.utils.phone import count_active_users, generate_unique_invite_code
-
-from ..config import get_settings
-from . import guest, store
-from .merge import merge_accounts
-from .oauth import oauth_manager
-from .session import issue_session_cookie
+from wi_web_service.auth import guest, store
+from wi_web_service.auth.merge import merge_accounts
+from wi_web_service.auth.oauth import oauth_manager
+from wi_web_service.auth.session import issue_session_cookie
+from wi_web_service.config import get_settings
 
 logger = logging.getLogger("wi_web_service.auth.google_signin")
 

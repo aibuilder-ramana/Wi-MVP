@@ -1,10 +1,10 @@
-"""The app pages render from wi_web_service/pages/: every @@marker@@ filled,
+"""The app pages render from wi_web_service/legacy/pages/: every @@marker@@ filled,
 one shared escapeHtml, and the right sidebar item highlighted."""
 import re
 
 import pytest
 
-from wi_web_service import app_ui
+from wi_web_service.legacy import app_ui
 
 SIGNED_IN = {
     "settings": app_ui.render_settings_page, "workspace": app_ui.render_workspace_page,
@@ -70,7 +70,7 @@ def test_whatsapp_opens_the_app_on_a_phone_and_shows_a_qr_on_a_computer():
 
 def test_the_qr_library_is_served_by_wi_and_makes_no_requests():
     from pathlib import Path
-    js = (Path(app_ui.__file__).parent / "static" / "vendor" / "qrcode-generator-1.4.4.js").read_text()
+    js = (Path(app_ui.__file__).parent.parent / "static" / "vendor" / "qrcode-generator-1.4.4.js").read_text()
     assert "Kazuhiko Arase" in js and "MIT license" in js
     for risky in ("XMLHttpRequest", "fetch(", "eval(", "new Function"):
         assert risky not in js
@@ -91,7 +91,7 @@ def test_chatgpt_goes_to_the_listing_or_shows_the_connector_address():
 
 def test_the_brand_logos_are_plain_svg():
     from pathlib import Path
-    folder = Path(app_ui.__file__).parent / "static" / "brands"
+    folder = Path(app_ui.__file__).parent.parent / "static" / "brands"
     for name in ("chatgpt", "whatsapp", "google"):
         svg = (folder / f"{name}.svg").read_text()
         assert svg.startswith("<svg fill=") and "<script" not in svg and "href" not in svg

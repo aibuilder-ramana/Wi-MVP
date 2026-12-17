@@ -36,9 +36,8 @@ from wi_common.db.session import db_manager
 from wi_common.security.session import JWT_ALGORITHM
 from wi_common.utils.phone import find_or_create_user_by_phone, find_user_by_phone, generate_unique_invite_code
 from wi_common.utils.timezones import e164, phone_timezone
-
-from ..config import get_settings
-from . import rate_limit
+from wi_web_service.auth import rate_limit
+from wi_web_service.config import get_settings
 
 logger = logging.getLogger("wi_web_service.auth.guest")
 

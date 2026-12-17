@@ -25,39 +25,40 @@ from wi_common.security.whatsapp_signing import expires_at as whatsapp_token_exp
 from wi_common.security.whatsapp_signing import verify_token as verify_whatsapp_token
 from wi_common.utils.logging import configure_logging
 from wi_common.utils.phone import find_user_by_phone, normalize_phone_number
-
-from . import app_ui, ui, user_front
-from .api.chat import router as chat_router
-from .api.circle import router as circle_router
-from .api.google_connected import notify_google_connected, register_gmail_watch
-from .api.invite import router as invite_router
-from .api.ops import router as ops_router
-from .api.settings import router as settings_router
-from .api.usage import router as usage_router
-from .api.waitlist import router as waitlist_router
-from .api.whatsapp_number import router as whatsapp_number_router
-from .api.whatsapp_verify import router as whatsapp_verify_router
-from .api.workspace import router as workspace_router
-from .auth import expert_signin, google_signin, guest, invites, oauth, otp, phone_signin, rate_limit, store, swiggy_oauth
-from .auth.expert_signin import router as expert_signin_router
-from .auth.google_signin import router as google_signin_router
-from .auth.merge import merge_accounts
-from .auth.oauth import AVAILABLE_SOURCES
-from .auth.session import (
+from wi_web_service.api.chat import router as chat_router
+from wi_web_service.api.circle import router as circle_router
+from wi_web_service.api.google_connected import notify_google_connected, register_gmail_watch
+from wi_web_service.api.invite import router as invite_router
+from wi_web_service.api.ops import router as ops_router
+from wi_web_service.api.settings import router as settings_router
+from wi_web_service.api.usage import router as usage_router
+from wi_web_service.api.waitlist import router as waitlist_router
+from wi_web_service.api.whatsapp_number import router as whatsapp_number_router
+from wi_web_service.api.whatsapp_verify import router as whatsapp_verify_router
+from wi_web_service.api.workspace import router as workspace_router
+from wi_web_service.auth import google_signin, guest, invites, oauth, otp, phone_signin, rate_limit, store, swiggy_oauth
+from wi_web_service.auth.google_signin import router as google_signin_router
+from wi_web_service.auth.merge import merge_accounts
+from wi_web_service.auth.oauth import AVAILABLE_SOURCES
+from wi_web_service.auth.session import (
     CurrentUser,
     clear_session_cookie,
     get_signed_in_user_or_none,
     issue_session_cookie,
     revoke_sessions,
 )
-from .config import get_settings
-from .csp import StrictCSPMiddleware
-from .expert import router as expert_router
-from .expert_front import router as expert_front_router
-from .expert_gate import close_client as close_expert_gate_client
-from .expert_gate import install_gate as install_expert_gate
-from .expert_gate.demo_inbox import router as demo_inbox_router
-from .expert_gate.links import router as expert_chat_links_router
+from wi_web_service.config import get_settings
+from wi_web_service.experts import signin as expert_signin
+from wi_web_service.experts.gate import close_client as close_expert_gate_client
+from wi_web_service.experts.gate import install_gate as install_expert_gate
+from wi_web_service.experts.gate.demo_inbox import router as demo_inbox_router
+from wi_web_service.experts.gate.links import router as expert_chat_links_router
+from wi_web_service.experts.signin import router as expert_signin_router
+from wi_web_service.experts.whatsapp_pages import router as expert_router
+from wi_web_service.fronts import user_app as user_front
+from wi_web_service.fronts.expert_app import router as expert_front_router
+from wi_web_service.legacy import app_ui, ui
+from wi_web_service.security.csp import StrictCSPMiddleware
 
 configure_logging("wi-web-service")
 init_error_tracking("wi-web-service")  # Sentry - off until SENTRY_DSN is set
@@ -68,7 +69,7 @@ logger = logging.getLogger("wi_web_service")
 # The Claude connector (mcp_connector/): its own host, off unless MCP_ENABLED.
 _mcp_server = None
 if get_settings().mcp.enabled:
-    from .mcp_connector.server import build_app as build_mcp_app
+    from wi_web_service.connectors.claude_mcp.server import build_app as build_mcp_app
 
     _mcp_server, _mcp_app = build_mcp_app()
 
@@ -170,7 +171,7 @@ app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), na
 if _mcp_server is not None:
     # The connector's own paths on its host (MCP_PUBLIC_URL) go to it, first;
     # every other path there is the web app as before.
-    from .mcp_connector.server import ConnectorPaths
+    from wi_web_service.connectors.claude_mcp.server import ConnectorPaths
 
     app.router.routes.insert(0, ConnectorPaths(get_settings().mcp.host, _mcp_app))
 

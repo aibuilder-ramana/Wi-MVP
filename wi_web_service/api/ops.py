@@ -22,9 +22,8 @@ from sqlalchemy import text
 from wi_common.db.session import db_manager
 from wi_common.security.service_auth import require_service_token, service_headers
 from wi_common.utils.phone import NATIONAL_NUMBER_LENGTH, phone_digits
-
-from ..config import get_settings
-from .account_deletion import AccountDeletionFailed, delete_account
+from wi_web_service.api.account_deletion import AccountDeletionFailed, delete_account
+from wi_web_service.config import get_settings
 
 logger = logging.getLogger("wi_web_service.ops")
 

@@ -27,9 +27,8 @@ from sqlalchemy import select
 
 from wi_common.db.models import Expert, User
 from wi_common.db.session import db_manager
-
-from ..auth.session import get_current_user
-from ..config import get_settings
+from wi_web_service.auth.session import get_current_user
+from wi_web_service.config import get_settings
 
 logger = logging.getLogger("wi_web_service.demo_inbox")
 

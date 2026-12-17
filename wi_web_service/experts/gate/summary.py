@@ -15,10 +15,9 @@ from pydantic import ValidationError
 from llm_gateway.telemetry import current_trace_id
 from wi_common.security.gate import EXPERT_SUMMARY_PATH, REQUEST_ID_HEADER, USER_ID_HEADER, ExpertSummary
 from wi_common.security.service_auth import service_headers
+from wi_web_service.experts.gate.proxy import CONNECT_SECONDS, get_client
 
-from .proxy import CONNECT_SECONDS, get_client
-
-logger = logging.getLogger("wi_web_service.expert_gate")
+logger = logging.getLogger("wi_web_service.experts.gate")
 
 _TIMEOUT = httpx.Timeout(connect=CONNECT_SECONDS, read=10.0, write=10.0, pool=CONNECT_SECONDS)
 

@@ -20,9 +20,8 @@ from datetime import UTC, datetime, timedelta
 
 from wi_common.utils.phone import normalize_phone_number
 from wi_meta import MetaWhatsAppClient, MetaWhatsAppConfig, Sent
-
-from . import store
-from .rate_limit import check_and_increment
+from wi_web_service.auth import store
+from wi_web_service.auth.rate_limit import check_and_increment
 
 logger = logging.getLogger("wi_web_service.otp")
 
