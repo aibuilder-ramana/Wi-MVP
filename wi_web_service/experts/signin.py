@@ -179,6 +179,10 @@ async def _store_user(profile: GoogleProfile, encrypted_refresh_token: str,
         if user is None:
             raise TooManyUsers
         user.last_login_at = datetime.now(UTC)
+        # The same as connecting Google in the user app: name, photo and email on the account,
+        # so the user view shows them too (not only the expert profile).
+        google_connections.apply_google_identity(user, profile.email.strip().casefold(),
+                                                 profile.name, profile.picture)
         connection, _ = await google_connections._upsert_connection(  # noqa: SLF001 - reused in place of complete_connection
             session, user.id, profile, encrypted_refresh_token, scopes, merge_scopes=True,
         )

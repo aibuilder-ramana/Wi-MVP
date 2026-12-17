@@ -10,7 +10,6 @@ import {
   HamburgerIcon,
   Wordmark,
   LogInIcon,
-  LogOutIcon,
   PanelLeftCloseIcon,
   PanelLeftOpenIcon,
   MessageCircleIcon,
@@ -23,6 +22,7 @@ import {
 } from "@/components/ui";
 import { signOut, type ChatMe } from "@/lib/api/wi";
 import { SignUpDialog, nextAfterSignUp, openSignUp } from "./WhatsAppSignUp";
+import { AccountChip, ViewSwitch as MenuViewSwitch } from "./Account";
 import { EXPERT_CHATS_CHANGED, expertChatHref, getExpertChats, type ExpertChatSummary } from "@/lib/api/experts";
 import { ChatterProvider, isMember, useChatter } from "./ChatterContext";
 import { ChatStoreProvider } from "./ChatStore";
@@ -41,11 +41,6 @@ const NAV = [
 function isActive(pathname: string, href: string): boolean {
   const here = pathname.replace(/\/$/, "") || "/";
   return href === "/" ? here === "/" : here === href || here.startsWith(`${href}/`);
-}
-
-function initialsOf(name: string | null | undefined): string {
-  const parts = (name ?? "").trim().split(/\s+/).filter(Boolean);
-  return (parts.length ? parts.slice(0, 2).map((p) => p[0]) : ["W"]).join("").toUpperCase();
 }
 
 const TITLES: Record<string, string> = {
@@ -276,44 +271,25 @@ function Menu({
           {/* The owner's demo-expert inbox (owner, 2026-12-17): only the server's owners get it. */}
           {demoInbox && <NavRow href="/experts/demo-inbox" label="Demo inbox" Icon={InboxIcon} collapsed={collapsed} external />}
           {/* Expert view / User view (owner, 2026-12-16): the expert app is another app, so a full load. */}
+          {/* An expert switches with User | Expert at the bottom (collapsed: this icon); everyone else can become one. */}
           {me?.is_expert ? (
-            <NavRow href="/experts/me" label="Expert view" Icon={AwardIcon} collapsed={collapsed} external />
+            collapsed && <NavRow href="/experts/me" label="Expert view" Icon={AwardIcon} collapsed={collapsed} external />
           ) : (
             <NavRow href="/expert" label="Become an expert" Icon={AwardIcon} collapsed={collapsed} onNavigate={onNavigate} />
           )}
         </ul>
       )}
 
+      {/* The bottom of the menu, the same in the expert app (Account.tsx): User | Expert, then the account. */}
+      {member && me?.is_expert && !collapsed && <MenuViewSwitch active="user" />}
       {me && !member ? (
         <SignInBox collapsed={collapsed} freeLeft={me.free_left} />
       ) : (
-        <div
-          className={cn(
-            "flex items-center gap-2.5 rounded-md",
-            collapsed ? "flex-col" : "h-11 border border-border-subtle bg-surface-card pl-2 pr-0.5",
-          )}
-        >
-          <span
-            title={collapsed ? me?.name || "You" : undefined}
-            className="flex size-6 shrink-0 items-center justify-center rounded-pill bg-surface-sunk text-[10.5px] font-semibold text-text-secondary"
-          >
-            {initialsOf(me?.name)}
-          </span>
-          {!collapsed && <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-ink">{me?.name || "You"}</span>}
-          <button
-            type="button"
-            aria-label="Sign out"
-            title="Sign out"
-            onClick={async () => {
-              await signOut();
-              // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- a wi_web_service page, not part of this app
-              window.location.href = "/"; // back to the chat page, signed out (Sign in at the top)
-            }}
-            className="flex size-9 items-center justify-center rounded-md text-text-secondary hover:bg-surface-sunk hover:text-ink"
-          >
-            <LogOutIcon size={15} />
-          </button>
-        </div>
+        <AccountChip person={me} collapsed={collapsed} onSignOut={async () => {
+          await signOut();
+          // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- a wi_web_service page, not part of this app
+          window.location.href = "/"; // back to the chat page, signed out (Sign in at the top)
+        }} />
       )}
     </nav>
   );

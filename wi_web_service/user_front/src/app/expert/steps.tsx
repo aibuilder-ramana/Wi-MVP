@@ -310,11 +310,13 @@ function GoogleStep({ result, onDone }: { result: string | null; onDone: () => v
 
 function LinkedInStep({ expert, onDone }: { expert: Expert; onDone: (e: Expert) => void }) {
   // Owner, 2026-12-18: we find their LinkedIn - a link in the CV, else one LinkedIn-only search
-  // ranked against the CV - and they confirm it with one tap. Never an invented address.
+  // ranked against the CV. Every likely profile shows at once (owner, 2026-12-18); they pick
+  // theirs, or say none. Never an invented address.
   const asked = useRef(false);
   const [guessing, setGuessing] = useState(!expert.onboarding?.linkedin_guessed);
   const [candidates, setCandidates] = useState<LinkedInCandidate[]>(expert.onboarding?.linkedin_candidates ?? []);
-  const [at, setAt] = useState(0);
+  const [picked, setPicked] = useState("");
+  const [noneOfThese, setNoneOfThese] = useState(false);
   const [url, setUrl] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -323,7 +325,11 @@ function LinkedInStep({ expert, onDone }: { expert: Expert; onDone: (e: Expert) 
     if (!guessing || asked.current) return;
     asked.current = true;
     void call<Expert>("/api/me/expert/linkedin/guess", json("POST")).then((r) => {
-      if (r.ok) setCandidates(r.data.onboarding?.linkedin_candidates ?? []);
+      if (r.ok) {
+        const found = r.data.onboarding?.linkedin_candidates ?? [];
+        setCandidates(found);
+        if (found.length === 1) setPicked(found[0].url);
+      }
       setGuessing(false);
     });
   }, [guessing]);
@@ -356,31 +362,30 @@ function LinkedInStep({ expert, onDone }: { expert: Expert; onDone: (e: Expert) 
     );
   }
 
-  const candidate = candidates[at];
-  if (candidate) {
+  const chosen = candidates.find((c) => c.url === picked);
+  if (candidates.length && !noneOfThese) {
+    const one = candidates.length === 1;
+    const fromCv = candidates.every((c) => c.source === "cv");
     return (
-      <StepFrame step="Profile" icon={<LinkIcon size={20} />} title="Is this your LinkedIn?"
-                 lead={candidate.source === "cv" ? "We found it in your CV." : "We found it from the details in your CV and your name."}
+      <StepFrame step="Profile" icon={<LinkIcon size={20} />} title={one ? "Is this your LinkedIn?" : "Which one is you?"}
+                 lead={fromCv ? "We found it in your CV."
+                   : one ? "We found it from the details in your CV and your name."
+                   : `We found ${candidates.length} LinkedIn profiles that match your CV. Pick yours.`}
                  footer={<>
-                   <button type="button" disabled={busy} onClick={() => void save(true, candidate.url, candidate.source === "cv" ? "cv" : "picked")} className={primary}>
-                     {busy ? <Spinner size={16} /> : "Yes, that's me"}
+                   <button type="button" disabled={busy || !chosen}
+                           onClick={() => chosen && void save(true, chosen.url, chosen.source === "cv" ? "cv" : "picked")} className={primary}>
+                     {busy ? <Spinner size={16} /> : one ? "Yes, that's me" : "That's me"}
                    </button>
-                   <button type="button" disabled={busy} onClick={() => { setAt((n) => n + 1); setError(""); }} className={textButton}>
-                     Not me
+                   <button type="button" disabled={busy} onClick={() => { setNoneOfThese(true); setError(""); }} className={textButton}>
+                     {one ? "Not me" : "None of these"}
                    </button>
                  </>}>
-        <Card>
-          <Row icon={<SiteBadge label="LinkedIn" />} title={candidate.name || "LinkedIn profile"}
-               detail={<span className="flex flex-col gap-0.5">
-                 {candidate.headline && <span>{candidate.headline}</span>}
-                 <a href={candidate.url} target="_blank" rel="noreferrer" className="inline-flex max-w-full items-center gap-1 truncate text-text-secondary no-underline hover:text-ink">
-                   <span className="truncate">{candidate.url.replace(/^https?:\/\/(www\.)?/, "")}</span><ExternalLinkIcon size={12} />
-                 </a>
-               </span>} />
-        </Card>
-        {candidates.length > 1 && (
-          <p className="m-0 text-center text-[12.5px] text-text-muted">Match {at + 1} of {candidates.length}</p>
-        )}
+        <div role="radiogroup" aria-label="LinkedIn profiles" className="flex flex-col gap-2.5">
+          {candidates.map((c) => (
+            <CandidateCard key={c.url} candidate={c} selected={c.url === picked} showMatch={!one}
+                           onSelect={() => { setPicked(c.url); setError(""); }} />
+          ))}
+        </div>
         {error && <Notice tone="error">{error}</Notice>}
       </StepFrame>
     );
@@ -402,6 +407,36 @@ function LinkedInStep({ expert, onDone }: { expert: Expert; onDone: (e: Expert) 
       <Hint icon={<LockIcon size={15} />}>It stays private until we&apos;ve checked it&apos;s yours; only then can it show on your public page.</Hint>
       {error && <Notice tone="error">{error}</Notice>}
     </StepFrame>
+  );
+}
+
+/** One LinkedIn match: tap the card to pick it; the link opens the profile to check. */
+function CandidateCard({ candidate, selected, showMatch, onSelect }:
+  { candidate: LinkedInCandidate; selected: boolean; showMatch: boolean; onSelect: () => void }) {
+  return (
+    <div role="radio" aria-checked={selected} tabIndex={0} onClick={onSelect}
+         onKeyDown={(e) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); onSelect(); } }}
+         className={`flex cursor-pointer items-center gap-3 rounded-2xl border bg-surface-card p-4 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-brand-blue ${
+           selected ? "border-brand-blue ring-1 ring-brand-blue" : "border-border-subtle hover:border-border-control"}`}>
+      <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-surface-subtle text-ink"><SiteBadge label="LinkedIn" /></span>
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="flex min-w-0 items-center gap-2">
+          <span className="truncate text-[15px] font-medium text-ink">{candidate.name || "LinkedIn profile"}</span>
+          {showMatch && candidate.match === "strong" && (
+            <span className="shrink-0 rounded-pill bg-surface-subtle px-2 py-0.5 text-[11.5px] font-medium text-text-secondary">Best match</span>
+          )}
+        </span>
+        {candidate.headline && <span className="line-clamp-2 text-[13px] text-text-secondary">{candidate.headline}</span>}
+        <a href={candidate.url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}
+           className="inline-flex max-w-full items-center gap-1 text-[12.5px] text-text-muted no-underline hover:text-ink">
+          <span className="truncate">{candidate.url.replace(/^https?:\/\/(www\.)?/, "")}</span><ExternalLinkIcon size={12} className="shrink-0" />
+        </a>
+      </span>
+      <span aria-hidden className={`flex size-5 shrink-0 items-center justify-center rounded-full border-2 ${
+        selected ? "border-brand-blue bg-brand-blue text-white" : "border-border-control"}`}>
+        {selected && <CheckIcon size={12} />}
+      </span>
+    </div>
   );
 }
 

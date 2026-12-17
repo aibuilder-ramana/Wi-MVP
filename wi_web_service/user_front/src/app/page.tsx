@@ -4,6 +4,7 @@
 // A message is answered by the same agent; Wi's buttons send their id back, so
 // a tap here goes exactly to its item, as on WhatsApp. The history is read
 // once when the chat opens, never on a timer.
+import { PersonAvatar } from "@/components/wi/Account";
 import Link from "next/link";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import {
@@ -20,7 +21,6 @@ import {
   ShieldIcon,
   SparkleIcon,
   Spinner,
-  UserIcon,
   WiAvatar,
   cn,
 } from "@/components/ui";
@@ -829,24 +829,7 @@ function ClarifyForm({ questions, disabled, onSubmit }: {
   );
 }
 
-/** The person beside their messages: their Google photo, else their initials (or a
- * person) on a colour of their own, the same every visit. */
-const AVATAR_COLOURS = ["#3B6FD8", "#1F8A70", "#B4572E", "#7A4FBF", "#C2410C", "#0E7490", "#9D174D", "#4D7C0F"];
-
+/** The person beside their messages: the same avatar as the menu's account chip (Account.tsx). */
 function UserAvatar({ me }: { me: ChatMe | null }) {
-  const size = 28;
-  if (me?.avatar_url) {
-    // eslint-disable-next-line @next/next/no-img-element -- a Google photo URL, not a local asset
-    return <img src={me.avatar_url} alt="" width={size} height={size} referrerPolicy="no-referrer"
-                className="mt-0.5 shrink-0 rounded-pill object-cover" style={{ width: size, height: size }} />;
-  }
-  const seed = me?.avatar_seed ?? "0";
-  const colour = AVATAR_COLOURS[[...seed].reduce((n, c) => n + c.charCodeAt(0), 0) % AVATAR_COLOURS.length];
-  const initials = (me?.name ?? "").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase()).join("");
-  return (
-    <span aria-hidden="true" className="mt-0.5 inline-flex shrink-0 items-center justify-center rounded-pill text-[11px] font-semibold text-white"
-          style={{ width: size, height: size, background: colour }}>
-      {initials || <UserIcon size={14} />}
-    </span>
-  );
+  return <PersonAvatar person={me} size={28} className="mt-0.5" />;
 }

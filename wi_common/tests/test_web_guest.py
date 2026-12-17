@@ -360,3 +360,27 @@ def test_a_user_is_an_expert_only_after_finishing_the_expert_sign_up(live_db, cl
     asha = live_db.user(name="Asha", email="asha@example.com")
     live_db.add(Expert(id=uuid.uuid4(), user_id=asha.id, market="IN", lifecycle=lifecycle))
     assert sign_in(client, asha.id).get("/api/chat/me").json()["is_expert"] is expert
+
+
+@requires_db
+def test_the_menu_shows_the_expert_profiles_name_and_photo_when_the_account_has_none(live_db, client):  # noqa: F811
+    # Owner, 2026-12-18: an expert who connected Google during the expert sign-up saw "You" in
+    # the user view; the account falls back to the expert profile's name and photo.
+    from wi_common.db.models import Expert
+
+    asha = live_db.user(name=None, email="asha@example.com")
+    live_db.add(Expert(id=uuid.uuid4(), user_id=asha.id, market="IN", lifecycle="registered",
+                       first_name="Asha", last_name="Rao", avatar_url="https://photos.example/asha.jpg"))
+    me = sign_in(client, asha.id).get("/api/chat/me").json()
+    assert (me["name"], me["avatar_url"]) == ("Asha Rao", "https://photos.example/asha.jpg")
+
+
+def test_google_gives_the_account_its_email_name_and_photo_the_same_for_user_and_expert():
+    # Owner, 2026-12-18: "Google authentication will remain the same for both user and expert".
+    from wi_common.google.connections import apply_google_identity
+
+    user = User(email="old@example.com", name=None, avatar_url="https://photos.example/old.jpg")
+    apply_google_identity(user, "asha@example.com", "Asha Rao", None)
+    assert (user.email, user.name, user.avatar_url) == ("asha@example.com", "Asha Rao", "https://photos.example/old.jpg")
+    apply_google_identity(user, "asha@example.com", None, "https://photos.example/new.jpg")
+    assert (user.name, user.avatar_url) == ("asha", "https://photos.example/new.jpg")
