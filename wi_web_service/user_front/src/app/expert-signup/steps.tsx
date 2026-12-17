@@ -223,17 +223,32 @@ function GoogleStep({ result, onDone }: { result: string | null; onDone: () => v
   const [connected, setConnected] = useState<Connected | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  useEffect(() => {
-    void call<Connected>("/auth/expert-google/connected").then((r) => setConnected(r.ok ? r.data : { connected: false }));
-  }, []);
-  const takeConnected = async () => {
+  // The parent passes a new onDone each render: keep the latest without re-running effects.
+  const done = useRef(onDone);
+  useEffect(() => { done.current = onDone; }, [onDone]);
+  const takeConnected = useCallback(async () => {
     setBusy(true);
     const r = await call<{ status: string }>("/auth/expert-google/use-connected", json("POST", { tz }));
     setBusy(false);
-    if (r.ok) onDone();
+    if (r.ok) done.current();
     else setError(r.message);
-  };
-  if (!connected) return <Centre><Spinner size={22} className="text-text-muted" /></Centre>;
+  }, [tz]);
+  // A Wi user whose Gmail and Calendar are already connected (owner, 2026-12-17: "mobile number
+  // and Gmail are not required again"): the step uses that account by itself and moves on.
+  const auto = useRef(false);
+  useEffect(() => {
+    void call<Connected>("/auth/expert-google/connected").then((r) => {
+      const found = r.ok ? r.data : { connected: false };
+      setConnected(found);
+      if (found.connected && found.ready && !auto.current) {
+        auto.current = true;
+        void takeConnected();
+      }
+    });
+  }, [takeConnected]);
+  if (!connected || (connected.ready && busy)) {
+    return <Centre><Spinner size={22} className="text-text-muted" /></Centre>;
+  }
 
   if (connected.connected && connected.ready) {
     return (
