@@ -16,7 +16,7 @@ from datetime import UTC, datetime
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 
-from wi_common.db.models import Expert, ExpertConsent, GoogleConnection
+from wi_common.db.models import Expert, ExpertConsent, GoogleConnection, User
 from wi_common.db.session import db_manager
 from wi_common.security.service_auth import require_service_token
 
@@ -61,11 +61,16 @@ async def signin(body: ExpertSigninIn) -> ExpertOut:
                 expert.updated_at = now
             return await _out(session, expert)
 
+        # A Wi user becoming an expert (owner, 2026-12-17): what the account already knows
+        # starts the sign-up - the city they told Wi (area and city only), confirmed in one tap.
+        account = await session.get(User, body.user_id)
+        known_city = (account.location_city or "").strip() if account is not None else ""
         expert = Expert(
             user_id=body.user_id, market=market, lifecycle="onboarding",
             first_name=body.first_name, last_name=body.last_name, email=body.email,
             avatar_url=body.avatar_url, google_sub=body.google_sub,
             calendar_google_connection_id=body.google_connection_id,
+            onboarding={"city": known_city} if known_city else None,
         )
         session.add(expert)
         await session.flush()

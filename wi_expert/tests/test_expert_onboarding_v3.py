@@ -153,3 +153,21 @@ def test_google_makes_the_v3_expert_without_terms(live_db, client, on):  # noqa:
     assert response.status_code == 200 and response.json()["next_action"] == "confirm_identity"
     assert live_db.scalars(select(ExpertConsent)) == []
     assert uuid.UUID(response.json()["id"])
+
+
+@requires_db
+def test_a_wi_user_becoming_an_expert_starts_with_the_city_wi_knows(live_db, client, on):  # noqa: F811
+    # Owner, 2026-12-17: the sign-up picks up what the account already has.
+    from wi_common.db.models import GoogleConnection
+
+    user = live_db.user(location_area="Indiranagar", location_city="Bengaluru")
+    connection = live_db.add(GoogleConnection(user_id=user.id, google_email="priya@example.com", google_subject_id="g-2",
+                                              encrypted_refresh_token="x", granted_scopes=[]))
+    response = client.post("/internal/experts/signin", json={
+        "user_id": str(user.id), "google_connection_id": str(connection.id), "tz": "Asia/Kolkata",
+        "first_name": "Priya", "last_name": "Sharma", "email": "priya@example.com",
+        "avatar_url": None, "google_sub": "g-2"})
+    assert response.status_code == 200
+    # Only the city: never the area.
+    assert response.json()["onboarding"]["city"] == "Bengaluru"
+    assert "Indiranagar" not in response.text
