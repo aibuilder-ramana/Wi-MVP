@@ -232,7 +232,7 @@ function Menu({
             {shownExperts.map((e) => {
               return (
                 <li key={e.id}>
-                  <a
+                  <Link
                     href={expertChatHref(e.id)}
                     onClick={onNavigate}
                     className="flex h-10 items-center gap-2.5 rounded-md px-2 text-sm text-text-secondary no-underline hover:bg-surface-sunk hover:text-ink lg:h-8"
@@ -246,7 +246,7 @@ function Menu({
                         {e.unread}
                       </span>
                     )}
-                  </a>
+                  </Link>
                 </li>
               );
             })}
