@@ -308,7 +308,7 @@ function IdentityStep({ expert, onDone }: { expert: Expert; onDone: (e: Expert) 
 
   return (
     <StepFrame step="Profile" icon={<UserIcon size={20} />} title={editing ? "Your details" : "Is this you?"}
-               lead={editing ? "This is how people will see you on Wi." : "We took this from your Google account. Check it before people see it."}
+               lead={editing ? "This is how people will see you on Wi." : "We took this from your Google account and your Wi profile. Check it before people see it."}
                footer={<>
                  <button type="button" disabled={busy || !ready} onClick={() => void confirm()} className={primary}>
                    {busy ? <Spinner size={16} /> : "Confirm"}
