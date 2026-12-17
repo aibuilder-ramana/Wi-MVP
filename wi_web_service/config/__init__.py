@@ -94,6 +94,14 @@ class AppConfig(BaseSettings):
     # network. Since S04 there is no switch: the expert code lives only there.
     expert_server_url: str = Field(default="http://wi-expert.railway.internal:8000", alias="EXPERT_SERVER_URL")
 
+    # The demo-expert inbox (owner, 2026-12-17; expert_gate/demo_inbox.py): the
+    # accounts in DEMO_INBOX_OWNER_IDS (user ids) may open the expert app as one
+    # of the demo experts in DEMO_INBOX_EXPERT_IDS (expert ids, each also marked
+    # demo in its data), to see and answer the chats users start with them.
+    # Both empty (the default): off.
+    demo_inbox_owner_ids: str = Field(default="", alias="DEMO_INBOX_OWNER_IDS")
+    demo_inbox_expert_ids: str = Field(default="", alias="DEMO_INBOX_EXPERT_IDS")
+
     # The free messages before signing up (auth/guest.py): a visitor's first
     # message creates a guest account; after GUEST_FREE_MESSAGES Wi asks them
     # to sign up with their WhatsApp number (owner, 2026-12-16: 10 free

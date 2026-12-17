@@ -56,6 +56,7 @@ from .expert import router as expert_router
 from .expert_front import router as expert_front_router
 from .expert_gate import close_client as close_expert_gate_client
 from .expert_gate import install_gate as install_expert_gate
+from .expert_gate.demo_inbox import router as demo_inbox_router
 from .expert_gate.links import router as expert_chat_links_router
 
 configure_logging("wi-web-service")
@@ -158,6 +159,7 @@ app.include_router(google_signin_router)
 app.include_router(expert_signin_router)  # public config; the Google round trip is V01's
 app.include_router(ops_router)
 app.include_router(expert_router)
+app.include_router(demo_inbox_router)  # /api/demo-inbox: the owner's demo-expert inbox
 app.include_router(expert_chat_links_router)  # GET /c/{token}: the session is issued here, the link is wi-expert's
 app.include_router(expert_front_router)
 # The expert gate: every expert route goes to wi-expert (wi_expert/README.md).
