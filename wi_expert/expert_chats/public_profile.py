@@ -18,6 +18,7 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from wi_common.db.models import Expert, ExpertAvailability
 from wi_common.db.session import db_manager
@@ -57,6 +58,17 @@ class PublicExpertOut(BaseModel):
     timezone: str | None
 
 
+async def expert_at(session: AsyncSession, address: str) -> Expert | None:
+    """The expert a public page's address names: by name (/experts/p/gourav-singal,
+    2026-12-18) or by id (links shared before)."""
+    try:
+        return await session.get(Expert, uuid.UUID(address))
+    except ValueError:
+        return (await session.execute(
+            select(Expert).where(Expert.public_slug == address.lower()[:80])
+        )).scalar_one_or_none()
+
+
 def _public(expert: Expert | None) -> bool:
     return expert is not None and expert.lifecycle != "onboarding" and expert.blocked_reason is None
 
@@ -81,13 +93,7 @@ def _links(expert: Expert) -> list[PublicLink]:
 @router.get("/api/public/experts/{expert_id}", response_model=PublicExpertOut)
 async def public_expert(expert_id: str) -> PublicExpertOut:
     async with db_manager.session() as session:
-        # By name (/experts/p/gourav-singal, 2026-12-18) or by id (links shared before).
-        try:
-            expert = await session.get(Expert, uuid.UUID(expert_id))
-        except ValueError:
-            expert = (await session.execute(
-                select(Expert).where(Expert.public_slug == expert_id.lower()[:80])
-            )).scalar_one_or_none()
+        expert = await expert_at(session, expert_id)
         if not _public(expert):
             fail(404, "expert_not_found")
         assert expert is not None  # noqa: S101 - narrowed by _public  # nosec B101

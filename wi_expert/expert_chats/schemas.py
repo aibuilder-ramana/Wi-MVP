@@ -219,6 +219,9 @@ class OfferingOut(BaseModel):
 
 class ExpertProfileOut(BaseModel):
     """GET /{id}/expert: the public profile only."""
+    # The name in the expert's public page address (/experts/p/<slug>), public anyway:
+    # the user's chat links to that page. Never the expert's id.
+    slug: str | None = None
     first_name: str
     name: str
     headline: str | None

@@ -179,11 +179,21 @@ export function SignUpTerms() {
 }
 
 /** Where to go once signed in: the expert app page that sent them here (?next=/experts/...),
- *  else the chat. Only this site's /experts paths: never another site, never `//` or `..`. */
+ *  or the chat with an expert their public page's Chat / Book a call asked for
+ *  (?next=/expert-chat?expert=<page name>[&book=1]), else the chat with Wi.
+ *  Only these paths of this site: never another site, never `//` or `..`. */
 export function nextAfterSignUp(): string {
   const next = new URLSearchParams(window.location.search).get("next") ?? "";
-  const safe = /^\/experts\/[A-Za-z0-9/_?=&%.-]*$/.test(next) && !next.includes("//") && !next.includes("..");
+  const expertApp = /^\/experts\/[A-Za-z0-9/_?=&%.-]*$/.test(next);
+  const expertChat = /^\/expert-chat\?expert=[A-Za-z0-9_%.-]+(&book=1)?$/.test(next);
+  const safe = (expertApp || expertChat) && !next.includes("//") && !next.includes("..");
   return safe ? next : "/";
+}
+
+/** Closed without signing up: back to the page that sent them (an expert's public page). */
+function pageBeforeSignUp(next: string): string {
+  const chat = /^\/expert-chat\?expert=([A-Za-z0-9_%.-]+)/.exec(next);
+  return chat ? `/experts/p/${chat[1]}` : next.replace(/\?do=.*$/, "");
 }
 
 /** The sign-up dialog, opened by openSignUp() or a page address with ?signup. */
@@ -193,7 +203,7 @@ export function SignUpDialog() {
   const setOpen = (value: boolean) => {
     const next = value ? "/" : nextAfterSignUp();
     if (!value && next !== "/") {
-      window.location.replace(next.replace(/\?do=.*$/, ""));
+      window.location.replace(pageBeforeSignUp(next));
       return;
     }
     setOpenState(value);

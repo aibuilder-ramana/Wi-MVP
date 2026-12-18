@@ -6,7 +6,7 @@ import uuid
 import pytest
 from sqlalchemy import select
 
-from wi_common.db.models import ExpertChat, ExpertChatMessage, User
+from wi_common.db.models import Expert, ExpertChat, ExpertChatMessage, User
 from wi_expert.config import get_settings
 from wi_expert.tests.support import client, live_db, requires_db, sign_in  # noqa: F401 - fixtures
 from wi_expert.tests.test_expert_chats_open import _seed, seed_script
@@ -81,3 +81,35 @@ def test_an_empty_question_is_refused(live_db, client, chats_on, monkeypatch):
     _listed(monkeypatch, expert_id)
     sign_in(client, _consumer(live_db).id)
     assert client.post(f"/api/experts/{expert_id}/chats", json={"question": ""}).status_code == 422
+
+
+@requires_db
+def test_the_public_pages_chat_finds_the_expert_and_the_users_chat_without_opening_one(live_db, client, chats_on, monkeypatch):
+    # Chat / Book a call on the public page land in the user app's chat page: it reads the
+    # expert (by id or by page name) and the chat if one is open. Nothing is created.
+    expert_id = _seed(live_db)
+    _listed(monkeypatch)
+    live_db.sql("UPDATE experts SET public_slug = 'asha-rao' WHERE id = :id", id=expert_id)
+    user = _consumer(live_db)
+    sign_in(client, user.id)
+    by_name = client.get("/api/experts/asha-rao/chat")
+    assert by_name.status_code == 200
+    body = by_name.json()
+    assert body["id"] == str(expert_id) and body["chat_id"] is None
+    assert body["profile"]["slug"] == "asha-rao"
+    assert not list(live_db.scalars(select(ExpertChat).where(ExpertChat.user_id == user.id)))
+    chat_id = client.post(f"/api/experts/{expert_id}/chats", json={"question": "hi"}).json()["chat_id"]
+    assert client.get(f"/api/experts/{expert_id}/chat").json()["chat_id"] == chat_id
+    assert client.get("/api/experts/ASHA-RAO/chat").json()["chat_id"] == chat_id
+    # The chat's own profile carries the page name too: the chat links to the page.
+    assert client.get(f"/api/chats/{chat_id}/expert").json()["slug"] == "asha-rao"
+    assert client.get("/api/experts/nobody-here/chat").status_code == 404
+    assert client.get(f"/api/experts/{uuid.uuid4()}/chat").status_code == 404
+
+
+@requires_db
+def test_an_expert_opening_their_own_page_chat_is_refused(live_db, client, chats_on):
+    expert_id = _seed(live_db)
+    owner = live_db.get(Expert, expert_id).user_id
+    sign_in(client, owner)
+    assert client.get(f"/api/experts/{expert_id}/chat").status_code == 422

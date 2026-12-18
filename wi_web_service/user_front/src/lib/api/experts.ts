@@ -11,6 +11,8 @@ export type Avatar = { url: string | null; initials: string };
 export type ExpertOffering = { duration_minutes: number; price: string; price_minor: number; currency: string };
 
 export type ExpertProfile = {
+  /** The name in the public page's address (/experts/p/<slug>); null before sign-up finished. */
+  slug: string | null;
   first_name: string;
   name: string;
   headline: string | null;
@@ -70,6 +72,15 @@ export const EXPERT_CHATS_CHANGED = "wi:expert-chats-changed";
 export async function getExperts(): Promise<DirectoryExpert[]> {
   return (await apiFetch<{ experts: DirectoryExpert[] }>("/api/experts")).experts;
 }
+
+/** Chat or Book a call from an expert's public page (id or page name): the expert,
+ *  and this user's chat with them if one is open. Nothing is created until the first message. */
+export async function getExpertForChat(address: string): Promise<DirectoryExpert> {
+  return apiFetch<DirectoryExpert>(`/api/experts/${encodeURIComponent(address)}/chat`);
+}
+
+/** The expert's public page (the experts app, outside this app: a plain link). */
+export const expertProfileHref = (slug: string) => `/experts/p/${encodeURIComponent(slug)}`;
 
 /** The first question opens the chat (or joins the user's chat with this expert). */
 export async function startExpertChat(expertId: string, question: string): Promise<string> {

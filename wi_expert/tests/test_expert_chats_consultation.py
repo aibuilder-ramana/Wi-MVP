@@ -134,7 +134,7 @@ def test_the_expert_profile_is_public_and_has_nothing_private(live_db, client, c
     for private in ("secret@example.com", "google-secret", "Verified Name", str(world.expert_user.phone_number),
                     str(world.expert.id), str(world.expert.user_id)):
         assert private not in dump
-    assert set(body) == {"first_name", "name", "headline", "city", "years_experience", "about", "avatar",
+    assert set(body) == {"slug", "first_name", "name", "headline", "city", "years_experience", "about", "avatar",
                          "verified", "expertises", "offerings"}
 
 

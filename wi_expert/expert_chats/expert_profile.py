@@ -57,6 +57,7 @@ async def profile_of(session: AsyncSession, expert: Expert) -> ExpertProfileOut:
         if link.status == "confirmed" and state.credential_status(bundle, taxonomy, credential) in state.OFFERABLE_CREDENTIALS:
             expertises.append(ExpertiseOut(id=link.expertise_id, name=link.title or taxonomy.name))
     return ExpertProfileOut(
+        slug=expert.public_slug,
         first_name=first_name_of(expert.first_name, account.name if account else None), name=full,
         headline=profile.get("headline") or None, city=profile.get("city") or None,
         years_experience=years if isinstance(years, int) else None, about=profile.get("about") or None,

@@ -16,7 +16,7 @@ import {
   AwardIcon, CalendarIcon, CheckIcon, ClockIcon, LinkIcon, Logo, MessageCircleIcon, ShieldCheckIcon, Spinner,
   VideoIcon, cn,
 } from "@/components/ui";
-import { ApiError, apiFetch, apiJson } from "@/lib/api/client";
+import { apiFetch } from "@/lib/api/client";
 import { getExpert } from "@/lib/api/expert";
 import { useSession } from "@/lib/chats/session";
 
@@ -31,9 +31,6 @@ type PublicExpert = {
   open_times: { starts_at: string; label: string }[]; open_minutes: number; timezone: string | null;
 };
 
-const BOOK_TEXT = "Hi, I'd like to book a call.";
-/** The question a visitor typed before signing up, sent once they are back (same site: same storage). */
-const draftKey = (id: string) => `wi.ask.${id}`;
 
 /** The id in /experts/p/<id> (or ?id=, for a local preview). */
 function idFromAddress(): string {
@@ -104,10 +101,7 @@ function ExpertPage({ id, address, data }: { id: string; address: string; data: 
   const { profile } = data;
   const first = profile.first_name || profile.name;
   const [own, setOwn] = useState(false);
-  const [asking, setAsking] = useState(false);
-  const [question, setQuestion] = useState("");
   const [busy, setBusy] = useState<Action | null>(null);
-  const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
   const signedIn = session.status === "ready";
 
@@ -117,47 +111,30 @@ function ExpertPage({ id, address, data }: { id: string; address: string; data: 
     void getExpert().then((mine) => setOwn(mine?.id === id), () => {});
   }, [session, id]);
 
-  const start = async (action: Action, text: string) => {
-    if (!signedIn) {
-      // Everyone who chats is a Wi user: sign up in the user app (WhatsApp - an existing
-      // number signs into its account), then back here, where the question is sent.
-      try { if (action === "chat" && text) window.sessionStorage.setItem(draftKey(id), text); } catch { /* private window */ }
-      const back = `/experts/p/${encodeURIComponent(address)}?do=${action}`;
-      // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- the user app, outside /experts
-      window.location.assign(`/?signup&next=${encodeURIComponent(back)}`);
-      return;
-    }
+  // Chat and Book a call go straight into the chat with this expert in the user app
+  // (owner, 2026-12-18): signed in, at once; otherwise through sign-up, which returns there.
+  // The question is asked in the chat itself; Book a call opens the call lengths.
+  const chatHref = (action: Action) => `/expert-chat?expert=${encodeURIComponent(address)}${action === "book" ? "&book=1" : ""}`;
+  const start = (action: Action) => {
     setBusy(action);
-    setError("");
-    try {
-      const out = await apiJson<{ chat_id: string }>(`/api/experts/${encodeURIComponent(id)}/chats`, "POST", { question: text });
-      // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- the user app, outside /experts
-      window.location.assign(`/expert-chat?chat=${encodeURIComponent(out.chat_id)}${action === "book" ? "&book=1" : ""}`);
-    } catch (e) {
-      setBusy(null);
-      setError(e instanceof ApiError && e.status === 409 ? `${first} isn't taking new chats right now.`
-        : e instanceof ApiError && e.status === 422 ? "This is your own page." : "Something went wrong. Please try again.");
-    }
+    const target = chatHref(action);
+    window.location.assign(signedIn ? target : `/?signup&next=${encodeURIComponent(target)}`);
   };
 
-  // The chat link (?do=chat) and the book link (?do=book), shared by the expert, and the way
-  // back from sign-up: open the question box, or send the question typed before signing up.
+  // Back from the chat (the browser's page cache): the buttons are ready again.
+  useEffect(() => {
+    const ready = () => setBusy(null);
+    window.addEventListener("pageshow", ready);
+    return () => window.removeEventListener("pageshow", ready);
+  }, []);
+
+  // The chat link (?do=chat) and the book link (?do=book), shared by the expert: the same as the buttons.
   useEffect(() => {
     if (session.status === "loading" || own) return;
-    const params = new URLSearchParams(window.location.search);
-    const action = params.get("do");
+    const action = new URLSearchParams(window.location.search).get("do");
     if (action !== "chat" && action !== "book") return;
     window.history.replaceState(null, "", window.location.pathname);
-    let draft = "";
-    try {
-      draft = window.sessionStorage.getItem(draftKey(id)) ?? "";
-      window.sessionStorage.removeItem(draftKey(id));
-    } catch { /* private window */ }
-    const later = window.setTimeout(() => {
-      if (action === "book" && signedIn) void start("book", BOOK_TEXT);
-      else if (action === "chat" && signedIn && draft) void start("chat", draft);
-      else if (action === "chat") { setQuestion(draft); setAsking(true); }
-    }, 0);
+    const later = window.setTimeout(() => start(action), 0);
     return () => window.clearTimeout(later);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the session is known
   }, [session.status, own]);
@@ -179,32 +156,14 @@ function ExpertPage({ id, address, data }: { id: string; address: string; data: 
         {copied ? <><CheckIcon size={16} />Link copied</> : <><LinkIcon size={16} />Copy link</>}
       </button>
     </div>
-  ) : asking ? (
-    <form className="flex flex-col gap-2" onSubmit={(e) => { e.preventDefault(); if (question.trim()) void start("chat", question.trim()); }}>
-      <label htmlFor="ask" className="text-[13px] font-medium text-text-secondary">What would you like to ask {first}?</label>
-      <textarea id="ask" autoFocus rows={3} maxLength={2000} value={question} onChange={(e) => setQuestion(e.target.value)}
-                placeholder="Describe your question in a few lines"
-                className="w-full resize-none rounded-lg border border-border-control bg-surface-card px-3 py-2.5 text-[15px] leading-6 text-ink outline-none focus:border-brand-blue" />
-      <div className="flex gap-2">
-        <button type="button" onClick={() => setAsking(false)} className={cn(secondaryButton, "flex-1")}>Cancel</button>
-        <button type="submit" disabled={!question.trim() || busy !== null} className={cn(primaryButton, "flex-1")}>
-          {busy === "chat" ? <Spinner size={16} /> : "Send"}
-        </button>
-      </div>
-      {!signedIn && (
-        <p className="m-0 text-center text-[12px] text-text-muted">
-          Next: confirm your number on WhatsApp. Your question is sent right after.
-        </p>
-      )}
-    </form>
   ) : (
     <div className="flex flex-col gap-2">
-      <button type="button" disabled={busy !== null} onClick={() => void start("book", BOOK_TEXT)} className={primaryButton}>
+      <button type="button" disabled={busy !== null} onClick={() => start("book")} className={primaryButton}>
         {busy === "book" ? <Spinner size={16} /> : <><CalendarIcon size={16} />Book a call</>}
       </button>
       <button type="button" disabled={busy !== null}
-              onClick={() => setAsking(true)} className={secondaryButton}>
-        <MessageCircleIcon size={16} />Chat
+              onClick={() => start("chat")} className={secondaryButton}>
+        {busy === "chat" ? <Spinner size={16} /> : <><MessageCircleIcon size={16} />Chat</>}
       </button>
       {!signedIn && session.status !== "loading" && (
         <p className="m-0 text-center text-[12px] text-text-muted">You&apos;ll confirm your number on WhatsApp first.</p>
@@ -318,7 +277,6 @@ function ExpertPage({ id, address, data }: { id: string; address: string; data: 
               </div>
             )}
             <div className="hidden lg:block">{actions}</div>
-            {error && <p role="alert" className="m-0 text-[13px] text-danger-text">{error}</p>}
           </div>
         </aside>
       </div>

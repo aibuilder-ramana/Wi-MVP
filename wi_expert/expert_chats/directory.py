@@ -2,6 +2,8 @@
 (wi_web_service/user_front: the Experts menu and /expert-chat).
 
     GET  /api/experts                      the experts, each with this user's chat if one is open
+    GET  /api/experts/{expert_id}/chat     one expert (id or page name) and this user's chat, if any:
+                                           the user app's chat page before the first question
     POST /api/experts/{expert_id}/chats    open (or reuse) the chat with a first question
                                            (any finished expert: their public page starts chats too)
 
@@ -27,6 +29,7 @@ from ..auth import CurrentUser
 from . import hooks, service
 from .deps import require_chats_enabled
 from .expert_profile import profile_of
+from .public_profile import expert_at
 from .schemas import ExpertProfileOut
 
 router = APIRouter(tags=["expert-directory"], dependencies=[Depends(require_chats_enabled)])
@@ -85,6 +88,26 @@ async def list_experts(user: User = CurrentUser) -> DirectoryOut:
             out.append(DirectoryExpert(id=str(expert_id), profile=await profile_of(session, expert),
                                        chat_id=str(chat_id) if chat_id else None))
     return DirectoryOut(experts=out)
+
+
+@router.get("/api/experts/{expert_id}/chat", response_model=DirectoryExpert)
+async def chat_with(expert_id: str, user: User = CurrentUser) -> DirectoryExpert:
+    """Chat or Book a call on an expert's public page (owner, 2026-12-18: straight
+    into the chat once signed in): the expert, and this user's chat with them if
+    one is open. With none, the page waits for the first question (POST .../chats);
+    an empty chat is never opened."""
+    async with db_manager.session() as session:
+        expert = await expert_at(session, expert_id)
+        if expert is None or not _listable(expert):
+            fail(404, "expert_not_found")
+        assert expert is not None  # noqa: S101 - narrowed by _listable  # nosec B101
+        if expert.user_id == user.id:
+            fail(422, "own_expert")
+        chat_id = (await session.execute(
+            select(ExpertChat.id).where(ExpertChat.user_id == user.id, ExpertChat.expert_id == expert.id)
+        )).scalars().first()
+        return DirectoryExpert(id=str(expert.id), profile=await profile_of(session, expert),
+                               chat_id=str(chat_id) if chat_id else None)
 
 
 @router.post("/api/experts/{expert_id}/chats", response_model=StartOut)
