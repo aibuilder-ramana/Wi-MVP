@@ -2,6 +2,7 @@
 // no UI logic and no mapping here.
 import { ApiError, apiFetch, apiForm, apiJson } from "./client";
 import type {
+  AboutDetails,
   AboutYouIn,
   ConsentIn,
   CredentialIn,
@@ -44,6 +45,12 @@ export async function createExpert(consents: ConsentIn[]): Promise<ExpertOut> {
 
 export async function patchExpert(body: UpdateExpertIn): Promise<ExpertOut> {
   return apiJson<ExpertOut>("/api/me/expert", "PATCH", body);
+}
+
+/** The About You fields and the links (Edit profile; the same as the sign-up's review). */
+export async function saveAboutDetails(details: AboutDetails): Promise<ExpertOut> {
+  await apiJson<ExpertOut>("/api/me/expert/links", "PUT", { links: details.public_profiles });
+  return apiJson<ExpertOut>("/api/me/expert/about-you/enriched", "PUT", details);
 }
 
 export async function acceptConsent(kind: "voice" | "id_check", version: string): Promise<ExpertOut> {

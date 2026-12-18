@@ -1,9 +1,10 @@
 "use client";
-// The AI drafts the profile from the source and the answer; the expert fixes
-// it and confirms their expertises. Both are server state: every write
-// returns the full ExpertOut.
+// Edit profile (owner, 2026-12-18): the same fields the sign-up's one search fills and the
+// expert reviewed - headline, location, summary, experience, education, skills,
+// certifications and links - plus their areas of expertise. Saving updates both the
+// public profile (headline, about, city) and the About You details.
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   AddField,
   Badge,
@@ -19,8 +20,8 @@ import {
   ValueChip,
 } from "@/components/ui";
 import { ApiError } from "@/lib/api/client";
-import { generateExpertises, generateProfile, patchExpert, setExpertiseStatus } from "@/lib/api/expert";
-import type { ExpertiseOut, ExpertOut } from "@/lib/api/types";
+import { generateExpertises, generateProfile, patchExpert, saveAboutDetails, setExpertiseStatus } from "@/lib/api/expert";
+import type { ExpertiseOut, ExpertOut, LinkOut } from "@/lib/api/types";
 import { setExpert, useExpert } from "@/lib/expert/store";
 
 // Shared across StrictMode's double effect: one paid profile call.
@@ -35,8 +36,11 @@ export default function EditProfile() {
   const [about, setAbout] = useState("");
   const [city, setCity] = useState("");
   const [years, setYears] = useState("");
-  const [expertise, setExpertise] = useState<string[]>([]);
-  const [extras, setExtras] = useState<string[]>([]);
+  const [experience, setExperience] = useState<string[]>([]);
+  const [education, setEducation] = useState<string[]>([]);
+  const [skills, setSkills] = useState<string[]>([]);
+  const [certifications, setCertifications] = useState<string[]>([]);
+  const [links, setLinks] = useState<LinkOut[]>([]);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [expertisesError, setExpertisesError] = useState("");
@@ -45,14 +49,18 @@ export default function EditProfile() {
   useEffect(() => {
     const profile = expert?.profile;
     if (!profile) return;
+    const details = expert?.about_you?.details;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- the server profile is the source of truth for the form initial values
-    setHeadline(profile.headline);
-    setAbout(profile.about);
-    setCity(profile.city);
+    setHeadline(details?.headline || profile.headline);
+    setAbout(details?.summary || profile.about);
+    setCity(details?.location || profile.city);
     setYears(profile.years_experience === null ? "" : String(profile.years_experience));
-    setExpertise(profile.expertise);
-    setExtras(profile.extras);
-  }, [expert?.profile]);
+    setExperience(details?.experience ?? []);
+    setEducation(details?.education ?? []);
+    setSkills(details?.skills?.length ? details.skills : profile.expertise);
+    setCertifications(details?.certifications ?? []);
+    setLinks(expert?.onboarding?.links?.length ? expert.onboarding.links : details?.public_profiles ?? []);
+  }, [expert?.profile, expert?.about_you?.details, expert?.onboarding?.links]);
 
   useEffect(() => {
     if (!expert || expert.profile || profileRequest) return;
@@ -119,11 +127,7 @@ export default function EditProfile() {
           ? "Enter your city."
           : age !== null && (!Number.isInteger(age) || age < 0 || age > 70)
             ? "Years of experience must be between 0 and 70."
-            : expertise.length < 1 || expertise.length > 10
-              ? "Add between 1 and 10 expertise tags."
-              : extras.length > 8
-                ? "Add at most 8 extras."
-                : "";
+            : "";
 
   async function saveAndContinue() {
     if (formError) {
@@ -133,17 +137,13 @@ export default function EditProfile() {
     setSaving(true);
     setError("");
     try {
-      const updated = await patchExpert({
-        profile: {
-          headline: headline.trim(),
-          about: about.trim(),
-          city: city.trim(),
-          years_experience: age,
-          expertise,
-          extras,
-        },
+      await patchExpert({
+        profile: { headline: headline.trim(), about: about.trim(), city: city.trim(), years_experience: age },
       });
-      setExpert(updated);
+      setExpert(await saveAboutDetails({
+        headline: headline.trim(), location: city.trim(), summary: about.trim(), experience, education,
+        skills, certifications, public_profiles: links,
+      }));
       router.push("/me");
     } catch (err) {
       setError(messageOf(err));
@@ -156,26 +156,28 @@ export default function EditProfile() {
     <Screen
       header={header}
       footer={
-        <Button disabled={saving || Boolean(formError)} busy={saving} hint={formError || undefined} onClick={() => void saveAndContinue()}>
-          Save
-        </Button>
+        <>
+          <Button disabled={saving || Boolean(formError)} busy={saving} onClick={() => void saveAndContinue()}>Save</Button>
+          <Button variant="secondary" onClick={() => router.push("/me")}>Cancel</Button>
+        </>
       }
     >
-      <ScreenTitle title="Here's your Wi profile" intro="Fix anything that's off." />
-      <div className="flex flex-col gap-3.5">
-        <TextField label="Headline" value={headline} maxLength={80} onChange={(e) => setHeadline(e.target.value)} />
-        <TextArea label="About" rows={6} value={about} onChange={(e) => setAbout(e.target.value)} />
-        <TextField label="City" value={city} maxLength={80} onChange={(e) => setCity(e.target.value)} />
-        <TextField
-          label="Years of experience"
-          inputMode="numeric"
-          value={years}
-          onChange={(e) => setYears(e.target.value.replace(/\D/g, "").slice(0, 2))}
-          helper="Optional"
-        />
-        <TagSection title="Expertise" tags={expertise} onChange={setExpertise} addLabel="Add expertise" />
-        <TagSection title="More" tags={extras} onChange={setExtras} addLabel="Add" addPlaceholder="Add a topic/interest" />
-      </div>
+      <ScreenTitle title="Edit profile" intro="What people see on your Wi page. Keep it accurate - you can change it any time." />
+      <Section title="Overview">
+        <TextField label="Headline" value={headline} maxLength={80} helper="Your role and where, e.g. Paediatrician · Manipal Hospital"
+                   onChange={(e) => setHeadline(e.target.value)} />
+        <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-[minmax(0,1fr)_180px]">
+          <TextField label="Location" value={city} maxLength={80} onChange={(e) => setCity(e.target.value)} />
+          <TextField label="Years of experience" inputMode="numeric" value={years} helper="Optional"
+                     onChange={(e) => setYears(e.target.value.replace(/\D/g, "").slice(0, 2))} />
+        </div>
+        <TextArea label="Summary" rows={6} value={about} onChange={(e) => setAbout(e.target.value)} />
+      </Section>
+      <ListSection title="Experience" items={experience} onChange={setExperience} placeholder="Role, Organisation (years)" />
+      <ListSection title="Education" items={education} onChange={setEducation} placeholder="Degree, Institution (year)" />
+      <TagSection title="Skills" tags={skills} onChange={setSkills} addLabel="Add skill" />
+      <ListSection title="Certifications" items={certifications} onChange={setCertifications} placeholder="Licence or certificate, issuer" />
+      <LinksSection links={links} onChange={setLinks} />
 
       <Expertises
         expert={expert}
@@ -189,8 +191,84 @@ export default function EditProfile() {
         }}
       />
 
-      {error && <Callout variant="consent">{error}</Callout>}
+      {(error || formError) && <Callout variant="consent">{error || formError}</Callout>}
     </Screen>
+  );
+}
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="flex flex-col gap-3.5 rounded-2xl border border-border-subtle bg-surface-card p-4 sm:p-5">
+      <h2 className="m-0 text-[13px] font-semibold uppercase tracking-[0.04em] text-text-muted">{title}</h2>
+      {children}
+    </section>
+  );
+}
+
+/** Lines the expert can remove or add to (experience, education, certifications). */
+function ListSection({ title, items, onChange, placeholder }: {
+  title: string; items: string[]; onChange: (items: string[]) => void; placeholder: string;
+}) {
+  const [adding, setAdding] = useState(false);
+  return (
+    <Section title={title}>
+      {items.length > 0 ? (
+        <ul className="m-0 flex list-none flex-col p-0">
+          {items.map((item, i) => (
+            <li key={`${item}-${i}`} className="flex items-center gap-3 border-b border-border-subtle py-2.5 last:border-0">
+              <span className="flex-1 text-[14.5px] text-ink">{item}</span>
+              <TextAction onClick={() => onChange(items.filter((_, j) => j !== i))}>Remove</TextAction>
+            </li>
+          ))}
+        </ul>
+      ) : !adding && <p className="caption m-0 text-text-muted">Nothing yet.</p>}
+      {adding ? (
+        <AddField placeholder={placeholder} autoFocus onCancel={() => setAdding(false)}
+                  onAdd={(value) => { onChange([...items, value]); return true; }} />
+      ) : (
+        <TextAction iconAfter onClick={() => setAdding(true)}>Add</TextAction>
+      )}
+    </Section>
+  );
+}
+
+/** The links on the public page: their sites, LinkedIn and what the search found. */
+function LinksSection({ links, onChange }: { links: LinkOut[]; onChange: (links: LinkOut[]) => void }) {
+  const [adding, setAdding] = useState(false);
+  function add(value: string) {
+    const url = /^https?:\/\//i.test(value) ? value : `https://${value}`;
+    try {
+      const host = new URL(url).hostname.replace(/^www\./, "");
+      if (!host.includes(".") || links.some((l) => l.url === url)) return false;
+      onChange([...links, { url, label: host.includes("linkedin.com") ? "LinkedIn" : host, title: "" }]);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  return (
+    <Section title="Links">
+      {links.length > 0 ? (
+        <ul className="m-0 flex list-none flex-col p-0">
+          {links.map((link) => (
+            <li key={link.url} className="flex items-center gap-3 border-b border-border-subtle py-2.5 last:border-0">
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="text-[14.5px] font-medium text-ink">{link.label}</span>
+                <a href={link.url} target="_blank" rel="noreferrer" className="caption truncate text-text-secondary no-underline hover:text-ink">
+                  {link.url.replace(/^https?:\/\/(www\.)?/, "")}
+                </a>
+              </span>
+              <TextAction onClick={() => onChange(links.filter((x) => x.url !== link.url))}>Remove</TextAction>
+            </li>
+          ))}
+        </ul>
+      ) : !adding && <p className="caption m-0 text-text-muted">No links yet.</p>}
+      {adding ? (
+        <AddField placeholder="yourwebsite.com" autoFocus onCancel={() => setAdding(false)} onAdd={add} />
+      ) : (
+        <TextAction iconAfter onClick={() => setAdding(true)}>Add a link</TextAction>
+      )}
+    </Section>
   );
 }
 
@@ -216,9 +294,9 @@ function TagSection({
   }
 
   return (
-    <div className="flex flex-col gap-2 border-t border-border-subtle pt-3.5">
-      <div className="flex items-center justify-between gap-3 pb-0.75">
-        <p className="type-overline m-0 uppercase text-text-muted">{title}</p>
+    <div className="flex flex-col gap-3 rounded-2xl border border-border-subtle bg-surface-card p-4 sm:p-5">
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="m-0 text-[13px] font-semibold uppercase tracking-[0.04em] text-text-muted">{title}</h2>
         {!adding && (
           <TextAction iconAfter onClick={() => setAdding(true)}>
             {addLabel}
@@ -278,7 +356,7 @@ function Expertises({ expert, error, onRetry }: { expert: ExpertOut; error: stri
 
   return (
     <section className="flex flex-col gap-3">
-      <h2 className="h3 m-0 text-ink">Your work</h2>
+      <h2 className="h3 m-0 text-ink">Your areas of expertise</h2>
       <p className="caption m-0 text-text-secondary">
         {v2 ? "How Wi describes what you do." : "How Wi describes what you do. Some kinds of work need a registration Wi checks later."}
       </p>

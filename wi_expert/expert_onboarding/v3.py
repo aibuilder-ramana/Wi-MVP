@@ -287,7 +287,9 @@ async def approve_about_you(body: EnrichedAboutYouIn, user: User = CurrentUser) 
     """Save the expert's edits and mark the structured About You JSON approved."""
     async with db_manager.session() as session:
         expert = await _expert_of(session, user, lock=True)
-        if not (expert.onboarding or {}).get("enrichment_attempted_at"):
+        # In the sign-up, after the search; a signed-up expert edits it any time from Edit profile
+        # (owner, 2026-12-18: Edit profile has the same fields as the search fills).
+        if expert.lifecycle == "onboarding" and not (expert.onboarding or {}).get("enrichment_attempted_at"):
             fail(409, "wrong_lifecycle", lifecycle=expert.lifecycle, reason="About You not enriched yet")
         current = expert.about_you or {}
         details = body.model_dump()
