@@ -1,13 +1,17 @@
 "use client";
 // A real chat with one expert (/expert-chat?chat=<id>), opened when Wi
-// recommended that expert (one chat per expert, reused for a later problem).
+// recommended that expert (one chat per expert, reused for a later problem),
+// or from the expert's public page (/expert-chat?expert=<page name or id>
+// [&book=1]): their chat if one is open, else an empty chat that the first
+// message (or picking a call length) opens. The expert's name links back to
+// their public page.
 // It is the expert chat itself (lib/api/experts.ts): stored
 // messages, replies from the expert or trained on them, and booking a call
 // (pick a length, pick one of the offered times, pay, booked). Payment is a
 // demo step until payments exist: the booking itself is the real (simulated)
 // consultation, so nothing is charged.
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useChatStore } from "@/components/wi/ChatStore";
 import { Suspense, useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { ArrowUpIcon, CheckIcon, ChevronLeftIcon, Spinner, cn } from "@/components/ui";
@@ -16,12 +20,16 @@ import { useShellTitle } from "@/components/wi/ShellTitle";
 import { ApiError } from "@/lib/api/client";
 import {
   arrive,
+  expertChatHref,
+  expertProfileHref,
   getChat,
   getChatExpert,
+  getExpertForChat,
   markRead,
   pickSlot,
   sendChatMessage,
   startConsultation,
+  startExpertChat,
   type ChatMessage,
   type ExpertProfile,
   type ExpertOffering,
@@ -30,6 +38,9 @@ import {
 
 type View = "chat" | "length" | "pay" | "done";
 type Pick = { message: ChatMessage; option: SlotOption };
+
+// The first message of a chat opened by picking a call length (no question yet).
+const bookText = (minutes: number) => `Hi, I'd like to book a ${minutes}-min call.`;
 
 const selectedChip = "bg-tint-selected text-brand-blue shadow-[inset_0_0_0_1.5px_var(--brand-blue)]";
 const FAST_POLL_MS = 2000;
@@ -64,6 +75,9 @@ function Loading() {
 function ChatFromAddress() {
   const params = useSearchParams();
   const chatId = params.get("chat") ?? "";
+  const expert = params.get("expert") ?? "";
+  const book = params.get("book") === "1";
+  if (!chatId && expert) return <ExpertChat key={`expert:${expert}`} chatId="" expert={expert} book={book} />;
   if (!chatId) {
     return (
       <div className="flex flex-col items-start gap-3 px-4 py-8 sm:px-8">
@@ -74,13 +88,14 @@ function ChatFromAddress() {
       </div>
     );
   }
-  return <ExpertChat key={chatId} chatId={chatId} book={params.get("book") === "1"} />;
+  return <ExpertChat key={chatId} chatId={chatId} book={book} />;
 }
 
-function ExpertChat({ chatId, book }: { chatId: string; book: boolean }) {
+function ExpertChat({ chatId, expert = "", book }: { chatId: string; expert?: string; book: boolean }) {
+  const router = useRouter();
   // What this chat had when you left it (ChatStore): shown at once, then refreshed.
   const { expertChat, keepExpertChat } = useChatStore();
-  const cached = expertChat(chatId);
+  const cached = chatId ? expertChat(chatId) : undefined;
   const [profile, setProfile] = useState<ExpertProfile | null>(cached?.profile ?? null);
   const [messages, setMessages] = useState<ChatMessage[]>(cached?.messages ?? []);
   const [failed, setFailed] = useState<string | null>(null);
@@ -92,6 +107,8 @@ function ExpertChat({ chatId, book }: { chatId: string; book: boolean }) {
   const [notice, setNotice] = useState<string | null>(null);
   // Came from "Book a call" on Wi's card: open the booking step once there is a chat to book in.
   const [wantsBooking, setWantsBooking] = useState(book);
+  // No chat yet (from the public page): the expert's id, for the first message to open one.
+  const [expertId, setExpertId] = useState("");
   const endRef = useRef<HTMLDivElement>(null);
   const readSeq = useRef(0);
 
@@ -100,7 +117,7 @@ function ExpertChat({ chatId, book }: { chatId: string; book: boolean }) {
 
   // Keep what this chat shows for the next visit to it.
   useEffect(() => {
-    keepExpertChat(chatId, { messages, profile });
+    if (chatId) keepExpertChat(chatId, { messages, profile });
   }, [chatId, messages, profile, keepExpertChat]);
 
   // The expert's public profile: the header, the side panel and the call prices.
@@ -115,6 +132,39 @@ function ExpertChat({ chatId, book }: { chatId: string; book: boolean }) {
       live = false;
     };
   }, [chatId]);
+
+  // From the public page: straight into the chat already open with this expert, else
+  // an empty chat with their profile (nothing is created until the first message).
+  useEffect(() => {
+    if (chatId || !expert) return;
+    let live = true;
+    getExpertForChat(expert).then(
+      (found) => {
+        if (!live) return;
+        if (found.chat_id) router.replace(expertChatHref(found.chat_id) + (book ? "&book=1" : ""));
+        else {
+          setExpertId(found.id);
+          setProfile(found.profile);
+        }
+      },
+      (e) => live && setFailed(
+        e instanceof ApiError && e.status === 422 ? "This is your own page: people chat with you from it."
+          : e instanceof ApiError && e.status === 404 ? "This expert isn't available."
+            : "Couldn't open this chat. Please try again.",
+      ),
+    );
+    return () => {
+      live = false;
+    };
+  }, [chatId, expert, book, router]);
+
+  /** The first message opens the chat; then the page is that chat's own address. */
+  const open = async (text: string, shown: ChatMessage[]): Promise<string> => {
+    const id = await startExpertChat(expertId, text);
+    keepExpertChat(id, { messages: shown, profile });   // the new chat shows the question at once
+    router.replace(expertChatHref(id));
+    return id;
+  };
 
   const refresh = useCallback(async (id: string) => {
     const detail = await getChat(id);
@@ -159,7 +209,7 @@ function ExpertChat({ chatId, book }: { chatId: string; book: boolean }) {
   }, [messages.length, view]);
 
   const send = async (text: string) => {
-    if (!text.trim() || sending || !chatId) return;
+    if (!text.trim() || sending || (!chatId && !expertId)) return;
     setSending(true);
     setNotice(null);
     try {
@@ -170,10 +220,15 @@ function ExpertChat({ chatId, book }: { chatId: string; book: boolean }) {
           status: "pending", created_at: new Date().toISOString(), mine: true, client_id: clientId,
         };
         setMessages((m) => [...m, local]);
+        if (!chatId) {
+          await open(text, [local]);
+          return;
+        }
         await sendChatMessage(chatId, text, clientId);
         await refresh(chatId);
       }
     } catch (e) {
+      if (!chatId) setMessages([]);
       setDraft(text);
       setNotice(e instanceof ApiError ? e.message : "That didn't send. Please try again.");
       if (chatId) void refresh(chatId).catch(() => {});
@@ -198,9 +253,16 @@ function ExpertChat({ chatId, book }: { chatId: string; book: boolean }) {
   };
 
   const askForTimes = async (offering: ExpertOffering) => {
-    if (!chatId) return;
+    if (!chatId && !expertId) return;
     setView("chat");
     try {
+      if (!chatId) {
+        // No chat yet: the call request opens it, then the times follow in it.
+        const id = await startExpertChat(expertId, bookText(offering.duration_minutes));
+        await startConsultation(id, offering.duration_minutes);
+        router.replace(expertChatHref(id));
+        return;
+      }
       await startConsultation(chatId, offering.duration_minutes);
       await refresh(chatId);
     } catch (e) {
@@ -208,7 +270,7 @@ function ExpertChat({ chatId, book }: { chatId: string; book: boolean }) {
     }
   };
 
-  if (wantsBooking && chatId && profile?.offerings.length) {
+  if (wantsBooking && (chatId || expertId) && profile?.offerings.length) {
     setWantsBooking(false);
     setView("length");
   }
@@ -233,25 +295,38 @@ function ExpertChat({ chatId, book }: { chatId: string; book: boolean }) {
 
   const offering = profile.offerings[0] ?? null;
   const hasBooking = messages.some((m) => m.kind === "system" && m.meta.event === "booked");
-  const canBook = !!chatId && profile.offerings.length > 0;
+  const canBook = (!!chatId || !!expertId) && profile.offerings.length > 0;
+  const profileHref = profile.slug ? expertProfileHref(profile.slug) : null;
 
   return (
     <div className="flex min-h-0 flex-1">
       <section aria-label={view === "chat" ? `Chat with ${first}` : "Book a call"} className="flex min-w-0 flex-1 flex-col">
         {view === "chat" && (
           <>
-            {canBook && offering && (
+            {(profileHref || (canBook && offering)) && (
               <div className="flex items-center gap-3 border-b border-border-subtle px-4 py-2.5 xl:hidden">
-                <span className="flex-1 text-[13px] text-text-secondary">
-                  <b className="font-semibold text-ink">{offering.price}</b> · {offering.duration_minutes}-min call
+                {profileHref && (
+                  <a href={profileHref} className="shrink-0 text-[13px] font-medium text-brand-blue hover:underline">
+                    View profile
+                  </a>
+                )}
+                <span className="min-w-0 flex-1 truncate text-right text-[13px] text-text-secondary sm:text-left">
+                  {canBook && offering && (
+                    <>
+                      <b className="font-semibold text-ink">{offering.price}</b> · {offering.duration_minutes}-min call
+                    </>
+                  )}
                 </span>
-                <button type="button" onClick={() => setView("length")} className={cn(buttonPrimary, "rounded-pill")}>
-                  Book a call
-                </button>
+                {canBook && (
+                  <button type="button" onClick={() => setView("length")} className={cn(buttonPrimary, "shrink-0 rounded-pill")}>
+                    Book a call
+                  </button>
+                )}
               </div>
             )}
             <div className="flex-1 overflow-y-auto">
               <div className="mx-auto flex w-full max-w-[680px] flex-col gap-5 px-4 pb-4 pt-6 sm:px-6">
+                {!chatId && messages.length === 0 && <NewChatIntro profile={profile} href={profileHref} canBook={canBook} onBook={() => setView("length")} />}
                 {messages.map((m) => (
                   <MessageRow
                     key={m.client_id ?? m.id}
@@ -347,11 +422,15 @@ function ExpertChat({ chatId, book }: { chatId: string; book: boolean }) {
 
       <aside aria-label={`About ${first}`} className="hidden w-[300px] shrink-0 flex-col gap-[18px] border-l border-border-subtle bg-surface-page p-5 xl:flex">
         <div className="flex items-center gap-3">
-          <span className="flex size-12 shrink-0 items-center justify-center rounded-pill bg-surface-sunk text-base font-semibold text-text-secondary">
-            {profile.avatar.initials}
-          </span>
+          <ExpertAvatar profile={profile} size="size-12 text-base" />
           <div className="flex min-w-0 flex-col gap-0.5">
-            <span className="text-sm font-semibold">{profile.name}</span>
+            {profileHref ? (
+              <a href={profileHref} className="text-sm font-semibold text-ink hover:underline">
+                {profile.name}
+              </a>
+            ) : (
+              <span className="text-sm font-semibold">{profile.name}</span>
+            )}
             <span className="text-xs text-text-muted">
               {[profile.verified ? "Verified by Wi" : null, profile.years_experience ? `${profile.years_experience} years` : null, profile.city]
                 .filter(Boolean)
@@ -359,7 +438,12 @@ function ExpertChat({ chatId, book }: { chatId: string; book: boolean }) {
             </span>
           </div>
         </div>
-        {profile.about && <p className="m-0 text-[13px] leading-[18px] text-text-secondary">{profile.about}</p>}
+        {profile.about && <p className="m-0 line-clamp-6 text-[13px] leading-[18px] text-text-secondary">{profile.about}</p>}
+        {profileHref && (
+          <a href={profileHref} className={cn(buttonSecondary, "w-full justify-center")}>
+            View full profile
+          </a>
+        )}
         {offering && (
           <div className="flex flex-col gap-2.5 rounded-xl border border-border-subtle bg-surface-card p-3.5">
             <span className="text-[13px] font-semibold">
@@ -389,6 +473,47 @@ function ExpertChat({ chatId, book }: { chatId: string; book: boolean }) {
           </div>
         )}
       </aside>
+    </div>
+  );
+}
+
+function ExpertAvatar({ profile, size }: { profile: ExpertProfile; size: string }) {
+  if (profile.avatar.url) {
+    // eslint-disable-next-line @next/next/no-img-element -- a Google photo URL
+    return <img src={profile.avatar.url} alt="" referrerPolicy="no-referrer" className={cn("shrink-0 rounded-pill object-cover", size)} />;
+  }
+  return (
+    <span className={cn("flex shrink-0 items-center justify-center rounded-pill bg-surface-sunk font-semibold text-text-secondary", size)}>
+      {profile.avatar.initials}
+    </span>
+  );
+}
+
+/** Before the first message (from the public page): who you're about to ask, and the two ways in. */
+function NewChatIntro({ profile, href, canBook, onBook }: { profile: ExpertProfile; href: string | null; canBook: boolean; onBook: () => void }) {
+  const first = profile.first_name || profile.name;
+  return (
+    <div className="flex flex-col items-center gap-3 py-6 text-center">
+      <ExpertAvatar profile={profile} size="size-16 text-xl" />
+      <div className="flex flex-col gap-1">
+        <span className="text-lg font-semibold leading-6">{profile.name}</span>
+        {profile.headline && <span className="text-[13px] text-text-secondary">{profile.headline}</span>}
+      </div>
+      <p className="m-0 max-w-[420px] text-[13px] leading-5 text-text-secondary">
+        Ask {first} your question below. {first} replies here, and you can book a call any time.
+      </p>
+      <div className="flex flex-wrap justify-center gap-2">
+        {canBook && (
+          <button type="button" onClick={onBook} className={cn(buttonPrimary, "rounded-pill")}>
+            Book a call
+          </button>
+        )}
+        {href && (
+          <a href={href} className={cn(buttonSecondary, "rounded-pill")}>
+            View profile
+          </a>
+        )}
+      </div>
     </div>
   );
 }

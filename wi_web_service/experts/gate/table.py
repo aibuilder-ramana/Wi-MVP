@@ -150,6 +150,7 @@ _ROWS: tuple[tuple[str, str, str, Auth, tuple[Mark, ...]], ...] = (
     ("POST", "/api/me/expert/twin/train/verdict", "twin_training", Auth.USER, ()),
     # The user app's experts (expert_chats/directory.py); the chat itself is /api/chats above.
     ("GET", "/api/experts", "expert_chats", Auth.USER, ()),
+    ("GET", "/api/experts/{expert_id}/chat", "expert_chats", Auth.USER, ()),
     ("POST", "/api/experts/{expert_id}/chats", "expert_chats", Auth.USER, ()),
     # The expert's public page (expert_chats/public_profile.py): anyone with the link.
     ("GET", "/api/public/experts/{expert_id}", "expert_chats", Auth.OPTIONAL_USER, ()),
