@@ -120,7 +120,7 @@ export function ExpertDashboard({ expert, verified }: {
         </div>
 
         <div className="flex flex-col gap-5 lg:gap-6">
-          {expert.lifecycle !== "onboarding" && <PublicPage id={expert.id} first={first} />}
+          {expert.lifecycle !== "onboarding" && <PublicPage id={expert.public_slug || expert.id} first={first} />}
 
           <Panel title="Notifications">
             <div className="flex items-center gap-3">

@@ -71,3 +71,15 @@ def test_a_linkedin_link_shows_only_once_verified(live_db, client, chats_on):  #
     live_db.sql("UPDATE experts SET onboarding = onboarding || jsonb_build_object('linkedin_verified', true)")
     urls = [x["url"] for x in client.get(f"/api/public/experts/{expert_id}").json()["links"]]
     assert urls == ["https://www.linkedin.com/in/someone", "https://example.com/me"]
+
+
+@requires_db
+def test_the_page_is_found_by_the_experts_name_too(live_db, client, chats_on):
+    # Owner, 2026-12-18: /experts/p/gourav-singal; links by id keep working.
+    expert_id = _seed(live_db)
+    live_db.sql("UPDATE experts SET public_slug = 'priya-sharma'")
+    body = client.get("/api/public/experts/priya-sharma").json()
+    assert body["id"] == str(expert_id) and body["slug"] == "priya-sharma"
+    assert client.get("/api/public/experts/Priya-Sharma").json()["id"] == str(expert_id)
+    assert client.get(f"/api/public/experts/{expert_id}").json()["slug"] == "priya-sharma"
+    assert client.get("/api/public/experts/priya-sharma-2").status_code == 404

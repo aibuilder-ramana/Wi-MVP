@@ -30,7 +30,7 @@ from wi_common.db.session import db_manager
 
 from ..auth import CurrentUser
 from ..config import get_settings
-from . import rules, state, verification
+from . import rules, slugs, state, verification
 from .router import _expert_of, _out, fail, require_enabled
 from .schemas import CredentialIn, ExpertOut
 
@@ -59,6 +59,7 @@ async def complete_onboarding(user: User = CurrentUser) -> ExpertOut:
                 ExpertExpertise.expert_id == expert.id, ExpertExpertise.status == "proposed",
             ).values(status="not_me", updated_at=now))
             expert.lifecycle, expert.registered_at, expert.silver_at, expert.updated_at = "silver", now, now, now
+            await slugs.assign(session, expert)
             logger.info("expert signed up (v3)", extra={"expert_id": str(expert.id), "market": expert.market})
             return await _out(session, expert)
         missing = verification.missing_to_complete(bundle)
@@ -72,10 +73,12 @@ async def complete_onboarding(user: User = CurrentUser) -> ExpertOut:
                 ExpertExpertise.expert_id == expert.id, ExpertExpertise.status == "proposed",
             ).values(status="confirmed", updated_at=now))
             expert.lifecycle, expert.registered_at, expert.silver_at, expert.updated_at = "silver", now, now, now
+            await slugs.assign(session, expert)
             logger.info("expert registered and verified (v2)",
                         extra={"expert_id": str(expert.id), "market": expert.market})
             return await _out(session, expert)
         expert.lifecycle, expert.registered_at, expert.updated_at = "registered", now, now
+        await slugs.assign(session, expert)
         logger.info("expert registered", extra={"expert_id": str(expert.id), "market": expert.market})
         return await _out(session, expert)
 
