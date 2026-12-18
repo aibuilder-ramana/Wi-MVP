@@ -113,7 +113,14 @@ function ExpertChat({ chatId, expert = "", book }: { chatId: string; expert?: st
   const readSeq = useRef(0);
 
   const first = profile?.first_name ?? "";
-  useShellTitle(profile?.name ?? "", profile?.headline ?? undefined, profile?.avatar.initials);
+  // One header (owner, 2026-12-18): the expert's name links to their page, Book a call at the right.
+  const canBookNow = (!!chatId || !!expertId) && !!profile?.offerings.length;
+  const bookNow = useCallback(() => setView("length"), []);
+  useShellTitle(profile?.name ?? "", profile?.headline ?? undefined, profile?.avatar.initials, undefined, {
+    href: profile?.slug ? expertProfileHref(profile.slug) : undefined,
+    actionLabel: canBookNow && view === "chat" ? "Book a call" : undefined,
+    onAction: bookNow,
+  });
 
   // Keep what this chat shows for the next visit to it.
   useEffect(() => {
@@ -303,27 +310,6 @@ function ExpertChat({ chatId, expert = "", book }: { chatId: string; expert?: st
       <section aria-label={view === "chat" ? `Chat with ${first}` : "Book a call"} className="flex min-w-0 flex-1 flex-col">
         {view === "chat" && (
           <>
-            {(profileHref || (canBook && offering)) && (
-              <div className="flex items-center gap-3 border-b border-border-subtle px-4 py-2.5 xl:hidden">
-                {profileHref && (
-                  <a href={profileHref} className="shrink-0 text-[13px] font-medium text-brand-blue hover:underline">
-                    View profile
-                  </a>
-                )}
-                <span className="min-w-0 flex-1 truncate text-right text-[13px] text-text-secondary sm:text-left">
-                  {canBook && offering && (
-                    <>
-                      <b className="font-semibold text-ink">{offering.price}</b> · {offering.duration_minutes}-min call
-                    </>
-                  )}
-                </span>
-                {canBook && (
-                  <button type="button" onClick={() => setView("length")} className={cn(buttonPrimary, "shrink-0 rounded-pill")}>
-                    Book a call
-                  </button>
-                )}
-              </div>
-            )}
             <div className="flex-1 overflow-y-auto">
               <div className="mx-auto flex w-full max-w-[680px] flex-col gap-5 px-4 pb-4 pt-6 sm:px-6">
                 {!chatId && messages.length === 0 && <NewChatIntro profile={profile} href={profileHref} canBook={canBook} onBook={() => setView("length")} />}
@@ -449,14 +435,13 @@ function ExpertChat({ chatId, expert = "", book }: { chatId: string; expert?: st
             <span className="text-[13px] font-semibold">
               {offering.price} · {offering.duration_minutes}-min call
             </span>
+            {/* Book a call is in the header (one button on every screen size). */}
             {hasBooking ? (
               <span className="text-xs text-success">Call booked. Details are in the chat.</span>
-            ) : canBook ? (
-              <button type="button" onClick={() => setView("length")} className={cn(buttonPrimary, "w-full")}>
-                Book a call
-              </button>
             ) : (
-              <span className="text-xs text-text-muted">Ask your question first; then you can book.</span>
+              <span className="text-xs text-text-muted">
+                {profile.offerings.length > 1 ? `Also ${profile.offerings.slice(1).map((o) => `${o.duration_minutes} min`).join(", ")}.` : "Video call."}
+              </span>
             )}
           </div>
         )}

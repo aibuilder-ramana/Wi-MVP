@@ -382,7 +382,11 @@ function Frame({ children }: { children: ReactNode }) {
                   {custom.initials}
                 </span>
               )}
-              <h1 className="m-0 min-w-0 truncate text-base font-semibold leading-6 text-ink">{custom.title}</h1>
+              <h1 className="m-0 min-w-0 truncate text-base font-semibold leading-6 text-ink">
+                {custom.href ? (
+                  <a href={custom.href} title="View profile" className="text-ink no-underline hover:underline">{custom.title}</a>
+                ) : custom.title}
+              </h1>
               {custom.subtitle && <span className="hidden truncate text-[13px] text-text-muted sm:inline">{custom.subtitle}</span>}
               {custom.pill && (
                 <span className="tag inline-flex h-[22px] shrink-0 items-center rounded-pill bg-surface-subtle px-2 text-text-secondary">{custom.pill}</span>
@@ -392,7 +396,13 @@ function Frame({ children }: { children: ReactNode }) {
             <h1 className="m-0 min-w-0 flex-1 truncate text-base font-semibold leading-6 text-ink">{titleOf(pathname)}</h1>
           )}
           {/* User | Expert for experts; Become an expert for everyone else signed in (owner, 2026-12-16). */}
-          {me && isMember(me) && (me.is_expert ? <ViewSwitch /> : (
+          {custom?.action && (
+            <button type="button" onClick={custom.action.onClick}
+                    className="mr-1.5 inline-flex h-9 shrink-0 items-center rounded-pill bg-brand-blue px-4 text-sm font-medium text-white hover:bg-brand-blue-hover lg:mr-0">
+              {custom.action.label}
+            </button>
+          )}
+          {me && isMember(me) && (me.is_expert ? <ViewSwitch /> : !custom?.action && (
             <a href="/expert" className="hidden h-9 items-center rounded-pill border border-border-control px-3.5 text-[13px] font-medium text-ink no-underline hover:bg-surface-subtle hover:text-ink sm:inline-flex">
               Become an expert
             </a>
