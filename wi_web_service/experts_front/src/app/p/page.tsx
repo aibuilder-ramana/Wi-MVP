@@ -1,5 +1,6 @@
 "use client";
-// An expert's public page (owner, 2026-12-17): /experts/p/<expert id>, open to
+// An expert's public page (owner, 2026-12-17): /experts/p/<name, e.g. gourav-singal> (or an old
+// /experts/p/<expert id> link), open to
 // anyone with the link, no sign-in to read it. The server serves this one page
 // for every id (wi_web_service/expert_front.py); the id comes from the address.
 //
@@ -26,7 +27,7 @@ type Profile = {
   expertises: { id: string; name: string }[]; offerings: Offering[];
 };
 type PublicExpert = {
-  id: string; profile: Profile; links: { url: string; label: string; title: string }[];
+  id: string; slug: string | null; profile: Profile; links: { url: string; label: string; title: string }[];
   open_times: { starts_at: string; label: string }[]; open_minutes: number; timezone: string | null;
 };
 
@@ -74,7 +75,7 @@ export default function PublicExpertPage() {
       ) : !data ? (
         <div className="flex flex-1 items-center justify-center"><Spinner size={24} className="text-text-muted" /></div>
       ) : (
-        <ExpertPage id={id} data={data} />
+        <ExpertPage id={data.id} address={data.slug || id} data={data} />
       )}
     </div>
   );
@@ -97,7 +98,8 @@ function TopBar() {
 
 type Action = "chat" | "book";
 
-function ExpertPage({ id, data }: { id: string; data: PublicExpert }) {
+// id: the expert's id (the API); address: what is in the page's URL - the name, or an old id link.
+function ExpertPage({ id, address, data }: { id: string; address: string; data: PublicExpert }) {
   const session = useSession();
   const { profile } = data;
   const first = profile.first_name || profile.name;
@@ -120,7 +122,7 @@ function ExpertPage({ id, data }: { id: string; data: PublicExpert }) {
       // Everyone who chats is a Wi user: sign up in the user app (WhatsApp - an existing
       // number signs into its account), then back here, where the question is sent.
       try { if (action === "chat" && text) window.sessionStorage.setItem(draftKey(id), text); } catch { /* private window */ }
-      const back = `/experts/p/${encodeURIComponent(id)}?do=${action}`;
+      const back = `/experts/p/${encodeURIComponent(address)}?do=${action}`;
       // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- the user app, outside /experts
       window.location.assign(`/?signup&next=${encodeURIComponent(back)}`);
       return;

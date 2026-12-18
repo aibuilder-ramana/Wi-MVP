@@ -17,6 +17,7 @@ from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
+from sqlalchemy import select
 
 from wi_common.db.models import Expert, ExpertAvailability
 from wi_common.db.session import db_manager
@@ -47,6 +48,7 @@ class OpenTime(BaseModel):
 
 class PublicExpertOut(BaseModel):
     id: str
+    slug: str | None = None     # the address by name, when the expert has one
     profile: ExpertProfileOut
     links: list[PublicLink]
     # The next few open times for the shortest call, labelled in `timezone` (the expert's).
@@ -78,12 +80,14 @@ def _links(expert: Expert) -> list[PublicLink]:
 
 @router.get("/api/public/experts/{expert_id}", response_model=PublicExpertOut)
 async def public_expert(expert_id: str) -> PublicExpertOut:
-    try:
-        expert_uuid = uuid.UUID(expert_id)
-    except ValueError:
-        fail(404, "expert_not_found")
     async with db_manager.session() as session:
-        expert = await session.get(Expert, expert_uuid)
+        # By name (/experts/p/gourav-singal, 2026-12-18) or by id (links shared before).
+        try:
+            expert = await session.get(Expert, uuid.UUID(expert_id))
+        except ValueError:
+            expert = (await session.execute(
+                select(Expert).where(Expert.public_slug == expert_id.lower()[:80])
+            )).scalar_one_or_none()
         if not _public(expert):
             fail(404, "expert_not_found")
         assert expert is not None  # noqa: S101 - narrowed by _public  # nosec B101
@@ -96,5 +100,5 @@ async def public_expert(expert_id: str) -> PublicExpertOut:
             starts = await _free_slots(session, expert.id, minutes, datetime.now(UTC), want=OPEN_TIMES)
             open_times = [OpenTime(starts_at=s.isoformat(), label=slot_label(s.astimezone(ZoneInfo(zone))))
                           for s in starts]
-        return PublicExpertOut(id=str(expert.id), profile=profile, links=_links(expert),
+        return PublicExpertOut(id=str(expert.id), slug=expert.public_slug, profile=profile, links=_links(expert),
                                open_times=open_times, open_minutes=minutes, timezone=zone)

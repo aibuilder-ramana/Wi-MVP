@@ -39,10 +39,21 @@ def _site() -> str:
     return get_settings().mcp.public_url.rstrip("/")
 
 
-async def _profile(expert_id: str) -> dict[str, Any] | None:
+# The page's address: an expert id, or the name the expert's page goes by (2026-12-18).
+_SLUG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
+
+
+def _address(expert_id: str) -> bool:
     try:
         uuid.UUID(expert_id)
+        return True
     except ValueError:
+        return len(expert_id) <= 80 and _SLUG.fullmatch(expert_id) is not None  # noqa: PLR2004
+
+
+async def _profile(expert_id: str) -> dict[str, Any] | None:
+    """The public page's data ({id, slug, profile, ...}), or None."""
+    if not _address(expert_id):
         return None
     try:
         response = await get_client().get(f"/api/public/experts/{expert_id}", headers=service_headers(),
@@ -52,8 +63,8 @@ async def _profile(expert_id: str) -> dict[str, Any] | None:
         return None
     if response.status_code != 200:
         return None
-    profile = response.json().get("profile")
-    return profile if isinstance(profile, dict) else None
+    data = response.json()
+    return data if isinstance(data, dict) and isinstance(data.get("profile"), dict) else None
 
 
 def card(expert_id: str, profile: dict[str, Any]) -> tuple[str, str, str]:
@@ -97,7 +108,8 @@ def with_card(html: str, expert_id: str, profile: dict[str, Any]) -> str:
 
 async def public_page(file: Path, expert_id: str) -> str | None:
     """The page with this expert's card in its head, or None to serve it as it is."""
-    profile = await _profile(expert_id)
-    if profile is None:
+    data = await _profile(expert_id)
+    if data is None:
         return None
-    return with_card(file.read_text(encoding="utf-8"), expert_id, profile)
+    # The canonical address is the name one, when the expert has it (old id links point to it).
+    return with_card(file.read_text(encoding="utf-8"), str(data.get("slug") or expert_id), data["profile"])

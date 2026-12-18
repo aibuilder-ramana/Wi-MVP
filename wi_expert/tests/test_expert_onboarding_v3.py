@@ -131,6 +131,7 @@ def test_the_steps_come_in_the_canvas_order(live_db, client, on, monkeypatch):  
 
     body = signed.post("/api/me/expert/complete").json()
     assert body["lifecycle"] == "silver" and body["next_action"] == "none"
+    assert body["public_slug"] == "priya-s"     # the public page by name (2026-12-18)
     statuses = {row.expertise_id: row.status for row in live_db.scalars(select(ExpertExpertise))}
     assert statuses == {"veterinarian": "confirmed", "groomer": "not_me"}    # only what they picked
 

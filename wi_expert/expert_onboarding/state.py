@@ -350,6 +350,7 @@ def to_out(b: ExpertBundle) -> ExpertOut:
         blocked=e.blocked_reason is not None,
         next_action=action,  # type: ignore[arg-type]
         onboarding=_onboarding_out(e.onboarding) if v3_on() else None,
+        public_slug=e.public_slug,
         features=FeaturesOut(
             onboarding_v2=v2,
             onboarding_v3=v3_on(),
