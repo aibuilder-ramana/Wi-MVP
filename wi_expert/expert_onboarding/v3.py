@@ -80,8 +80,11 @@ async def save_linkedin_choice(body: LinkedInChoiceIn, user: User = CurrentUser)
         fail(422, "validation", field="linkedin_url", reason="not a LinkedIn profile link")
     async with db_manager.session() as session:
         expert = await _expert_of(session, user, lock=True)
+        ob = expert.onboarding or {}
+        if ob.get("linkedin_answered_at") and (url or "") != ob.get("linkedin_url", ""):
+            ob = state.without_search(ob)       # changed after the search: search again
         expert.onboarding = _with(
-            expert.onboarding, has_linkedin=body.has_linkedin, linkedin_url=url or "", linkedin_answered_at=_now(),
+            ob, has_linkedin=body.has_linkedin, linkedin_url=url or "", linkedin_answered_at=_now(),
             linkedin_source=body.source if url else "",
             # Self-asserted until checked (code on the profile, or LinkedIn sign-in): never shown publicly.
             linkedin_verified=False,
@@ -147,8 +150,11 @@ async def save_websites(body: WebsitesIn, user: User = CurrentUser) -> ExpertOut
     """The expert's own sites, before the one search (none is fine)."""
     async with db_manager.session() as session:
         expert = await _expert_of(session, user, lock=True)
-        expert.onboarding = _with(expert.onboarding, websites=[link.model_dump() for link in body.links],
-                                  websites_answered_at=_now())
+        ob = expert.onboarding or {}
+        websites = [link.model_dump() for link in body.links]
+        if ob.get("websites_answered_at") and [w["url"] for w in websites] != [w.get("url") for w in ob.get("websites", [])]:
+            ob = state.without_search(ob)       # changed after the search: search again
+        expert.onboarding = _with(ob, websites=websites, websites_answered_at=_now())
         expert.updated_at = datetime.now(UTC)
         return await _out(session, expert)
 

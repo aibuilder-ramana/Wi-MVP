@@ -171,6 +171,16 @@ def terms_accepted(b: ExpertBundle) -> bool:
         for kind in ("terms", "privacy_notice"))
 
 
+# What the one search (the enrichment) left behind: cleared when an input to it changes.
+SEARCH_RESULT_FLAGS = ("enrichment_attempted_at", "about_you_reviewed_at", "links_reviewed_at")
+
+
+def without_search(onboarding: dict[str, Any] | None) -> dict[str, Any]:
+    """The onboarding with the search to run again (owner, 2026-12-18: an expert can go Back
+    and change their CV, LinkedIn or websites; what the search found must follow)."""
+    return {k: v for k, v in (onboarding or {}).items() if k not in SEARCH_RESULT_FLAGS}
+
+
 def _next_action_v3(b: ExpertBundle) -> str:
     """The sign-up after Google (owner, 2026-12-18): name and city, the CV, LinkedIn
     (guessed from the CV, then confirmed, picked, pasted or skipped), the expert's own

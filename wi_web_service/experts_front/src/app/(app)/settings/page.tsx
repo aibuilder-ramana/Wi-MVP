@@ -29,12 +29,13 @@ export default function Settings() {
 
   return (
     <AppShell title="Settings" active="settings" expertOnly>
+      {/* Terms and privacy belong here (owner, 2026-12-18), for every expert. */}
+      <nav className="flex flex-col gap-3" aria-label="Terms and privacy">
+        <NavRow href="/legal/terms" icon={<ShieldIcon />} title="Terms" detail="The rules for using Wi" />
+        <NavRow href="/legal/privacy" icon={<LockIcon />} title="Privacy" detail="What we collect and why" />
+      </nav>
       {v2 ? (
         <>
-          <nav className="flex flex-col gap-3" aria-label="Terms and privacy">
-            <NavRow href="/legal/terms" icon={<ShieldIcon />} title="Terms" detail="The rules for using Wi" />
-            <NavRow href="/legal/privacy" icon={<LockIcon />} title="Privacy" detail="What we collect and why" />
-          </nav>
           <Button variant="secondary" busy={busy} onClick={() => void signOut()} className="lg:w-auto lg:min-w-[168px] lg:self-start">
             Sign out
           </Button>

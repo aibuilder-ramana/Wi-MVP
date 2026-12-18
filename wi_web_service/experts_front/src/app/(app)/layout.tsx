@@ -11,6 +11,7 @@ import { useEffect, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
 import { Callout, Spinner } from "@/components/ui";
 import { AppFrame } from "@/components/ui/Screen";
+import { HeaderEnd } from "@/components/ui/ScreenHeader";
 import { AppTabBar, tabForPath } from "@/components/app/AppTabBar";
 import { DemoBanner } from "@/components/app/DemoBanner";
 import { ExpertSidebar } from "@/components/app/ExpertSidebar";
@@ -41,13 +42,13 @@ export default function ExpertAppLayout({ children }: { children: ReactNode }) {
 
   return (
     <AppFrame.Provider value>
+    <HeaderEnd.Provider value={tab ? <ViewSwitch /> : null}>
       <div className="flex h-dvh w-full bg-surface-page text-ink">
         <aside className="hidden w-[248px] shrink-0 border-r border-border-subtle bg-surface-side lg:flex">
           <ExpertSidebar />
         </aside>
         <div className="flex min-w-0 flex-1 flex-col">
           <DemoBanner />
-          {tab && <ViewSwitch />}
           <LiveConnection />
           <div className="flex min-h-0 flex-1">
             {ready ? children : (
@@ -62,6 +63,7 @@ export default function ExpertAppLayout({ children }: { children: ReactNode }) {
           {tab && <div className="lg:hidden"><AppTabBar active={tab} /></div>}
         </div>
       </div>
+    </HeaderEnd.Provider>
     </AppFrame.Provider>
   );
 }

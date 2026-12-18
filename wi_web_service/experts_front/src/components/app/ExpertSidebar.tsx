@@ -10,7 +10,7 @@ import { Logo, cn } from "@/components/ui";
 import { useSession } from "@/lib/chats/session";
 import { useExpert } from "@/lib/expert/store";
 import { tabsFor } from "./AppTabBar";
-import { AccountChip, ViewSwitch, type AccountPerson } from "./Account";
+import { AccountChip, type AccountPerson } from "./Account";
 
 /** The account as the user app shows it (/api/chat/me: name, Google photo, avatar colour), so both
  *  apps show the same person; null until read. */
@@ -54,6 +54,17 @@ export function ExpertSidebar() {
         {items.map((item) => {
           const active = pathname === item.href || pathname.startsWith(`${item.href}/`)
             || (item.href === "/chats" && pathname.startsWith("/chat"));
+          if (item.soon) {
+            return (
+              <li key={item.id}>
+                <span aria-disabled="true" className="flex h-10 items-center gap-2.5 rounded-lg px-2.5 text-[14px] text-text-muted">
+                  <span className="flex size-[18px] items-center justify-center opacity-60 [&_svg]:size-[18px]">{item.icon}</span>
+                  <span className="flex-1">{item.label}</span>
+                  <span className="rounded-pill bg-surface-card px-2 py-0.5 text-[11px] font-medium text-text-secondary ring-1 ring-border-subtle">Coming soon</span>
+                </span>
+              </li>
+            );
+          }
           return (
             <li key={item.id}>
               <Link href={item.href} aria-current={active ? "page" : undefined}
@@ -76,8 +87,8 @@ export function ExpertSidebar() {
 
       <div className="flex-1" />
 
-      {/* The bottom of the menu, the same as the user app's (Account.tsx): User | Expert, then the account. */}
-      {isExpert && <div className="mx-1"><ViewSwitch active="expert" /></div>}
+      {/* The bottom of the menu, the same as the user app's (Account.tsx): the account. User | Expert
+          is at the top right (owner, 2026-12-18), not here. */}
       {user && <AccountChip person={account ?? { name: user.name }} onSignOut={() => void signOut()} />}
     </nav>
   );

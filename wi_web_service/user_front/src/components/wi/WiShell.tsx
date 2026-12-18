@@ -22,7 +22,7 @@ import {
 } from "@/components/ui";
 import { signOut, type ChatMe } from "@/lib/api/wi";
 import { SignUpDialog, nextAfterSignUp, openSignUp } from "./WhatsAppSignUp";
-import { AccountChip, ViewSwitch as MenuViewSwitch } from "./Account";
+import { AccountChip } from "./Account";
 import { EXPERT_CHATS_CHANGED, expertChatHref, getExpertChats, type ExpertChatSummary } from "@/lib/api/experts";
 import { ChatterProvider, isMember, useChatter } from "./ChatterContext";
 import { ChatStoreProvider } from "./ChatStore";
@@ -281,7 +281,6 @@ function Menu({
       )}
 
       {/* The bottom of the menu, the same in the expert app (Account.tsx): User | Expert, then the account. */}
-      {member && me?.is_expert && !collapsed && <MenuViewSwitch active="user" />}
       {me && !member ? (
         <SignInBox collapsed={collapsed} freeLeft={me.free_left} />
       ) : (
@@ -322,7 +321,7 @@ function SignInBox({ collapsed, freeLeft }: { collapsed: boolean; freeLeft: numb
 function ViewSwitch() {
   return (
     <div role="group" aria-label="Switch view" className="mr-1.5 inline-flex shrink-0 rounded-pill bg-surface-subtle p-0.5 text-[13px] font-medium lg:mr-0">
-      <span aria-current="page" className="rounded-pill bg-surface-card px-3.5 py-1.5 text-ink shadow-sm">User</span>
+      <span aria-current="page" className="rounded-pill bg-brand-blue px-3.5 py-1.5 text-white shadow-sm">User</span>
       <a href="/experts/chats" className="rounded-pill px-3.5 py-1.5 text-text-secondary no-underline hover:text-ink">Expert</a>
     </div>
   );

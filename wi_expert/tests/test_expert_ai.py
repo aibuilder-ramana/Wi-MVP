@@ -274,3 +274,21 @@ def test_the_v2_headline_comes_from_the_main_expertise(live_db, client, model, m
     assert "small-animal vet, pet nutrition" in call["system"]
     assert "headline MUST be built from that main expertise" in call["system"]
     assert "Main expertise: small-animal vet, pet nutrition" in call["prompt"]
+
+
+@requires_db
+def test_an_expert_adds_an_area_of_their_own(expert, model):
+    # Owner, 2026-12-18: the expert can add expertise themselves; it is kept as they wrote it,
+    # ticked, and placed in the taxonomy by the same call as the suggestions.
+    signed, _, _ = expert
+    model.answers["expertises"] = {"expertises": [
+        {"expertise": "veterinarian", "new_domain": "", "new_expertise": "", "title": "Vet", "covers": []}]}
+    body = signed.post("/api/me/expert/expertises", json={"title": "  Exotic   pet care "}).json()
+    [mine] = body["expertises"]
+    assert (mine["expertise"], mine["title"], mine["status"]) == ("veterinarian", "Exotic pet care", "confirmed")
+    assert "Exotic pet care" in model.calls[-1]["prompt"]
+    assert signed.post("/api/me/expert/expertises", json={"title": "x"}).status_code == 422
+
+    model.answers["expertises"] = {"expertises": []}
+    response = signed.post("/api/me/expert/expertises", json={"title": "Something odd"})
+    assert response.status_code == 422 and response.json()["detail"]["field"] == "title"

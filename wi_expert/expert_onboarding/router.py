@@ -61,6 +61,7 @@ from .schemas import (
     IdentityIn,
     MainExpertiseIn,
     OfferingIn,
+    OwnExpertiseIn,
     ProfileIn,
     SourceIn,
     UpdateExpertIn,
@@ -300,6 +301,9 @@ async def _set_source(session: AsyncSession, expert: Expert, **fields: Any) -> N
             setattr(source, key, value)
         source.extracted_at = now
     if expert.lifecycle == "onboarding":
+        # A new CV (also on going Back): guess LinkedIn from it and search again.
+        expert.onboarding = {k: v for k, v in state.without_search(expert.onboarding).items()
+                             if k not in ("linkedin_guessed_at", "linkedin_candidates")} if expert.onboarding else None
         expert.about_you = None
         expert.profile = None
         expert.profile_inputs_hash = None
@@ -559,6 +563,49 @@ async def generate_expertises(user: User = CurrentUser) -> ExpertOut:
         for expertise_id, row_ in existing.items():
             if expertise_id not in kept and row_.status == "proposed":
                 await session.delete(row_)
+        expert.updated_at = datetime.now(UTC)
+        return await _out(session, expert)
+
+
+@router.post("/expertises", response_model=ExpertOut)
+async def add_own_expertise(body: OwnExpertiseIn, user: User = CurrentUser) -> ExpertOut:
+    """An area the expert adds themselves (owner, 2026-12-18), kept as they wrote it and ticked.
+    The same taxonomy call as the suggestions places it (a known expertise, else a new one for
+    our review), so search and matching treat it like any other."""
+    title = " ".join(body.title.split())
+    async with db_manager.session() as session:
+        await _expert_of(session, user)
+        await _ai_allowed(session, user)
+        known = list((await session.execute(
+            select(TaxonomyExpertise).where(TaxonomyExpertise.status == "known").order_by(TaxonomyExpertise.id)
+        )).scalars().all())
+        domains = list((await session.execute(
+            select(TaxonomyDomain.id).where(TaxonomyDomain.status == "known").order_by(TaxonomyDomain.id)
+        )).scalars().all())
+    try:
+        proposals = await ai.expertises(user.id, known, domains, {
+            "headline": title, "about": f"The expert offers guidance on: {title}", "expertise": [title]})
+    except ai.AiFailed:
+        fail(502, "ai_failed")
+    async with db_manager.session() as session:
+        expert = await _expert_of(session, user, lock=True)
+        by_id = {e.id: e for e in known}
+        row = None
+        for proposal in proposals:
+            row = await _taxonomy_row(session, proposal, by_id)
+            if row is not None:
+                break
+        if row is None:
+            fail(422, "validation", field="title", reason="we couldn't place that - try other words")
+        mine = list((await session.execute(
+            select(ExpertExpertise).where(ExpertExpertise.expert_id == expert.id)
+        )).scalars().all())
+        current = next((x for x in mine if x.expertise_id == row.id), None)
+        if current is None:
+            session.add(ExpertExpertise(expert_id=expert.id, expertise_id=row.id, title=title, covers=[],
+                                        status="confirmed", rank=max((x.rank for x in mine), default=0) + 1))
+        else:
+            current.title, current.status = title, "confirmed"
         expert.updated_at = datetime.now(UTC)
         return await _out(session, expert)
 
