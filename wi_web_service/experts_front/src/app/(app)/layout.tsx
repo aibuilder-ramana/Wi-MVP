@@ -7,10 +7,10 @@
 //
 // Who may be here is decided once, here: signed out -> the user app's WhatsApp
 // sign-in, back to this page after; no expert side yet -> /expert.
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
 import { Callout, Spinner } from "@/components/ui";
-import { AppFrame } from "@/components/ui/Screen";
+import { AppFrame, TopBarSlot } from "@/components/ui/Screen";
 import { AppTabBar, tabForPath } from "@/components/app/AppTabBar";
 import { DemoBanner } from "@/components/app/DemoBanner";
 import { ExpertSidebar } from "@/components/app/ExpertSidebar";
@@ -38,16 +38,19 @@ export default function ExpertAppLayout({ children }: { children: ReactNode }) {
 
   const ready = session.status === "ready" && expert.status === "ready" && !notAnExpert;
   const tab = tabForPath(pathname);
+  // Where a tab screen puts its name and ⋮ (the common header).
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
 
   return (
     <AppFrame.Provider value>
+    <TopBarSlot.Provider value={tab ? slot : null}>
       <div className="flex h-dvh w-full bg-surface-page text-ink">
         <aside className="hidden w-[248px] shrink-0 border-r border-border-subtle bg-surface-side lg:flex">
           <ExpertSidebar />
         </aside>
         <div className="flex min-w-0 flex-1 flex-col">
           {/* The common header: every page on a wide screen; a phone's tab screens (a chat or an editor has the whole screen). */}
-          <div className={tab ? undefined : "hidden lg:block"}><AppTopBar /></div>
+          <div className={tab ? undefined : "hidden lg:block"}><AppTopBar slotRef={setSlot} /></div>
           <DemoBanner />
           <LiveConnection />
           <div className="flex min-h-0 flex-1">
@@ -63,6 +66,7 @@ export default function ExpertAppLayout({ children }: { children: ReactNode }) {
           {tab && <div className="lg:hidden"><AppTabBar active={tab} /></div>}
         </div>
       </div>
+    </TopBarSlot.Provider>
     </AppFrame.Provider>
   );
 }

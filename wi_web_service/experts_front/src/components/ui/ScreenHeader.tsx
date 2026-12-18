@@ -7,10 +7,11 @@
 // beta.getwi.app/... + × to return to WhatsApp). That simulated the in-app
 // browser chrome; the real browser provides it.
 import { useContext } from "react";
+import { createPortal } from "react-dom";
 import { ArrowLeftIcon } from "./icons";
 import { Logo } from "./Logo";
 import { Menu, type MenuItem } from "./Menu";
-import { AppFrame } from "./Screen";
+import { AppFrame, TopBarSlot } from "./Screen";
 
 export function ScreenHeader({
   label = "Building Your Wi",
@@ -35,6 +36,17 @@ export function ScreenHeader({
 }) {
   // In the app the common header above (AppTopBar) has the Wi mark and the User | Expert switch.
   const inApp = useContext(AppFrame);
+  const slot = useContext(TopBarSlot);
+  // A tab screen: its name and ⋮ sit in the app's one header, not in a row of their own.
+  if (slot) {
+    return createPortal(
+      <>
+        <span className="header-title min-w-0 flex-1 truncate text-ink">{label}</span>
+        <Menu items={menuItems} label={menuLabel} />
+      </>,
+      slot,
+    );
+  }
   const pct = progress === undefined ? null : Math.round(Math.min(1, Math.max(0, progress)) * 100);
   return (
     <header className="flex flex-col gap-3.5 border-b border-border-subtle bg-surface-card px-5 pt-4 pb-4">
