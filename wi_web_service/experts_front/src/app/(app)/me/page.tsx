@@ -4,8 +4,7 @@
 // lifecycle and identity_check decide what's next). A plain user sees a placeholder and is
 // never sent to the onboarding from here. With chats off (404) this is the expert area as
 // it was before chats: no footer and its own onboarding guard.
-import { useRouter } from "next/navigation";
-import { useState, type ReactNode } from "react";
+import { type ReactNode } from "react";
 import { AppShell } from "@/components/app/AppShell";
 import { ExpertDashboard } from "@/components/app/ExpertDashboard";
 import {
@@ -16,18 +15,14 @@ import {
   CalendarIcon,
   IconTile,
   InfoCard,
-  LockIcon,
   NavRow,
   Screen,
   ScreenHeader,
   SelectableCard,
   SettingsIcon,
   SetupSteps,
-  Sheet,
-  ShieldIcon,
   Spinner,
   UserIcon,
-  type MenuItem,
   type SetupStep,
 } from "@/components/ui";
 import type { ExpertOut, ExpertiseOut } from "@/lib/api/types";
@@ -50,10 +45,8 @@ export default function Profile() {
 /** The expert's area. `chats`: the app footer is on and the header says "Profile". */
 function ExpertArea({ chats }: { chats: boolean }) {
   const state = useExpert();
-  const router = useRouter();
   const expert = state.expert;
   const label = chats ? "Profile" : "Expert area";
-  const [legalOpen, setLegalOpen] = useState(false);
   const session = useSession();
 
   if (state.status === "loading" || !expert) {
@@ -73,14 +66,6 @@ function ExpertArea({ chats }: { chats: boolean }) {
     );
   }
 
-  // With the calendar flag, Settings leaves the tab bar and lives here (D29).
-  // User | Expert is the switch at the top right of the header (owner, 2026-12-18).
-  const menuItems: MenuItem[] = expert.features.calendar
-    ? [
-        { id: "settings", label: "Settings", icon: <SettingsIcon />, onSelect: () => router.push("/settings") },
-        { id: "legal", label: "Terms and privacy", icon: <ShieldIcon />, onSelect: () => setLegalOpen(true) },
-      ]
-    : [];
 
   const v2 = Boolean(expert.features.onboarding_v2);
   const name = fullName(expert) || "Your Expert area";
@@ -94,29 +79,24 @@ function ExpertArea({ chats }: { chats: boolean }) {
     (item) => item.status !== "not_me" && (item.credential === "missing" || item.credential === "rejected"),
   );
 
-  const legal = legalOpen && (
-    <Sheet open onClose={() => setLegalOpen(false)} title="Terms and privacy">
-      <nav className="flex flex-col gap-3" aria-label="Terms and privacy">
-        <NavRow href="/legal/terms" icon={<ShieldIcon />} title="Terms" detail="The rules for using Wi" />
-        <NavRow href="/legal/privacy" icon={<LockIcon />} title="Privacy" detail="What we collect and why" />
-      </nav>
-    </Sheet>
-  );
 
   if (v2) {
     // The dashboard (owner, 2026-12-17): the canvas's, one column on a phone, two on a wide screen.
     return (
-      <Screen header={<ScreenHeader label={label} logo={!chats} menuItems={menuItems} />} wide>
+      <Screen header={<ScreenHeader label={label} logo={!chats} />} wide>
         <ExpertDashboard expert={expert} verified={verified}
                          twin={session.status === "ready" ? session.me.twin : null} />
-        {legal}
+        {/* A phone has no menu at the side: Settings (with Terms and privacy) is here. */}
+        <div className="lg:hidden">
+          <NavRow href="/settings" icon={<SettingsIcon />} title="Settings" detail="Notifications, terms and privacy" />
+        </div>
       </Screen>
     );
   }
 
   return (
     <Screen
-      header={<ScreenHeader label={label} logo={!chats} menuItems={menuItems} />}
+      header={<ScreenHeader label={label} logo={!chats} />}
       footer={footerFor(expert, verified, todo.length > 0, v2)}
     >
       <div className="flex flex-col items-start gap-2">
@@ -198,24 +178,6 @@ function ExpertArea({ chats }: { chats: boolean }) {
         />
       </nav>
 
-      {legalOpen && (
-        <Sheet open onClose={() => setLegalOpen(false)} title="Terms and privacy">
-          <nav className="flex flex-col gap-3" aria-label="Terms and privacy">
-            <NavRow
-              href="/legal/terms"
-              icon={<ShieldIcon />}
-              title="Terms"
-              detail="The rules for using Wi"
-            />
-            <NavRow
-              href="/legal/privacy"
-              icon={<LockIcon />}
-              title="Privacy"
-              detail="What we collect and why"
-            />
-          </nav>
-        </Sheet>
-      )}
     </Screen>
   );
 }

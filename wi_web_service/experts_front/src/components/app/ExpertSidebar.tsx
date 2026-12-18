@@ -6,7 +6,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { Logo, cn } from "@/components/ui";
+import { Logo, SettingsIcon, cn } from "@/components/ui";
 import { useSession } from "@/lib/chats/session";
 import { useExpert } from "@/lib/expert/store";
 import { tabsFor } from "./AppTabBar";
@@ -86,6 +86,17 @@ export function ExpertSidebar() {
       </ul>
 
       <div className="flex-1" />
+
+      {/* Settings (with Terms and privacy) when it isn't one of the tabs: above the account. */}
+      {isExpert && !items.some((item) => item.id === "settings") && (
+        <Link href="/settings" aria-current={pathname === "/settings" ? "page" : undefined}
+              className={cn("-mb-4 flex h-10 items-center gap-2.5 rounded-lg px-2.5 text-[14px] no-underline transition-colors",
+                            pathname === "/settings" ? "bg-surface-card font-medium text-ink shadow-sm ring-1 ring-border-subtle"
+                              : "text-text-secondary hover:bg-surface-card/70 hover:text-ink")}>
+          <span className="flex size-[18px] items-center justify-center [&_svg]:size-[18px]"><SettingsIcon /></span>
+          Settings
+        </Link>
+      )}
 
       {/* The bottom of the menu, the same as the user app's (Account.tsx): the account. User | Expert
           is at the top right (owner, 2026-12-18), not here. */}
