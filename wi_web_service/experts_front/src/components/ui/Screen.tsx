@@ -15,6 +15,11 @@ import { cn } from "./cn";
 /** True inside the expert app's layout. */
 export const AppFrame = createContext(false);
 
+/** On the app's tab screens (Chats, Twin, Calendar, Profile, Settings): the place in the app's
+ *  common header (AppTopBar) where the screen's name and ⋮ go, instead of a second header row
+ *  (owner, 2026-12-18). Null elsewhere: the screen keeps its own header. */
+export const TopBarSlot = createContext<HTMLElement | null>(null);
+
 // Desktop footer: the buttons in a row on the right, the main one last (Linear,
 // Stripe); a phone keeps the full-width stack.
 const footerRow =
