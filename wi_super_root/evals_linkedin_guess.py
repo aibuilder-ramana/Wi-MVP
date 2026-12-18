@@ -66,7 +66,7 @@ RANK_CASES = [
 async def _run() -> int:
     failed = 0
     for case in READ_CASES:
-        facts = await linkedin_guess._read_cv(case.cv, LLMUsage(Feature.EXPERT_ONBOARDING, USER_ID))
+        facts = await linkedin_guess.read_cv(case.cv, LLMUsage(Feature.EXPERT_ONBOARDING, USER_ID))
         link = linkedin_guess.profile_url(str(facts.get("linkedin_url") or "")) or ""
         ok = case.linkedin in link if case.linkedin else not link
         ok = ok and (case.employer_has.lower() in str(facts.get("employer") or "").lower())

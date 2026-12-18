@@ -155,3 +155,15 @@ def _calendar_events_are_drafted(monkeypatch):
     (calendar_tool._add_at_once); tests draft every event unless a test turns
     that on (test_calendar_tool.py)."""
     monkeypatch.setattr(get_settings().agent, "calendar_holds_at_once", False)
+
+
+@pytest.fixture(autouse=True)
+def _no_live_cv_reading_for_the_expert_search(monkeypatch):
+    # The expert search reads role and employer from the CV with the fast model (2026-12-18):
+    # never live in tests. Tests that check it set their own.
+    from wi_super_root.experts import enrich
+
+    async def none(_text, _usage):
+        return {}
+
+    monkeypatch.setattr(enrich, "_cv_facts", none)

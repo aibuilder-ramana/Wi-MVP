@@ -43,7 +43,11 @@ export function ExpertDashboard({ expert, verified }: {
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] lg:gap-6">
         <div className="flex flex-col gap-5 lg:gap-6">
           <Panel>
-            <div className="flex items-center gap-4">
+            <div className="relative flex items-center gap-4 pr-24">
+              <Link href="/profile/edit"
+                    className="absolute right-0 top-0 inline-flex h-9 items-center rounded-lg border border-border-control bg-surface-card px-3.5 text-[13.5px] font-medium text-ink no-underline hover:bg-surface-subtle">
+                Edit profile
+              </Link>
               {expert.identity?.avatar_url ? (
                 // eslint-disable-next-line @next/next/no-img-element -- a Google photo URL
                 <img src={expert.identity.avatar_url} alt="" width={64} height={64} referrerPolicy="no-referrer"
@@ -61,12 +65,13 @@ export function ExpertDashboard({ expert, verified }: {
                 </div>
               </div>
             </div>
-            <Link href="/profile/edit" className="self-start text-[13px] font-medium text-text-secondary no-underline hover:text-ink">
-              Edit profile →
-            </Link>
+            {expert.profile?.about && (
+              <p className="m-0 line-clamp-3 border-t border-border-subtle pt-4 text-[14px] leading-6 text-text-secondary">{expert.profile.about}</p>
+            )}
           </Panel>
 
-          <Panel title="Your expertise">
+          <Panel title="Your expertise"
+                 aside={<Link href="/profile/edit" className="text-[13px] font-medium text-text-secondary no-underline hover:text-ink">Manage</Link>}>
             {areas.length ? (
               <div className="flex flex-wrap gap-2">
                 {areas.map((a) => (
@@ -79,10 +84,6 @@ export function ExpertDashboard({ expert, verified }: {
               <p className="m-0 text-[14px] text-text-muted">No areas yet.</p>
             )}
           </Panel>
-        </div>
-
-        <div className="flex flex-col gap-5 lg:gap-6">
-          {expert.lifecycle !== "onboarding" && <PublicPage id={expert.id} first={first} />}
 
           <Panel title={left ? "Finish your setup" : "All set"}
                  aside={<span className="text-[12.5px] font-medium text-text-muted">{steps.length - left} of {steps.length}</span>}>
@@ -116,6 +117,10 @@ export function ExpertDashboard({ expert, verified }: {
               <span className="shrink-0 rounded-pill bg-surface-subtle px-2 py-0.5 text-[11.5px] font-medium text-text-secondary">Coming soon</span>
             </div>
           </Panel>
+        </div>
+
+        <div className="flex flex-col gap-5 lg:gap-6">
+          {expert.lifecycle !== "onboarding" && <PublicPage id={expert.id} first={first} />}
 
           <Panel title="Notifications">
             <div className="flex items-center gap-3">

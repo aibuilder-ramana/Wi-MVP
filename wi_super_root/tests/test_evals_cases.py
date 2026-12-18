@@ -285,3 +285,15 @@ def test_linkedin_guess_cases_are_well_formed():
         assert indexes and all(0 <= i < len(case.profiles) for i in indexes)
         assert all("linkedin.com/in/" in url for url, _ in case.profiles)
     assert any(c.linkedin for c in lg.READ_CASES) and any(not c.linkedin for c in lg.READ_CASES)
+
+
+def test_expert_enrich_cases_are_well_formed():
+    from wi_super_root import evals_expert_enrich as ee
+
+    names = [c.name for c in ee.CASES]
+    assert len(set(names)) == len(names) and len(ee.CASES) >= 3
+    for case in ee.CASES:
+        assert {"name", "city", "resume_text"} <= case.person.keys()
+        assert all(0 <= i < len(case.results) for i in (*case.kept, *case.dropped))
+        assert case.kept or case.dropped or case.never or case.empty
+    assert any(c.dropped for c in ee.CASES) and any(c.never for c in ee.CASES)

@@ -16,15 +16,34 @@ from llm_gateway.usage import Feature, LLMUsage
 from wi_super_root.agent.answers.write import exa
 from wi_super_root.agent.llm import fast_client
 from wi_super_root.config import get_settings
+from wi_super_root.experts import linkedin_guess
 
 logger = logging.getLogger("wi_super_root.experts.enrich")
 
-_SYSTEM = """You build a factual professional About You record for one person.
-Use only the supplied Google identity, LinkedIn data, resume text, and numbered public web evidence.
-Do not infer employers, dates, qualifications, skills, or achievements. Omit anything unsupported.
-Prefer the person's resume and LinkedIn data when public pages conflict. Deduplicate repeated facts.
-The summary is a concise first-person-ready professional overview, but never invents claims.
-Return only the required JSON object."""
+_SYSTEM = """You write the About You for an expert joining Wi, where people get advice from vetted experts.
+The expert checks and edits it, then it shows on their public page, so every fact must be right.
+
+You get: their name and city, their CV text, LinkedIn data, their own websites, and numbered web
+results from one search.
+
+1. Decide which web results are about THIS person: the same name AND at least one detail that matches
+   the CV or LinkedIn (employer, role, field, city, college). Drop results about someone else with the
+   same name, and pages that only mention them in passing.
+2. Fill the fields from the CV, LinkedIn, their websites and the results you kept. Nothing else.
+   - headline: their role and where, e.g. "Paediatrician · Manipal Hospital, Bengaluru". Under 80 characters.
+   - summary: 3 to 5 plain sentences in the first person ("I am a paediatrician..."): what they do, for
+     whom, how long (only if stated), and notable work. No praise words like "passionate" or "world-class".
+   - location: "City, Country".
+   - experience: one line each, "Role, Organisation (years)", newest first.
+   - education: one line each, "Degree, Institution (year)".
+   - skills: up to 15 specific skills of their field (not "communication" or "teamwork").
+   - certifications: licences, registrations and board certifications, with the issuer.
+   - public_profiles: pages about this person only - their own websites first, then LinkedIn, then the
+     results you kept. label: the site in a word or two ("Practo", "Personal site", "Google Scholar");
+     title: the page title.
+Rules: never guess or infer employers, dates, degrees, skills or achievements; leave a field empty when
+nothing supports it. The CV and LinkedIn win when a web page disagrees. Never include phone numbers,
+email addresses or home addresses. Return only the JSON object."""
 
 _FORMAT: dict[str, Any] = {
     "type": "json_schema",
@@ -78,16 +97,40 @@ def _fallback(name: str, city: str, linkedin_url: str, linkedin: dict[str, Any],
     }
 
 
+async def _cv_facts(resume_text: str, usage: LLMUsage) -> dict[str, Any]:
+    """Title and employer from the CV: the LinkedIn guess's fast reading."""
+    return await linkedin_guess.read_cv(resume_text, usage)
+
+
+async def search_query(name: str, city: str, linkedin: dict[str, Any], resume_text: str, usage: LLMUsage) -> str:
+    """The one search, in words (owner, 2026-12-18: "a proper prompt, what we are expecting"):
+    who the person is - role and employer from LinkedIn, else read from the CV - and the pages
+    we want about them. Exa reads a description better than a list of keywords."""
+    role = str(linkedin.get("headline") or "").strip()
+    jobs = linkedin.get("work_experience") or []
+    employer = str(jobs[0].get("company") or "").strip() if jobs and isinstance(jobs[0], dict) else ""
+    if not (role and employer) and resume_text.strip():
+        cv = await _cv_facts(resume_text, usage)
+        role = role or str(cv.get("title") or "").strip()
+        employer = employer or str(cv.get("employer") or "").strip()
+    who = name.strip()
+    if role:
+        who += f", {role}"
+    if employer and employer.casefold() not in who.casefold():
+        who += f" at {employer}"
+    if city.strip():
+        who += f" in {city.strip()}"
+    return (f"Pages about {who}: their own website or practice page, their profile on an employer, hospital, "
+            "university or firm site, professional directory listings, articles or papers they wrote, talks, "
+            "interviews, news and awards.")
+
+
 async def enrich(  # noqa: PLR0913 - mirrors the bounded internal request fields
     *, name: str, city: str, country: str | None, linkedin_url: str,
     linkedin: dict[str, Any], resume_text: str, user_id: uuid.UUID, websites: list[str] | None = None,
 ) -> dict[str, Any]:
     """Return structured professional facts; never fail the onboarding flow."""
-    clues = [name.strip(), city.strip(), str(linkedin.get("headline") or "").strip()]
-    jobs = linkedin.get("work_experience") or []
-    if jobs and isinstance(jobs[0], dict):
-        clues.append(str(jobs[0].get("company") or "").strip())
-    query = " ".join(x for x in clues if x) + " professional profile experience"
+    query = await search_query(name, city, linkedin, resume_text, LLMUsage(Feature.EXPERT_ONBOARDING, user_id))
     public: list[exa.ExaResult] = []
     if name.strip():
         try:

@@ -55,6 +55,15 @@ export interface AboutYouOut {
   skipped: boolean;
   /** v2: named after skipping About you. */
   main_expertise: string[];
+  /** v3: what the one search found, as the expert approved it (Edit profile edits it). */
+  details?: AboutDetails | null;
+}
+
+export interface LinkOut { url: string; label: string; title: string }
+
+export interface AboutDetails {
+  summary: string; headline: string; location: string; experience: string[]; education: string[];
+  skills: string[]; certifications: string[]; public_profiles: LinkOut[];
 }
 
 export interface ProfileOut {
@@ -166,6 +175,8 @@ export interface ExpertOut {
   expertises: ExpertiseOut[];
   /** v2: the LinkedIn URLs guessed from the Google name, only while add_source. */
   linkedin_guesses: string[];
+  /** v3: the sign-up's answers; the links the expert kept are on the public page. */
+  onboarding?: { links: LinkOut[]; links_found: LinkOut[] } | null;
 }
 
 export interface ExpertSummaryOut {

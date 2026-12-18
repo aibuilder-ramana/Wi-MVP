@@ -261,3 +261,14 @@ def test_going_back_and_changing_an_answer_runs_the_one_search_again(live_db, cl
     body = signed.put("/api/me/expert/linkedin", json={"has_linkedin": True, "source": "pasted",
                                                        "linkedin_url": "https://www.linkedin.com/in/priya-sharma"}).json()
     assert body["next_action"] == "enrich_about_you"
+
+
+@requires_db
+def test_a_signed_up_expert_edits_about_you_from_edit_profile(live_db, client, on):  # noqa: F811
+    # Owner, 2026-12-18: Edit profile has the search's fields; an expert who signed up before
+    # the search existed can still save them. In the sign-up it still waits for the search.
+    expert, signed = _signed(live_db, client)
+    assert signed.put("/api/me/expert/about-you/enriched", json=ENRICHED).status_code == 409
+    live_db.sql("UPDATE experts SET lifecycle = 'silver' WHERE id = :id", id=expert.id)
+    body = signed.put("/api/me/expert/about-you/enriched", json={**ENRICHED, "skills": ["Surgery"]}).json()
+    assert body["about_you"]["details"]["skills"] == ["Surgery"]

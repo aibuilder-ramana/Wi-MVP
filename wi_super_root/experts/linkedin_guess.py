@@ -91,7 +91,8 @@ class Candidate:
                 "source": self.source, "match": self.match}
 
 
-async def _read_cv(resume_text: str, usage: LLMUsage) -> dict[str, Any]:
+async def read_cv(resume_text: str, usage: LLMUsage) -> dict[str, Any]:
+    """Title, employer, colleges and a LinkedIn link from the CV (also shapes the one search)."""
     if not resume_text.strip():
         return {}
     try:
@@ -130,7 +131,7 @@ async def _rank(person: dict[str, Any], results: list[exa.ExaResult], usage: LLM
 async def guess(*, name: str, city: str, country: str | None, resume_text: str,
                 user_id: uuid.UUID) -> list[Candidate]:
     usage = LLMUsage(Feature.EXPERT_ONBOARDING, user_id)
-    facts = await _read_cv(resume_text, usage)
+    facts = await read_cv(resume_text, usage)
     written = profile_url(str(facts.get("linkedin_url") or ""))
     if written:
         headline = " · ".join(x for x in (str(facts.get("title") or ""), str(facts.get("employer") or "")) if x)
