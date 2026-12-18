@@ -1,3 +1,4 @@
+"use client";
 // design-system/components/ChatListHeader/README.md
 // The chat list's normal header: the Wi logo on the left, the ⋮ menu on the right.
 // In selection mode SelectionBar replaces it.

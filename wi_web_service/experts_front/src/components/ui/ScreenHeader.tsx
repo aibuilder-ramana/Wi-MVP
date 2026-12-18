@@ -1,3 +1,4 @@
+"use client";
 // design-system/components/ScreenHeader/README.md
 // Logo + header label + 6px progress bar. No "02 / 10" counters.
 // The label is NOT the page title: don't repeat it in the h1.
