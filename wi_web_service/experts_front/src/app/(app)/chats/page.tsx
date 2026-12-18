@@ -338,7 +338,7 @@ function ChatRows({
       )}
       {empty && (
         <p className="body m-0 px-5 py-6 text-text-secondary">
-          You&apos;re all set. Your twin answers as you; Wi will tell you when someone needs you.
+          You&apos;re all set. Wi will tell you when someone needs you.
         </p>
       )}
       {needs.length > 0 && (
