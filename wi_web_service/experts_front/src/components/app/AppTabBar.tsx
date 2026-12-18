@@ -20,7 +20,8 @@ export interface TabCounts {
 }
 
 const CHATS: TabItem = { id: "chats", label: "Chats", icon: <MessageCircleIcon />, href: "/chats" };
-const TWIN: TabItem = { id: "twin", label: "Twin", icon: <BotIcon />, href: "/twin" };
+// Twin is shown as coming soon (owner, 2026-12-18), not opened yet.
+const TWIN: TabItem = { id: "twin", label: "Twin", icon: <BotIcon />, href: "/twin", soon: true };
 const CALENDAR: TabItem = { id: "calendar", label: "Calendar", icon: <CalendarIcon />, href: "/calendar" };
 const PROFILE: TabItem = { id: "me", label: "Profile", icon: <UserIcon />, href: "/me" };
 const SETTINGS: TabItem = { id: "settings", label: "Settings", icon: <SettingsIcon />, href: "/settings" };
@@ -30,7 +31,7 @@ export function tabsFor(session: SessionState, counts: TabCounts, features?: Fea
   if (session.status !== "ready") return [];
   if (!session.isExpert) return [CHATS, PROFILE];
   const toTeach = counts.toTeach ?? 0;
-  const twin: TabItem = toTeach > 0
+  const twin: TabItem = TWIN.soon ? TWIN : toTeach > 0
     ? { ...TWIN, badge: toTeach, badgeLabel: `${toTeach} to teach` }
     : TWIN;
   return features?.calendar ? [CHATS, twin, CALENDAR, PROFILE] : [CHATS, twin, PROFILE, SETTINGS];

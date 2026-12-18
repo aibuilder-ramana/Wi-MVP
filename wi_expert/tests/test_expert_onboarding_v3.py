@@ -110,6 +110,12 @@ def test_the_steps_come_in_the_canvas_order(live_db, client, on, monkeypatch):  
     assert body["next_action"] == "choose_expertise" and [x["url"] for x in body["onboarding"]["links"]] == \
         ["https://www.linkedin.com/in/priya-sharma", "https://priya.vet"]
 
+    # Back and Continue without changing anything (owner, 2026-12-18): they carry on where they were.
+    assert signed.put("/api/me/expert/websites", json={"links": [{"url": "https://priya.vet", "label": "Website"}]}
+                      ).json()["next_action"] == "choose_expertise"
+    assert signed.put("/api/me/expert/linkedin", json={"has_linkedin": True, "source": "picked",
+                      "linkedin_url": "https://www.linkedin.com/in/priya-sharma"}).json()["next_action"] == "choose_expertise"
+
     live_db.add(TaxonomyDomain(id="pet_care", name="Pet care"),
                 TaxonomyExpertise(id="veterinarian", domain_id="pet_care", name="Veterinarian", describe="A vet."),
                 TaxonomyExpertise(id="groomer", domain_id="pet_care", name="Groomer", describe="A groomer."))
@@ -231,3 +237,27 @@ def test_a_guess_that_finds_nothing_or_fails_still_lets_them_paste_or_skip(live_
     assert body["onboarding"]["linkedin_guessed"] is True and body["onboarding"]["linkedin_candidates"] == []
     body = signed.put("/api/me/expert/linkedin", json={"has_linkedin": False}).json()
     assert body["next_action"] == "add_websites"
+
+
+@requires_db
+def test_going_back_and_changing_an_answer_runs_the_one_search_again(live_db, client, on, monkeypatch):  # noqa: F811
+    # Owner, 2026-12-18: Back on every step; what the search found must follow a changed answer.
+    async def guess(payload):
+        return []
+
+    monkeypatch.setattr(v3, "_guess", guess)
+    _, signed = _signed(live_db, client)
+    signed.put("/api/me/expert/identity", json={"first_name": "Priya", "last_name": "S", "city": "Pune"})
+    signed.post("/api/me/expert/cv/skip")
+    signed.put("/api/me/expert/linkedin", json={"has_linkedin": False, "source": "pasted", "linkedin_url": ""})
+    signed.put("/api/me/expert/websites", json={"links": []})
+    signed.post("/api/me/expert/about-you/enrich")
+    signed.put("/api/me/expert/about-you/enriched", json=ENRICHED)
+    assert signed.get("/api/me/expert").json()["next_action"] == "review_links"
+
+    body = signed.put("/api/me/expert/websites", json={"links": [{"url": "https://priya.vet", "label": "Website"}]}).json()
+    assert body["next_action"] == "enrich_about_you" and body["onboarding"]["about_you_reviewed"] is False
+    signed.post("/api/me/expert/about-you/enrich")
+    body = signed.put("/api/me/expert/linkedin", json={"has_linkedin": True, "source": "pasted",
+                                                       "linkedin_url": "https://www.linkedin.com/in/priya-sharma"}).json()
+    assert body["next_action"] == "enrich_about_you"

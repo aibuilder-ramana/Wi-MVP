@@ -14,6 +14,8 @@ export type TabItem = {
   badge?: number;
   /** What the count means, for the accessible name: "3 to teach" turns into "Twin, 3 to teach". */
   badgeLabel?: string;
+  /** Not open yet (owner, 2026-12-18: Twin, "Coming soon"): shown, not a link. */
+  soon?: boolean;
 };
 
 export function TabBar({ items, activeId, label = "Main" }: { items: TabItem[]; activeId: string; label?: string }) {
@@ -23,6 +25,17 @@ export function TabBar({ items, activeId, label = "Main" }: { items: TabItem[]; 
         {items.map((item) => {
           const active = item.id === activeId;
           const badge = item.badge && item.badge > 0 ? item.badge : undefined;
+          if (item.soon) {
+            return (
+              <li key={item.id} className="flex-1">
+                <span aria-disabled="true" aria-label={`${item.label}, coming soon`}
+                      className="flex min-h-touch flex-col items-center justify-center gap-0.5 px-2 py-2 text-text-muted">
+                  <span className="inline-flex opacity-60">{item.icon}</span>
+                  <span className="caption">{item.label} · Soon</span>
+                </span>
+              </li>
+            );
+          }
           return (
             <li key={item.id} className="flex-1">
               <Link

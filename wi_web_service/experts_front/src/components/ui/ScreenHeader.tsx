@@ -5,9 +5,14 @@
 // Deliberately NOT included: the mockup's fake browser bar ("Wi Experts" +
 // beta.getwi.app/... + × to return to WhatsApp). That simulated the in-app
 // browser chrome; the real browser provides it.
+import { createContext, useContext, type ReactNode } from "react";
 import { ArrowLeftIcon } from "./icons";
 import { Logo } from "./Logo";
 import { Menu, type MenuItem } from "./Menu";
+
+/** What the app puts at the right of every screen header (owner, 2026-12-18: the User | Expert
+ *  switch, top right, not in its own bar). Empty outside the app. */
+export const HeaderEnd = createContext<ReactNode>(null);
 
 export function ScreenHeader({
   label = "Building Your Wi",
@@ -30,6 +35,7 @@ export function ScreenHeader({
   /** 0–1. Omit to hide the bar. */
   progress?: number;
 }) {
+  const end = useContext(HeaderEnd);
   const pct = progress === undefined ? null : Math.round(Math.min(1, Math.max(0, progress)) * 100);
   return (
     <header className="flex flex-col gap-3.5 border-b border-border-subtle bg-surface-card px-5 pt-4 pb-4">
@@ -47,6 +53,7 @@ export function ScreenHeader({
           logo && <Logo size={28} className="lg:hidden" />
         )}
         <span className="header-title flex-1 text-ink">{label}</span>
+        {end}
         <Menu items={menuItems} label={menuLabel} />
       </div>
       {pct !== null && (

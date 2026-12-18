@@ -128,6 +128,12 @@ class MainExpertiseIn(BaseModel):
         return items
 
 
+class OwnExpertiseIn(BaseModel):
+    """An area the expert types in themselves (owner, 2026-12-18)."""
+    model_config = ConfigDict(extra="forbid")
+    title: str = Field(min_length=2, max_length=60)
+
+
 class ExpertiseStatusIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     status: Literal["confirmed", "not_me"]

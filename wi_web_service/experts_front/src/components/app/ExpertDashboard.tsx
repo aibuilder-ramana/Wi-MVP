@@ -6,19 +6,20 @@
 //
 //   Welcome to Wi! (right after sign-up, until dismissed)
 //   profile card       | Finish your setup: prices, twin, calendar
-//   Your expertise     | Notifications (WhatsApp) · Terms and privacy
+//   Your expertise     | Notifications (WhatsApp)
 import Link from "next/link";
 import { useEffect, useState, type ReactNode } from "react";
 import { AwardIcon, BotIcon, CalendarIcon, CheckIcon, ChevronRightIcon, CloseIcon, GlobeIcon, LinkIcon, Logo,
-         MessageCircleIcon, ShieldIcon, WalletIcon, cn } from "@/components/ui";
+         MessageCircleIcon, WalletIcon, cn } from "@/components/ui";
 import type { ExpertOut } from "@/lib/api/types";
 import type { MeTwin } from "@/lib/chats/types";
 import { formatDuration, formatMoney } from "@/lib/onboarding/pricing";
 
 const WELCOME_KEY = "wi.expert.welcomed";
 
-export function ExpertDashboard({ expert, twin, verified, onLegal }: {
-  expert: ExpertOut; twin: MeTwin | null; verified: boolean; onLegal: () => void;
+// Terms and privacy live in Settings (owner, 2026-12-18), not under the dashboard.
+export function ExpertDashboard({ expert, verified }: {
+  expert: ExpertOut; twin: MeTwin | null; verified: boolean;
 }) {
   const first = expert.identity?.first_name ?? "";
   const name = [expert.identity?.first_name, expert.identity?.last_name].filter(Boolean).join(" ") || "Your profile";
@@ -30,10 +31,6 @@ export function ExpertDashboard({ expert, twin, verified, onLegal }: {
     { icon: <WalletIcon />, title: "Set your consultation prices", href: "/prices",
       done: expert.offerings.length > 0,
       detail: expert.offerings.length ? prices.join("  ·  ") : "People can book you once your prices are set" },
-    // Never "twin" in what people read (owner, 2026-12-13): "Set up your chat".
-    { icon: <BotIcon />, title: "Set up your chat", href: "/twin", done: !!twin?.enabled && (twin?.to_teach ?? 0) === 0,
-      detail: twin?.enabled ? ((twin.to_teach ?? 0) > 0 ? `${twin.to_teach} answers to check` : "Answers people in your words while you're away")
-        : "Answers people in your words while you're away" },
     ...(expert.features.calendar ? [{ icon: <CalendarIcon />, title: "Set your availability", href: "/calendar/availability",
       done: false, detail: "When people can book a call with you" }] : []),
   ];
@@ -109,6 +106,15 @@ export function ExpertDashboard({ expert, twin, verified, onLegal }: {
                 </li>
               ))}
             </ul>
+            {/* "Set up your chat" was unclear (owner, 2026-12-18): it is the twin, shown as coming soon. */}
+            <div className="flex items-center gap-3 border-t border-border-subtle pt-3" aria-disabled="true">
+              <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-surface-subtle text-text-muted [&_svg]:size-[17px]"><BotIcon /></span>
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="text-[14.5px] font-medium text-text-secondary">Your twin</span>
+                <span className="text-[12.5px] text-text-muted">Answers people in your words while you&apos;re away</span>
+              </span>
+              <span className="shrink-0 rounded-pill bg-surface-subtle px-2 py-0.5 text-[11.5px] font-medium text-text-secondary">Coming soon</span>
+            </div>
           </Panel>
 
           <Panel title="Notifications">
@@ -121,11 +127,6 @@ export function ExpertDashboard({ expert, twin, verified, onLegal }: {
               <Pill tone="success">On</Pill>
             </div>
           </Panel>
-
-          <button type="button" onClick={onLegal}
-                  className="flex items-center gap-2 self-start text-[13px] font-medium text-text-secondary hover:text-ink">
-            <ShieldIcon size={14} />Terms and privacy
-          </button>
         </div>
       </div>
     </div>
