@@ -9,6 +9,7 @@
 //   Welcome to Wi! (right after sign-up, until dismissed)
 //   profile card       | Your availability
 //   Your expertise     | Your public page
+import { loadAvailability, useCalendar } from "@/lib/calendar/store";
 import { AvailabilityCard } from "@/components/availability/AvailabilityCard";
 import { CalendarAlerts } from "@/components/availability/CalendarAlerts";
 import Link from "next/link";
@@ -228,12 +229,18 @@ function Pill({ tone, children }: { tone: "success" | "muted"; children: ReactNo
 /** "Finish your setup" (shown in Settings): prices, availability, and the twin as coming soon. */
 export function SetupPanel({ expert }: { expert: ExpertOut }) {
   const prices = expert.offerings.map((o) => `${formatDuration(o.duration_minutes)} · ${formatMoney(o.price_minor / 100, o.currency)}`);
+  // Saved hours (either availability screen writes the same row) tick the step.
+  const calendar = useCalendar();
+  useEffect(() => {
+    if (expert.features.calendar) void loadAvailability();
+  }, [expert.features.calendar]);
+  const hasHours = Boolean(calendar.availability?.availability);
   const steps: Step[] = [
     { icon: <WalletIcon />, title: "Set your consultation prices", href: "/prices",
       done: expert.offerings.length > 0,
       detail: expert.offerings.length ? prices.join("  ·  ") : "People can book you once your prices are set" },
     ...(expert.features.calendar ? [{ icon: <CalendarIcon />, title: "Set your availability", href: "/calendar/availability",
-      done: false, detail: "When people can book a call with you" }] : []),
+      done: hasHours, detail: hasHours ? "Done. People can book your open times" : "When people can book a call with you" }] : []),
   ];
   const left = steps.filter((s) => !s.done).length;
   return (
