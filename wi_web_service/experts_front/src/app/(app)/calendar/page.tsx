@@ -5,6 +5,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { AppShell } from "@/components/app/AppShell";
+import { CalendarAlerts } from "@/components/availability/CalendarAlerts";
 import {
   AgendaRow,
   AlertTriangleIcon,
@@ -86,6 +87,7 @@ export default function Calendar() {
 
   return (
     <AppShell title="Calendar" active="calendar" expertOnly menuItems={menuItems}>
+      <CalendarAlerts />
       {expert.status === "loading" ? (
         <div className="flex flex-1 items-center justify-center py-10">
           <Spinner size={24} className="text-brand-blue" />

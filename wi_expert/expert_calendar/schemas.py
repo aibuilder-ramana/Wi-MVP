@@ -34,7 +34,7 @@ class AvailabilityOut(BaseModel):
     weekdays: int
     start_minute: int
     end_minute: int
-    max_per_day: int
+    max_per_day: int | None
     min_notice_minutes: int
     timezone: str
 
@@ -148,3 +148,104 @@ class ToTeachItemOut(BaseModel):
 class ToTeachOut(BaseModel):
     count: int
     items: list[ToTeachItemOut]
+
+
+# --- the redesigned availability screen (setup.py) -------------------------
+
+class Settings(_In):
+    # Seven lists, Monday first, of [start_minute, end_minute] pairs.
+    windows: list[list[list[int]]] = Field(min_length=7, max_length=7)
+    max_per_day: int | None = Field(default=None, ge=1, le=10)
+    min_notice_minutes: int
+    gap_minutes: int
+    horizon_days: int
+    timezone: str = Field(max_length=64)
+
+
+class OfferingBrief(BaseModel):
+    duration_minutes: int
+    price: str
+
+
+class OpeningIn(_In):
+    on_date: date
+    start_minute: int = Field(ge=0, le=1_425)
+    end_minute: int = Field(gt=0, le=1_440)
+
+
+class OpeningOut(BaseModel):
+    id: str
+    on_date: date
+    start_minute: int
+    end_minute: int
+
+
+class SetupOut(BaseModel):
+    saved: bool
+    paused: bool
+    settings: Settings
+    time_off: list[TimeOffOut]
+    openings: list[OpeningOut]
+    offerings: list[OfferingBrief]
+    google: GoogleCalendarOut
+    public_url: str
+
+
+class PreviewIn(_In):
+    settings: Settings
+    duration_minutes: int | None = None
+
+
+class Span(BaseModel):
+    starts_at: datetime
+    ends_at: datetime
+
+
+class PreviewDay(BaseModel):
+    date: date
+    slots: list[datetime]
+    reason: str | None
+    busy: list[Span]
+    booked: list[Span]
+
+
+class PreviewOut(BaseModel):
+    duration_minutes: int
+    days: list[PreviewDay]
+    google: GoogleCalendarOut
+
+
+class InterpretIn(_In):
+    text: str = Field(min_length=1, max_length=400)
+    settings: Settings
+
+
+class InterpretOut(BaseModel):
+    intent: Literal["change_hours", "close_dates", "open_window", "pause", "resume", "unclear"]
+    note: str = ""
+    settings: Settings | None = None
+    date_from: date | None = None
+    date_to: date | None = None
+    start_minute: int | None = None
+    end_minute: int | None = None
+
+
+class PausedIn(_In):
+    paused: bool
+
+
+class AlertOut(BaseModel):
+    id: str
+    kind: Literal["conflict", "event_moved", "event_deleted"]
+    consultation_id: str
+    client_name: str
+    starts_at: datetime
+    timezone: str
+
+
+class AlertsOut(BaseModel):
+    alerts: list[AlertOut]
+
+
+class ResolveIn(_In):
+    action: Literal["keep", "cancel", "restore"]

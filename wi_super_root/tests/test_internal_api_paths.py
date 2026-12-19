@@ -247,7 +247,7 @@ def test_every_internal_route_in_the_app_needs_the_service_token():
     from wi_super_root import server
 
     assert {r.path for r in api.router.routes} == {
-        "/internal/agent/run", "/internal/google-connected", "/internal/expert-booked",
+        "/internal/agent/run", "/internal/google-connected", "/internal/expert-booked", "/internal/notify-users",
         "/internal/users/{user_id}", "/internal/users/by-phone/{phone_number}", "/internal/accounts/merge",
         "/internal/web/messages", "/internal/web/messages/{user_id}", "/internal/web/waiting/{user_id}", "/internal/web/replay",
         "/internal/experts/find-links", "/internal/experts/enrich", "/internal/experts/linkedin-guess",

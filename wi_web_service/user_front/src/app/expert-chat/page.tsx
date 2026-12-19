@@ -389,6 +389,8 @@ function ExpertChat({ chatId, expert = "", book }: { chatId: string; expert?: st
                 setNotice(
                   e instanceof ApiError && e.code === "slot_taken"
                     ? "That time was just taken. New times are in the chat."
+                    : e instanceof ApiError && e.code === "calendar_unavailable"
+                      ? "We couldn't check the expert's calendar just now. Nothing was booked or charged. Please try again in a minute."
                     : e instanceof ApiError
                       ? e.message
                       : "That didn't go through. Please try again.",

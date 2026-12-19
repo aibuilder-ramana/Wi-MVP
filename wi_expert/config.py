@@ -106,6 +106,13 @@ class AppConfig(BaseSettings):
     # that has /auth/expert-calendar/callback registered). Also needs
     # EXPERT_CALENDAR_ENABLED and FEATURE_GOOGLE_CONNECTORS_ENABLED.
     expert_google_calendar_enabled: bool = Field(default=False, alias="EXPERT_GOOGLE_CALENDAR_ENABLED")
+    # The redesigned availability screen and calendar alerts: "" off, "*" every
+    # expert, else the phone numbers or emails that get it, comma separated.
+    expert_availability_v2: str = Field(default="", alias="EXPERT_AVAILABILITY_V2")
+    # Where Google pushes calendar changes (the web's public /webhooks/expert-calendar).
+    # Empty = no push; the periodic check still runs.
+    expert_calendar_webhook_url: str = Field(default="", alias="EXPERT_CALENDAR_WEBHOOK_URL")
+    expert_calendar_check_seconds: int = Field(default=300, alias="EXPERT_CALENDAR_CHECK_SECONDS")
     # The handoff (D35): the twin reads the user's conversation with Wi
     # (wi-super-root) before its first reply in a chat. Off by default: the
     # twin and its prompt are exactly the ones of before.

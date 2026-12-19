@@ -12,6 +12,7 @@ expert_calendar) moved here from wi_web_service in S03, with the same paths,
 and S04 deleted the old copy there. The gate (wi_web_service/experts/gate/)
 forwards every expert route here.
 """
+import asyncio
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
@@ -31,8 +32,11 @@ from wi_common.utils.logging import configure_logging
 
 from . import request_id
 from .config import get_settings
+from .expert_calendar import alerts as calendar_alerts
+from .expert_calendar import jobs as booking_jobs
 from .expert_calendar.google_routes import router as expert_calendar_google_router
 from .expert_calendar.router import router as expert_calendar_router
+from .expert_calendar.setup import router as expert_availability_router
 from .expert_chats.directory import router as expert_directory_router
 from .expert_chats.internal import router as expert_chats_internal_router
 from .expert_chats.public_profile import router as expert_public_router
@@ -62,7 +66,16 @@ OPEN_PATHS = frozenset({"/health"})
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     await ensure_code_matches_database("wi-expert")
+    app_settings = get_settings().app
+    loops = []
+    if app_settings.expert_calendar_enabled:
+        loops.append(asyncio.create_task(booking_jobs.run_loop()))
+    if (app_settings.expert_calendar_enabled and app_settings.expert_google_calendar_enabled
+            and app_settings.expert_availability_v2):
+        loops.append(asyncio.create_task(calendar_alerts.run_loop()))
     yield
+    for loop in loops:
+        loop.cancel()
     await db_manager.close()
 
 
@@ -105,6 +118,8 @@ app.include_router(links_router)  # POST /internal/expert-chats/links/resolve: t
 app.include_router(summary_router)  # GET /internal/experts/summary: the web's /api/me
 app.include_router(expert_chats_router)
 app.include_router(expert_calendar_router)
+app.include_router(expert_availability_router)
+app.include_router(calendar_alerts.router)
 app.include_router(expert_suggest_router)  # /internal/experts/suggest(ions): the web chat's expert card
 app.include_router(expert_directory_router)  # /api/experts: the user app's experts, then the real chats
 app.include_router(expert_public_router)  # /api/public/experts/{id}: the expert's public page, no sign-in
