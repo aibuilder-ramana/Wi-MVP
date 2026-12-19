@@ -60,6 +60,16 @@ class GateRoute:
 
 _ROWS: tuple[tuple[str, str, str, Auth, tuple[Mark, ...]], ...] = (
     ("GET", "/api/me/availability", "expert_calendar", Auth.USER, ()),
+    ("GET", "/api/me/availability/setup", "expert_calendar", Auth.USER, ()),
+    ("PUT", "/api/me/availability/setup", "expert_calendar", Auth.USER, ()),
+    ("POST", "/api/me/availability/preview", "expert_calendar", Auth.USER, ()),
+    ("POST", "/api/me/availability/interpret", "expert_calendar", Auth.USER, ()),
+    ("PUT", "/api/me/availability/paused", "expert_calendar", Auth.USER, ()),
+    ("POST", "/api/me/openings", "expert_calendar", Auth.USER, ()),
+    ("DELETE", "/api/me/openings/{opening_id}", "expert_calendar", Auth.USER, ()),
+    ("GET", "/api/me/calendar-alerts", "expert_calendar", Auth.USER, ()),
+    ("POST", "/api/me/calendar-alerts/{alert_id}/resolve", "expert_calendar", Auth.USER, ()),
+    ("POST", "/webhooks/expert-calendar", "expert_calendar", Auth.OPTIONAL_USER, ()),
     ("PUT", "/api/me/availability", "expert_calendar", Auth.USER, ()),
     ("GET", "/api/me/calendar", "expert_calendar", Auth.USER, ()),
     ("POST", "/api/me/calendar/google/disconnect", "expert_calendar", Auth.USER, ()),

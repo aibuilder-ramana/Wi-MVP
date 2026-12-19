@@ -30,6 +30,7 @@ from sqlalchemy import (
     func,
 )
 from sqlalchemy import text as sql_text
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .base import Base, TimestampMixin, UUIDMixin
@@ -42,7 +43,12 @@ CANCELED_BY = ("expert", "user")
 
 
 class ExpertAvailability(Base, TimestampMixin):
-    """The expert's weekly availability: one range shared by the selected days.
+    """The expert's weekly availability.
+
+    `windows` (the redesigned screen) holds each weekday's own ranges; when it
+    is NULL the single range in weekdays/start_minute/end_minute applies to
+    every selected day. With `windows` set, those three columns keep the
+    envelope of it, so code from before the column still reads something sane.
 
     Minutes are wall-clock minutes from local midnight in `timezone` (the
     expert's zone when they saved it), so the range follows the clock across
@@ -57,11 +63,19 @@ class ExpertAvailability(Base, TimestampMixin):
     start_minute: Mapped[int] = mapped_column(SmallInteger, nullable=False)
     # 1440 = midnight at the end of the day.
     end_minute: Mapped[int] = mapped_column(SmallInteger, nullable=False)
-    max_per_day: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    # NULL = no daily limit.
+    max_per_day: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
     min_notice_minutes: Mapped[int] = mapped_column(Integer, nullable=False)
     timezone: Mapped[str] = mapped_column(String(64), nullable=False)
+    # Seven lists (Monday first) of [start_minute, end_minute] pairs; NULL = the single range above.
+    windows: Mapped[list[list[list[int]]] | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
+    gap_minutes: Mapped[int] = mapped_column(SmallInteger, default=0, server_default=sql_text("0"), nullable=False)
+    horizon_days: Mapped[int] = mapped_column(SmallInteger, default=14, server_default=sql_text("14"), nullable=False)
+    paused: Mapped[bool] = mapped_column(Boolean, default=False, server_default=sql_text("false"), nullable=False)
 
     __table_args__ = (
+        CheckConstraint("gap_minutes BETWEEN 0 AND 120", name="ck_expert_availability_gap"),
+        CheckConstraint("horizon_days BETWEEN 1 AND 31", name="ck_expert_availability_horizon"),
         CheckConstraint(f"weekdays BETWEEN 1 AND {WEEKDAY_MASK_MAX}", name="ck_expert_availability_weekdays"),
         CheckConstraint(
             "start_minute >= 0 AND start_minute < end_minute AND end_minute <= 1440",
@@ -71,9 +85,9 @@ class ExpertAvailability(Base, TimestampMixin):
             "start_minute % 30 = 0 AND end_minute % 30 = 0",
             name="ck_expert_availability_step",
         ),
-        CheckConstraint("max_per_day BETWEEN 1 AND 10", name="ck_expert_availability_max_per_day"),
+        CheckConstraint("max_per_day IS NULL OR max_per_day BETWEEN 1 AND 10", name="ck_expert_availability_max_per_day"),
         CheckConstraint(
-            "min_notice_minutes IN (120, 720, 1440, 2880)", name="ck_expert_availability_min_notice",
+            "min_notice_minutes IN (60, 120, 240, 720, 1440, 2880)", name="ck_expert_availability_min_notice",
         ),
     )
 
@@ -95,6 +109,68 @@ class ExpertTimeOff(Base, UUIDMixin):
         CheckConstraint("starts_on <= ends_on", name="ck_expert_time_off_range"),
         Index("ix_expert_time_off_expert_starts", "expert_id", "starts_on"),
     )
+
+
+class ExpertExtraOpening(Base, UUIDMixin):
+    """A one-off window on one date, on top of the weekly hours ("open Saturday 9 to 12")."""
+    __tablename__ = "expert_extra_openings"
+
+    expert_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("experts.id", ondelete="CASCADE"), nullable=False)
+    on_date: Mapped[date] = mapped_column(Date, nullable=False)
+    start_minute: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    end_minute: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=sql_text("now()"), nullable=False,
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            "start_minute >= 0 AND start_minute < end_minute AND end_minute <= 1440",
+            name="ck_expert_extra_openings_range",
+        ),
+        Index("ix_expert_extra_openings_expert_date", "expert_id", "on_date"),
+    )
+
+
+ALERT_KINDS = ("conflict", "event_moved", "event_deleted")
+
+
+class ExpertCalendarAlert(Base, UUIDMixin):
+    """A change the expert made in Google Calendar that touches a booked call.
+    `fingerprint` identifies the change, so the same one is raised once."""
+    __tablename__ = "expert_calendar_alerts"
+
+    expert_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("experts.id", ondelete="CASCADE"), nullable=False)
+    consultation_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("expert_consultations.id", ondelete="CASCADE"), nullable=False,
+    )
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    fingerprint: Mapped[str] = mapped_column(String(120), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=sql_text("now()"), nullable=False,
+    )
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    resolution: Mapped[str | None] = mapped_column(String(16), nullable=True)
+
+    __table_args__ = (
+        CheckConstraint(_one_of("kind", ALERT_KINDS), name="ck_expert_calendar_alerts_kind"),
+        Index("uq_expert_calendar_alerts_change", "consultation_id", "kind", "fingerprint", unique=True),
+        Index("ix_expert_calendar_alerts_expert", "expert_id", "resolved_at"),
+    )
+
+
+class ExpertCalendarWatch(Base, TimestampMixin):
+    """The Google push channel on the expert's one calendar (events.watch)."""
+    __tablename__ = "expert_calendar_watches"
+
+    expert_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("experts.id", ondelete="CASCADE"), primary_key=True)
+    connection_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("google_connections.id", ondelete="CASCADE"), nullable=False,
+    )
+    channel_id: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    resource_id: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    token: Mapped[str] = mapped_column(String(64), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
 class ExpertConsultation(Base, UUIDMixin, TimestampMixin):

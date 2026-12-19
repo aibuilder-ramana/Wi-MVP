@@ -31,6 +31,7 @@ import uuid
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, Query, Response
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from wi_common.db.models import ExpertChat, ExpertChatMessage, ExpertConsultation, User
@@ -40,6 +41,7 @@ from wi_expert.expert_calendar import google as google_calendar
 from wi_expert.expert_calendar import to_teach as to_teach_view
 from wi_expert.expert_calendar.join import join_state
 from wi_expert.expert_calendar.schemas import JoinOut
+from wi_expert.expert_calendar.slots import Interval
 from wi_expert.expert_onboarding.router import fail
 
 from ..auth import CurrentUser
@@ -333,6 +335,22 @@ async def start_consultation(chat_id: str, body: ConsultationIn, user: User = Cu
     return out
 
 
+async def _calendar_before_lock(chat_id: uuid.UUID) -> list[Interval]:
+    """The expert's Google busy times, read before the chat's lock is taken (a slow
+    Google never holds it). 503 `calendar_unavailable` when it can't be read."""
+    if not get_settings().app.expert_calendar_enabled:
+        return []
+    async with db_manager.session() as session:
+        expert_id = (await session.execute(
+            select(ExpertChat.expert_id).where(ExpertChat.id == chat_id))).scalar_one_or_none()
+        if expert_id is None:
+            return []
+        try:
+            return await google_calendar.busy_for_booking(session, expert_id, datetime.now(UTC))
+        except google_calendar.CalendarUnreadable:
+            fail(503, "calendar_unavailable")
+
+
 @router.post("/{chat_id}/slots/{message_id}", response_model=PickOut)
 async def pick_slot(chat_id: str, message_id: str, body: PickIn, user: User = CurrentUser) -> PickOut:
     """Pick one of the times of a `slots` message: books the simulated consultation. Once picked,
@@ -343,9 +361,13 @@ async def pick_slot(chat_id: str, message_id: str, body: PickIn, user: User = Cu
     except ValueError:
         fail(404, "message_not_found")
     async with db_manager.session() as session:
+        # Only the chat's user, checked before any Google call (no lock yet).
+        _only_the_user(await load_chat_for(session, user, chat_uuid))
+    google_busy = await _calendar_before_lock(chat_uuid)
+    async with db_manager.session() as session:
         access = await load_chat_for(session, user, chat_uuid, lock=True)
         _only_the_user(access)
-        outcome = await consultation.pick(session, access, message_uuid, body.option_id)
+        outcome = await consultation.pick(session, access, message_uuid, body.option_id, google_busy=google_busy)
     if isinstance(outcome, consultation.PickConflict):
         # The fresh proposal was committed with the expired one: publish it before the 409.
         await hooks.notify_saved(access.chat, outcome.saved)
@@ -354,7 +376,7 @@ async def pick_slot(chat_id: str, message_id: str, body: PickIn, user: User = Cu
                   booked=views.message_out(access.chat, outcome.booked, "user"))
     await hooks.notify_saved(access.chat, outcome.saved)
     if outcome.consultation is not None:
-        await google_calendar.invalidate(access.chat.expert_id)
+        # No cache drop: Wi's own bookings are checked in the database, not in Google.
         google_calendar.schedule_create(outcome.consultation.id)
         await events.safely("consultation_changed", events.consultation_changed(
             access.expert_user_id, str(outcome.consultation.id),

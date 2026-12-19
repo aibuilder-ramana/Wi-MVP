@@ -38,6 +38,8 @@ class Feature(StrEnum):
     # Exa web search and the answer written from its results.
     AGENT_RESEARCH = "agent.research"
     EXPERT_MATCH = "expert.match"
+    # "Tell Wi" on the expert's availability screen (wi_expert/expert_calendar/interpret.py).
+    EXPERT_AVAILABILITY = "expert.availability"
     # The expert's digital twin answering the user in the Wi Expert chat.
     EXPERT_TWIN = "expert.twin"
     # The expert's AI twin replying in the Wi Experts chats (wi_expert/expert_chats/twin.py).

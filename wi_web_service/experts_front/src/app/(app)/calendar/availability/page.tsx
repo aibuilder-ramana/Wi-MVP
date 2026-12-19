@@ -4,6 +4,8 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useSession } from "@/lib/chats/session";
+import { AvailabilitySetup } from "@/components/availability/AvailabilitySetup";
+import { getSetup, type Setup } from "@/lib/availability/api";
 import {
   Button,
   Callout,
@@ -36,7 +38,29 @@ const daysFromMask = (mask: number): Weekday[] =>
 
 const maskFromDays = (days: Weekday[]): number => days.reduce((mask, day) => mask | (1 << (day - 1)), 0);
 
-export default function Availability() {
+/** The new screen for experts who have it (the API says), else the single-range form. */
+export default function AvailabilityPage() {
+  const session = useSession();
+  const [setup, setSetup] = useState<Setup | null | "old">(null);
+
+  useEffect(() => {
+    if (session.status !== "ready") return;
+    getSetup().then(setSetup).catch(() => setSetup("old"));
+  }, [session.status]);
+
+  if (setup === null) {
+    return (
+      <Screen header={<ScreenHeader label="Availability" logo={false} />}>
+        <div className="flex flex-1 items-center justify-center">
+          <Spinner size={24} className="text-brand-blue" />
+        </div>
+      </Screen>
+    );
+  }
+  return setup === "old" ? <Availability /> : <AvailabilitySetup initial={setup} />;
+}
+
+function Availability() {
   const router = useRouter();
   const session = useSession();
   const expert = useExpert();

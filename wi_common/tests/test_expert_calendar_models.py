@@ -186,7 +186,7 @@ async def test_one_booked_consultation_per_start_but_a_canceled_one_does_not_blo
     lambda expert, asker: _availability(expert, start_minute=18 * 60, end_minute=9 * 60),
     lambda expert, asker: _availability(expert, end_minute=24 * 60 + 30),
     lambda expert, asker: _availability(expert, max_per_day=11),
-    lambda expert, asker: _availability(expert, min_notice_minutes=60),
+    lambda expert, asker: _availability(expert, min_notice_minutes=30),
     lambda expert, asker: ExpertTimeOff(
         expert_id=expert.id, starts_on=date(2027, 1, 2), ends_on=date(2026, 12, 24),
     ),

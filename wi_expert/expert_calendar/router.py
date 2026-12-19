@@ -190,6 +190,7 @@ async def put_availability(body: AvailabilityIn, user: User = CurrentUser) -> Av
         if availability is None:
             availability = ExpertAvailability(expert_id=expert.id)
             session.add(availability)
+        availability.windows = None
         availability.weekdays = body.weekdays
         availability.start_minute = body.start_minute
         availability.end_minute = body.end_minute
@@ -362,6 +363,12 @@ async def mark_seen(consultation_id: str, user: User = CurrentUser) -> Response:
 
 @router.post("/consultations/{consultation_id}/cancel", response_model=ConsultationOut)
 async def cancel_consultation(consultation_id: str, user: User = CurrentUser) -> ConsultationOut:
+    return await cancel_for_expert(consultation_id, user)
+
+
+async def cancel_for_expert(consultation_id: str, user: User) -> ConsultationOut:
+    """Cancel a future booked consultation of this expert: the chat line, the
+    Google event and the live update."""
     try:
         row_id = uuid.UUID(consultation_id)
     except ValueError:

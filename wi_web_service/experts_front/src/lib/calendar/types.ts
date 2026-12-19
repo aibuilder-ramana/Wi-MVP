@@ -5,7 +5,7 @@ export interface Availability {
   weekdays: number;          // bitmask, Monday = 1 … Sunday = 64
   start_minute: number;      // minutes from local midnight
   end_minute: number;        // 1440 = midnight at the end of the day
-  max_per_day: number;
+  max_per_day: number | null;
   min_notice_minutes: number;
   timezone: string;
 }

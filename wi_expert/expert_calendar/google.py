@@ -54,7 +54,7 @@ logger = logging.getLogger("wi_expert.expert_calendar.google")
 
 GOOGLE_TIMEOUT_SECONDS = 5.0
 BUSY_TTL_SECONDS = 5 * 60
-HORIZON_DAYS = 14
+HORIZON_DAYS = 31  # the furthest an expert can open bookings
 MAX_RESULTS = 250
 INSERT_ATTEMPTS = 3
 MEET_PREFIX = "https://meet.google.com/"
@@ -79,6 +79,15 @@ class Busy:
     connection, and the busy intervals (empty when there is none or it failed)."""
     connected: bool
     intervals: list[Interval]
+    # False when Google was asked and the read failed (never inferred from Redis).
+    read_ok: bool = True
+
+
+FRESH_FOR_BOOKING_SECONDS = 60
+
+
+def _read_at_key(expert_id: uuid.UUID) -> str:
+    return f"expert-gcal:read-at:{expert_id}"
 
 
 def _busy_key(expert_id: uuid.UUID) -> str:
@@ -238,9 +247,9 @@ def busy_from_events(events_list: list[dict[str, Any]], zone: ZoneInfo) -> list[
     return sorted(busy, key=lambda item: item.starts_at)
 
 
-def _fetch_busy_sync(connection: GoogleConnection, now: datetime, zone_name: str) -> list[Interval]:
+def _list_events_sync(connection: GoogleConnection, now: datetime) -> list[dict[str, Any]]:
     """Blocking Google read (call it in a worker thread): the primary
-    calendar's events in the next 14 days, all pages."""
+    calendar's events up to the furthest bookable day, all pages."""
     token = oauth_manager.refresh_access_token_sync(
         connection.id, connection.encrypted_refresh_token, connection.granted_scopes,
     )
@@ -256,14 +265,29 @@ def _fetch_busy_sync(connection: GoogleConnection, now: datetime, zone_name: str
         "maxResults": MAX_RESULTS,
     }
     found: list[dict[str, Any]] = []
-    zone = ZoneInfo(zone_name)
     while True:
         page = service.events().list(**params).execute()
         found.extend(page.get("items") or [])
         page_token = page.get("nextPageToken")
         if not page_token:
-            return busy_from_events(found, zone)
+            return found
         params["pageToken"] = page_token
+
+
+def _fetch_busy_sync(connection: GoogleConnection, now: datetime, zone_name: str) -> list[Interval]:
+    return busy_from_events(_list_events_sync(connection, now), ZoneInfo(zone_name))
+
+
+async def list_events(connection: GoogleConnection, now: datetime) -> list[dict[str, Any]]:
+    """The events themselves (the alerts compare them with the bookings). Raises
+    on any failure: an alert must never be raised from a partial read."""
+    return await asyncio.wait_for(
+        asyncio.to_thread(_list_events_sync, connection, now), timeout=GOOGLE_TIMEOUT_SECONDS,
+    )
+
+
+def usable(connection: GoogleConnection | None, expert: Expert) -> bool:
+    return _usable(connection, expert)
 
 
 async def prefetch_busy(
@@ -301,10 +325,61 @@ async def prefetch_busy(
         )
         await _error_set(expert_id, "read_failed")
         await _cache_set(expert_id, [])
-        return Busy(connected=True, intervals=[])
+        return Busy(connected=True, intervals=[], read_ok=False)
     await _cache_set(expert_id, intervals)
     await _error_clear(expert_id)
+    await _mark_read(expert_id, now)
     return Busy(connected=True, intervals=intervals)
+
+
+async def _mark_read(expert_id: uuid.UUID, now: datetime) -> None:
+    try:
+        await events._redis().set(_read_at_key(expert_id), now.astimezone(UTC).isoformat(), ex=BUSY_TTL_SECONDS)
+    except Exception:  # noqa: BLE001 - without it the next booking just reads Google again
+        logger.warning("google calendar read time not saved", extra={"expert_id": str(expert_id)})
+
+
+async def _read_recently(expert_id: uuid.UUID, now: datetime) -> bool:
+    """A successful read in the last minute, and no failure since."""
+    try:
+        raw = await events._redis().get(_read_at_key(expert_id))
+    except Exception:  # noqa: BLE001 - unknown age: read again
+        return False
+    if not raw or await _error_get(expert_id):
+        return False
+    try:
+        at = datetime.fromisoformat(raw.decode() if isinstance(raw, bytes) else raw)
+    except ValueError:
+        return False
+    return (now - at).total_seconds() <= FRESH_FOR_BOOKING_SECONDS
+
+
+class CalendarUnreadable(Exception):
+    """The expert's Google Calendar is connected but could not be read just now."""
+
+
+async def busy_for_booking(session: AsyncSession, expert_id: uuid.UUID, now: datetime) -> list[Interval]:
+    """What confirming a booking checks against, read BEFORE any lock is taken.
+
+    Unlike offering times (D30), a booking is not confirmed blind: when the
+    connected calendar can't be read, CalendarUnreadable. A read from the last
+    minute is reused; a push from Google clears it sooner."""
+    expert = await session.get(Expert, expert_id)
+    connection = await connection_for(session, expert) if expert is not None else None
+    if expert is None or connection is None:
+        return []
+    if not _usable(connection, expert):
+        # Revoked or missing the calendar scope: not checked = not booked (owner, 2026-12-19).
+        raise CalendarUnreadable
+    if await _read_recently(expert_id, now):
+        cached = await _cache_get(expert_id)
+        if cached is not None:
+            return cached
+    await invalidate(expert_id)
+    found = await prefetch_busy(session, expert_id, now)
+    if not found.read_ok:
+        raise CalendarUnreadable
+    return found.intervals
 
 
 async def busy_intervals(session: AsyncSession, expert_id: uuid.UUID, now: datetime) -> list[Interval]:
@@ -317,6 +392,7 @@ def _event_body(consultation: ExpertConsultation, first_name: str | None) -> dic
     title = f"Wi consultation · {first_name}" if first_name else "Wi consultation"
     link = get_settings().app.public_link(f"/experts/consultation?id={consultation.id}")
     return {
+        "id": event_id_for(consultation.id),
         "summary": title,
         "description": f"Open in Wi: {link}",
         "start": {"dateTime": consultation.starts_at.astimezone(UTC).isoformat()},
@@ -326,6 +402,13 @@ def _event_body(consultation: ExpertConsultation, first_name: str | None) -> dic
             "createRequest": {"requestId": str(consultation.id), "conferenceSolutionKey": {"type": "hangoutsMeet"}},
         },
     }
+
+
+def event_id_for(consultation_id: uuid.UUID) -> str:
+    """The Google event id of a consultation: fixed, so a second insert (a retry, or the
+    recovery check racing the booking) is refused by Google instead of making a duplicate.
+    Google ids use a-v and 0-9; a UUID's hex fits."""
+    return "wi" + consultation_id.hex
 
 
 def meet_url_of(event: dict[str, Any]) -> str | None:
@@ -345,6 +428,72 @@ class CreatedEvent:
     meet_url: str | None
 
 
+def calendar_service(connection: GoogleConnection) -> Any:
+    """Blocking: a fresh Calendar API client for this connection."""
+    token = oauth_manager.refresh_access_token_sync(
+        connection.id, connection.encrypted_refresh_token, connection.granted_scopes,
+    )
+    if token is None:
+        raise RuntimeError("google token refresh failed")
+    return oauth_manager.build_service(connection, token["access_token"], "calendar", "v3")
+
+
+def _get_event_sync(connection: GoogleConnection, event_id: str) -> dict[str, Any] | None:
+    try:
+        event: dict[str, Any] = calendar_service(connection).events().get(
+            calendarId="primary", eventId=event_id).execute()
+        return event
+    except HttpError as error:
+        if error.resp is not None and error.resp.status in _GONE_STATUSES:
+            return None
+        raise
+
+
+async def get_event(connection: GoogleConnection, event_id: str) -> dict[str, Any] | None:
+    """One event, or None when it is gone. Raises on any other failure."""
+    return await asyncio.wait_for(
+        asyncio.to_thread(_get_event_sync, connection, event_id), timeout=GOOGLE_TIMEOUT_SECONDS,
+    )
+
+
+async def restore_event(consultation_id: uuid.UUID) -> bool:
+    """Put a booked call's event back: at its booked time if it was moved (the
+    Meet link stays), or as a new event if it was deleted."""
+    async with db_manager.session() as session:
+        consultation = await session.get(ExpertConsultation, consultation_id)
+        if consultation is None or consultation.status != "booked" or not consultation.google_event_id:
+            return False
+        expert = await session.get(Expert, consultation.expert_id)
+        connection = await connection_for(session, expert) if expert is not None else None
+        if expert is None or connection is None or not _usable(connection, expert):
+            return False
+        event_id = consultation.google_event_id
+        times = {
+            "start": {"dateTime": consultation.starts_at.astimezone(UTC).isoformat()},
+            "end": {"dateTime": consultation.ends_at.astimezone(UTC).isoformat()},
+        }
+    try:
+        event = await get_event(connection, event_id)
+        if event is not None and event.get("status") != "cancelled":
+            await asyncio.wait_for(asyncio.to_thread(
+                lambda: calendar_service(connection).events().patch(
+                    calendarId="primary", eventId=event_id, body=times).execute(),
+            ), timeout=GOOGLE_TIMEOUT_SECONDS)
+            return True
+    except Exception as error:  # noqa: BLE001 - the alert stays and the expert can try again
+        logger.warning("google calendar event restore failed", extra={"error": type(error).__name__})
+        return False
+    async with db_manager.session() as session:
+        row = await session.get(ExpertConsultation, consultation_id)
+        if row is None:
+            return False
+        row.google_event_id, row.meet_url = None, None
+    await create_event_for_consultation(consultation_id)
+    async with db_manager.session() as session:
+        row = await session.get(ExpertConsultation, consultation_id)
+        return bool(row and row.google_event_id)
+
+
 def _insert_event_sync(connection: GoogleConnection, body: dict[str, Any]) -> CreatedEvent:
     token = oauth_manager.refresh_access_token_sync(
         connection.id, connection.encrypted_refresh_token, connection.granted_scopes,
@@ -353,7 +502,18 @@ def _insert_event_sync(connection: GoogleConnection, body: dict[str, Any]) -> Cr
         raise RuntimeError("google token refresh failed")
     service = oauth_manager.build_service(connection, token["access_token"], "calendar", "v3")
     events_api = service.events()
-    created = events_api.insert(calendarId="primary", body=body, conferenceDataVersion=1).execute()
+    try:
+        created = events_api.insert(calendarId="primary", body=body, conferenceDataVersion=1).execute()
+    except HttpError as error:
+        if error.resp is None or error.resp.status != 409:  # noqa: PLR2004 - "already exists"
+            raise
+        # Made already (by the other path), or deleted by the expert: Google keeps a deleted
+        # event's id, so bring it back at the booked time instead of making a second one.
+        created = events_api.get(calendarId="primary", eventId=body["id"]).execute()
+        if created.get("status") == "cancelled":
+            created = events_api.patch(calendarId="primary", eventId=body["id"], body={
+                "status": "confirmed", "start": body["start"], "end": body["end"],
+            }).execute()
     event_id = created.get("id")
     if not event_id:
         raise RuntimeError("google returned no event id")

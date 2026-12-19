@@ -7,6 +7,8 @@
 //   Welcome to Wi! (right after sign-up, until dismissed)
 //   profile card       | Finish your setup: prices, twin, calendar
 //   Your expertise     | Notifications (WhatsApp)
+import { AvailabilityCard } from "@/components/availability/AvailabilityCard";
+import { CalendarAlerts } from "@/components/availability/CalendarAlerts";
 import Link from "next/link";
 import { useEffect, useState, type ReactNode } from "react";
 import { AwardIcon, BotIcon, CalendarIcon, CheckIcon, ChevronRightIcon, CloseIcon, GlobeIcon, LinkIcon, Logo,
@@ -38,6 +40,7 @@ export function ExpertDashboard({ expert, verified }: {
 
   return (
     <div className="flex flex-col gap-5 lg:gap-6">
+      {expert.features.calendar && <CalendarAlerts />}
       <Welcome first={first} silverAt={expert.silver_at} />
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] lg:gap-6">
@@ -120,6 +123,8 @@ export function ExpertDashboard({ expert, verified }: {
         </div>
 
         <div className="flex flex-col gap-5 lg:gap-6">
+          {expert.features.calendar && <AvailabilityCard />}
+
           {expert.lifecycle !== "onboarding" && <PublicPage id={expert.public_slug || expert.id} first={first} />}
 
           <Panel title="Notifications">
