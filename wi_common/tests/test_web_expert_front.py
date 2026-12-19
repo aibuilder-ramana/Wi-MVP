@@ -105,14 +105,15 @@ def test_an_experts_public_page_is_the_one_exported_page_for_every_handle(front)
 
 @pytest.mark.parametrize("path", [
     "/experts/p",
-    "/experts/p/a/b",
+    "/experts/p/ramana-satyavarapu",
+    "/experts/p/0b6f5a8e-1d2c-4f3a-9a7e-3c1d2b4a5f60",
     "/experts/@admin",
     "/experts/@ramana-satyavarapu//",
     "/experts/@0b6f5a8e-1d2c-4f3a-9a7e-3c1d2b4a5f60",
     "/experts/@ramana-satyavarapu/extra",
     "/experts/@" + "a" * 81,
 ])
-def test_invalid_public_addresses_are_not_routes(front, path):
+def test_old_or_invalid_public_addresses_are_not_routes(front, path):
     assert front.get(path).status_code == 404
 
 
@@ -221,34 +222,3 @@ def test_one_trailing_slash_is_the_same_page_with_the_canonical_address(front, t
         use_client(previous)
     assert response.status_code == 200
     assert 'rel="canonical" href="https://beta.getwi.app/experts/@ramana-satyavarapu"' in response.text
-
-
-@pytest.mark.parametrize("old", ["/experts/p/ramana-satyavarapu", "/experts/p/Ramana-Satyavarapu/",
-                                 "/experts/p/0b6f5a8e-1d2c-4f3a-9a7e-3c1d2b4a5f60"])
-def test_links_shared_before_move_permanently_to_the_handle(front, old):
-    # Owner, 2026-12-19: old /experts/p/<name or id> links keep working, one redirect.
-    from wi_web_service.experts.gate import use_client
-
-    previous = _fake_expert(200, {"slug": "ramana-satyavarapu", "profile": {"name": "Ramana"}})
-    try:
-        response = front.get(old + "?do=chat", follow_redirects=False)
-    finally:
-        use_client(previous)
-    assert (response.status_code, response.headers["location"]) == (301, "/experts/@ramana-satyavarapu?do=chat")
-
-
-def test_an_old_link_to_no_expert_is_404_and_an_outage_is_503(front):
-    import httpx
-
-    from wi_web_service.experts.gate import use_client
-
-    previous = _fake_expert(404, {"detail": {"code": "expert_not_found"}})
-    try:
-        assert front.get("/experts/p/nobody", follow_redirects=False).status_code == 404
-    finally:
-        use_client(previous)
-    previous = _failing_expert(error=httpx.ConnectError("down"))
-    try:
-        assert front.get("/experts/p/ramana-satyavarapu", follow_redirects=False).status_code == 503
-    finally:
-        use_client(previous)

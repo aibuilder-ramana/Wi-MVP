@@ -16,7 +16,6 @@ is served without the card.
 """
 import logging
 import re
-import uuid
 from html import escape
 from pathlib import Path
 from typing import Any
@@ -45,14 +44,13 @@ class Unavailable(Exception):
     same as an expert who doesn't exist, so never a 404 for the visitor."""
 
 
-async def lookup(address: str) -> dict[str, Any] | None:
-    """The public page's data ({id, slug, profile, ...}) for a handle, or for
-    an expert id (old /experts/p/<id> links); None if there is no such expert.
-    Raises Unavailable when wi-expert can't say."""
-    if not (is_valid_handle(address) or _is_uuid(address)):
+async def lookup(handle: str) -> dict[str, Any] | None:
+    """The public page's data ({id, slug, profile, ...}) for a handle; None if
+    there is no such expert. Raises Unavailable when wi-expert can't say."""
+    if not is_valid_handle(handle):
         return None
     try:
-        response = await get_client().get(f"/api/public/experts/{address}", headers=service_headers(),
+        response = await get_client().get(f"/api/public/experts/{handle}", headers=service_headers(),
                                           timeout=_TIMEOUT)
     except httpx.HTTPError as error:
         logger.warning("public profile unavailable", extra={"error": type(error).__name__})
@@ -71,14 +69,6 @@ async def lookup(address: str) -> dict[str, Any] | None:
         logger.warning("public profile unavailable", extra={"error": "bad_shape"})
         raise Unavailable
     return data
-
-
-def _is_uuid(value: str) -> bool:
-    try:
-        uuid.UUID(value)
-    except ValueError:
-        return False
-    return True
 
 
 def card(profile: dict[str, Any]) -> tuple[str, str, str]:

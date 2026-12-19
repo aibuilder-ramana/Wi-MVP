@@ -17,7 +17,7 @@ from urllib.parse import quote, urlencode
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 
-from wi_common.expert_handles import handle_from_route_segment, is_valid_handle, public_profile_path
+from wi_common.expert_handles import handle_from_route_segment
 from wi_web_service.config import get_settings
 
 # Python's mimetypes doesn't know every asset Next can emit; register the
@@ -144,10 +144,9 @@ async def expert_front_path(path: str, request: Request) -> Response:
 
         html = await public_page(file, handle)
         return HTMLResponse(html, headers=_headers(file)) if html is not None else _not_found()
-    # Links shared before 2026-12-19 (/experts/p/<name or id>): a permanent
-    # redirect to the expert's /experts/@handle (owner, 2026-12-19).
+    # The old /experts/p/... addresses are gone, no redirect (owner, 2026-12-19).
     if path == "p" or path == "p.html" or path.startswith("p/"):
-        return await _old_public_link(path, request)
+        return _not_found()
 
     # /experts/chats/<chat id> remains one exported page for every chat.
     parts = path.strip("/").split("/")
@@ -155,21 +154,3 @@ async def expert_front_path(path: str, request: Request) -> Response:
         return _serve(parts[0])
     return _serve(path)
 
-
-async def _old_public_link(path: str, request: Request) -> Response:
-    from wi_web_service.fronts.expert_share import Unavailable, lookup
-
-    address = path[2:].rstrip("/") if path.startswith("p/") else ""
-    if not address or "/" in address:
-        return _not_found()
-    try:
-        data = await lookup(address.lower())
-    except Unavailable:
-        return Response("Try again in a moment.", status_code=503, headers={"Retry-After": "5"})
-    handle = str((data or {}).get("slug") or "")
-    if not is_valid_handle(handle):
-        return _not_found()
-    target = public_profile_path(handle)
-    if request.url.query:
-        target += f"?{request.url.query}"
-    return RedirectResponse(f"/{target.lstrip('/')}", status_code=301)
