@@ -122,6 +122,10 @@ async def public_expert(expert_id: str) -> PublicExpertOut:
             fail(404, "expert_not_found")
         assert expert is not None  # noqa: S101 - narrowed by _public  # nosec B101
         profile = await profile_of(session, expert)
+        # Only a photo the expert uploaded; never the Google sign-in picture, which may be
+        # missing, a letter, or another account's (owner, 2026-12-19). Else the initials.
+        if not (profile.avatar.url or "").startswith(f"/api/public/experts/{expert.id}/photo"):
+            profile = profile.model_copy(update={"avatar": profile.avatar.model_copy(update={"url": None})})
         minutes = min((o.duration_minutes for o in profile.offerings), default=DEFAULT_MINUTES)
         availability = await session.get(ExpertAvailability, expert.id)
         zone = availability.timezone if availability is not None and valid_timezone(availability.timezone) else None
