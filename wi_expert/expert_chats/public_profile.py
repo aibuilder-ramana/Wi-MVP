@@ -23,6 +23,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from wi_common.db.models import Expert, ExpertAvailability
 from wi_common.db.session import db_manager
 from wi_common.utils.timezones import valid_timezone
+from wi_expert.config import get_settings
+from wi_expert.expert_chats.starters import ensure as starters_for
 from wi_expert.expert_onboarding.router import fail
 
 from .consultation import _free_slots, slot_label
@@ -56,6 +58,15 @@ class PublicExpertOut(BaseModel):
     open_times: list[OpenTime]
     open_minutes: int
     timezone: str | None
+    # The next open times for every call length the expert offers ("30" -> [...]).
+    open_times_by_length: dict[str, list[OpenTime]] = {}
+    # The page's full address, from PUBLIC_BASE_URL (the QR code on the Wi card opens it).
+    public_url: str = ""
+    # Optional, from the expert's profile record: the card's "Ask me ..." line and the
+    # page's starter questions. Absent = the card says "Scan to ask me a question" and
+    # the page shows no list.
+    ask_me: str | None = None
+    starter_questions: list[str] = []
 
 
 async def expert_at(session: AsyncSession, address: str) -> Expert | None:
@@ -101,10 +112,26 @@ async def public_expert(expert_id: str) -> PublicExpertOut:
         minutes = min((o.duration_minutes for o in profile.offerings), default=DEFAULT_MINUTES)
         availability = await session.get(ExpertAvailability, expert.id)
         zone = availability.timezone if availability is not None and valid_timezone(availability.timezone) else None
-        open_times: list[OpenTime] = []
+        by_length: dict[str, list[OpenTime]] = {}
         if zone is not None:
-            starts = await _free_slots(session, expert.id, minutes, datetime.now(UTC), want=OPEN_TIMES)
-            open_times = [OpenTime(starts_at=s.isoformat(), label=slot_label(s.astimezone(ZoneInfo(zone))))
-                          for s in starts]
-        return PublicExpertOut(id=str(expert.id), slug=expert.public_slug, profile=profile, links=_links(expert),
-                               open_times=open_times, open_minutes=minutes, timezone=zone)
+            now = datetime.now(UTC)
+            for length in sorted({o.duration_minutes for o in profile.offerings} | {minutes}):
+                starts = await _free_slots(session, expert.id, length, now, want=OPEN_TIMES)
+                by_length[str(length)] = [
+                    OpenTime(starts_at=s.isoformat(), label=slot_label(s.astimezone(ZoneInfo(zone)))) for s in starts]
+        card = expert.profile or {}
+        ask = card.get("ask_me") if isinstance(card.get("ask_me"), str) else None
+        starters = [str(q).strip()[:200] for q in card.get("starter_questions") or [] if str(q).strip()][:5]
+        ids = (expert.id, expert.user_id, str(expert.id), expert.public_slug)
+    # What the expert wrote wins; otherwise the model's, from the profile (starters.py).
+    if not starters or not (ask or "").strip():
+        written, written_ask = await starters_for(ids[0], ids[1], card, profile)
+        starters = starters or written
+        ask = ask if (ask or "").strip() else written_ask
+    return PublicExpertOut(
+        id=ids[2], slug=ids[3], profile=profile, links=_links(expert),
+        open_times=by_length.get(str(minutes), []), open_minutes=minutes, timezone=zone,
+        open_times_by_length=by_length,
+        public_url=get_settings().app.public_link(f"/experts/p/{ids[3] or ids[2]}"),
+        ask_me=(ask or "").strip()[:120] or None, starter_questions=starters,
+    )
