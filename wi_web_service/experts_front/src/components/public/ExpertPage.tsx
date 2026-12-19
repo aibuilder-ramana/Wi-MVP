@@ -12,6 +12,7 @@ import { getExpert } from "@/lib/api/expert";
 import { useSession } from "@/lib/chats/session";
 import { saveDraft } from "@/lib/public/draft";
 import { DesktopProfile, type PublicExpert } from "@/components/public/DesktopProfile";
+import { EditButton } from "@/components/public/EditButton";
 
 type Action = "chat" | "book";
 
@@ -145,7 +146,7 @@ export function ExpertPage({ id, address, data, embedded = false }: {
           </section>
 
           {profile.about && (
-            <Panel title={`About ${first}`}>
+            <Panel title={`About ${first}`} action={embedded ? <EditButton href="/profile/edit" label={`Edit About ${first}`} /> : null}>
               <p className="m-0 whitespace-pre-line text-[15px] leading-7 text-ink">{profile.about}</p>
             </Panel>
           )}
@@ -194,7 +195,7 @@ export function ExpertPage({ id, address, data, embedded = false }: {
         <aside className="lg:sticky lg:top-20 lg:self-start">
           <div className="flex flex-col gap-4 rounded-2xl border border-border-subtle bg-surface-card p-5 shadow-card">
             <div className="flex items-baseline justify-between gap-3">
-              <h2 className="m-0 text-[16px] font-semibold">Book a call</h2>
+              <h2 className="m-0 flex items-center gap-2 text-[16px] font-semibold">Book a call{embedded && <EditButton href="/prices" label="Edit prices and call lengths" />}</h2>
               {cheapest && <span className="text-[13px] text-text-muted">from <span className="font-semibold text-ink">{cheapest.price}</span></span>}
             </div>
             {profile.offerings.length > 0 ? (
@@ -251,10 +252,10 @@ function Fact({ children }: { children: ReactNode }) {
   return <span className="rounded-pill bg-surface-subtle px-2.5 py-1 text-[12.5px] font-medium text-text-secondary">{children}</span>;
 }
 
-function Panel({ title, children }: { title: string; children: ReactNode }) {
+function Panel({ title, children, action }: { title: string; children: ReactNode; action?: ReactNode }) {
   return (
     <section className="flex flex-col gap-3.5 rounded-2xl border border-border-subtle bg-surface-card p-5 sm:p-6">
-      <h2 className="m-0 text-[15px] font-semibold">{title}</h2>
+      <h2 className="m-0 flex items-center justify-between gap-2 text-[15px] font-semibold">{title}{action}</h2>
       {children}
     </section>
   );

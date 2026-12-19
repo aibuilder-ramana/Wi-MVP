@@ -4,6 +4,7 @@
 // expert's record and the booking data; Ask and Book start the existing chat.
 import { useState, type ReactNode } from "react";
 import { CheckIcon, Logo, Spinner } from "@/components/ui";
+import { EditButton } from "./EditButton";
 import { Photo, WI, WiCardSmall } from "./WiCard";
 
 export type Offering = { duration_minutes: number; price: string; price_minor: number; currency: string };
@@ -130,8 +131,11 @@ export function DesktopProfile({ data, own, busy, signedIn, onAsk, onBook, copie
             </div>
             <div style={{ marginTop: 12, background: WI.blue, borderRadius: 48, padding: 10 }}>
               <div style={{ padding: "18px 18px 14px" }}>
-                <div className={display} style={{ fontSize: 32, color: WI.white, lineHeight: 1.1 }}>
-                  Consult
+                <div className="flex items-center justify-between gap-3">
+                  <div className={display} style={{ fontSize: 32, color: WI.white, lineHeight: 1.1 }}>
+                    Consult
+                  </div>
+                  {embedded && <EditButton href="/prices" label="Edit prices and call lengths" tone="onBlue" />}
                 </div>
                 {offering && <div style={{ fontSize: 16, color: WI.onBlue, marginTop: 4 }}>{cap(length(offering.duration_minutes))}, {offering.price}, on video</div>}
                 {offerings.length > 1 && (
@@ -152,8 +156,11 @@ export function DesktopProfile({ data, own, busy, signedIn, onAsk, onBook, copie
               <div style={{ background: WI.white, borderRadius: 38, padding: 18 }}>
                 {times.length > 0 ? (
                   <>
-                    <div className="mb-3 text-[14px] font-medium" style={{ color: WI.secondary }}>
+                    <div className="mb-3 flex items-center justify-between gap-2">
+                      <div className="mb-3 text-[14px] font-medium" style={{ color: WI.secondary }}>
                       Next open times{data.timezone ? `, ${city(data.timezone)} time` : ""}
+                    </div>
+                      {embedded && <EditButton href="/calendar/availability" label="Edit your hours" />}
                     </div>
                     <div className="flex flex-col gap-2">
                       {times.map((t, i) => {
@@ -198,14 +205,21 @@ export function DesktopProfile({ data, own, busy, signedIn, onAsk, onBook, copie
         </section>
 
         {/* About */}
-        {(profile.about || profile.years_experience || profile.expertises.length > 0 || link) && (
+        {(embedded || profile.about || profile.years_experience || profile.expertises.length > 0 || link) && (
           <section className="grid items-start gap-10 py-14 @[920px]:grid-cols-[minmax(0,640px)_348px] @[920px]:justify-between @[920px]:gap-x-20" style={{ borderTop: `1px solid ${WI.hairline}` }}>
             <div>
-              <h2 className={`${display} m-0`} style={{ fontSize: 30 }}>About {first}</h2>
+              <div className="flex items-center gap-3">
+                <h2 className={`${display} m-0`} style={{ fontSize: 30 }}>About {first}</h2>
+                {embedded && <EditButton href="/profile/edit" label={`Edit About ${first}`} />}
+              </div>
               {profile.about && <p className="m-0 mt-5 whitespace-pre-line" style={{ fontSize: 19, lineHeight: 1.62, color: WI.ink }}>{profile.about}</p>}
             </div>
             <dl className="m-0 flex flex-col gap-6">
-              {profile.years_experience ? <Fact label="Experience">{profile.years_experience}+ years</Fact> : null}
+              {profile.years_experience || embedded ? (
+                <Fact label="Experience" edit={embedded ? <EditButton href="/profile/edit" label="Edit experience" className="size-7" /> : null}>
+                  {profile.years_experience ? `${profile.years_experience}+ years` : "Add your years of experience"}
+                </Fact>
+              ) : null}
               {profile.expertises.length > 0 && <Fact label="Can help as">{profile.expertises.map((e) => e.name).join(", ")}</Fact>}
               {link && (
                 <Fact label={`Find ${first} on`}>
@@ -247,10 +261,10 @@ export function DesktopProfile({ data, own, busy, signedIn, onAsk, onBook, copie
   );
 }
 
-function Fact({ label, children }: { label: string; children: ReactNode }) {
+function Fact({ label, children, edit }: { label: string; children: ReactNode; edit?: ReactNode }) {
   return (
     <div>
-      <dt className="text-[13px] font-medium uppercase tracking-[0.04em]" style={{ color: WI.fine }}>{label}</dt>
+      <dt className="flex items-center gap-2 text-[13px] font-medium uppercase tracking-[0.04em]" style={{ color: WI.fine }}>{label}{edit}</dt>
       <dd className="m-0 mt-1.5 text-[17px] leading-[1.45]" style={{ color: WI.ink }}>{children}</dd>
     </div>
   );
