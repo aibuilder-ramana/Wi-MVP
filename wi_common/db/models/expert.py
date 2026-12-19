@@ -215,6 +215,23 @@ class ExpertOffering(Base, UUIDMixin, TimestampMixin):
     )
 
 
+class ExpertPhoto(Base):
+    """The photo the expert uploaded for their page (owner, 2026-12-19): one
+    per expert, replaced on each upload. A profile picture the expert chose to
+    show, not an ID photo. Its own table so the bytes are never loaded with the
+    expert. Served at /api/public/experts/{id}/photo; experts.avatar_url
+    points there while it exists."""
+    __tablename__ = "expert_photos"
+
+    expert_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("experts.id", ondelete="CASCADE"), primary_key=True)
+    # "image/jpeg", "image/png" or "image/webp", detected from the bytes.
+    content_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    data: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=sql_text("now()"), nullable=False,
+    )
+
+
 class ExpertConsent(Base, UUIDMixin):
     """Append-only: a revocation sets revoked_at once; accepting again is a
     new row. Texts are per market, so the version is too."""

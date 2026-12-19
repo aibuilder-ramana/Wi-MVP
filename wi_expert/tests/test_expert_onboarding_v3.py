@@ -134,6 +134,9 @@ def test_the_steps_come_in_the_canvas_order(live_db, client, on, monkeypatch):  
     assert body["public_slug"] == "priya-s"     # the public page by name (2026-12-18)
     statuses = {row.expertise_id: row.status for row in live_db.scalars(select(ExpertExpertise))}
     assert statuses == {"veterinarian": "confirmed", "groomer": "not_me"}    # only what they picked
+    # Default prices until the expert sets their own (owner, 2026-12-19): India in rupees.
+    prices = {(o["duration_minutes"], o["price_minor"], o["currency"]) for o in body["offerings"]}
+    assert prices == {(30, 425_000, "INR"), (60, 850_000, "INR")}
 
 
 @requires_db

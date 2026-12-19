@@ -16,12 +16,12 @@ from datetime import UTC, datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Response
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from wi_common.db.models import Expert, ExpertAvailability
+from wi_common.db.models import Expert, ExpertAvailability, ExpertPhoto
 from wi_common.db.session import db_manager
 from wi_common.utils.timezones import valid_timezone
 from wi_expert.config import get_settings
@@ -141,3 +141,21 @@ async def public_expert(expert_id: str) -> PublicExpertOut:
             public_url=get_settings().app.public_link(f"/experts/p/{expert.public_slug or expert.id}"),
             ask_me=ask, starter_questions=starters,
         )
+
+
+@router.get("/api/public/experts/{expert_id}/photo")
+async def public_photo(expert_id: str) -> Response:
+    """The photo the expert uploaded, for anyone who can see the page. The
+    URL carries a version (?v=), so it can be cached for long."""
+    async with db_manager.session() as session:
+        expert = await expert_at(session, expert_id)
+        if not _public(expert):
+            fail(404, "expert_not_found")
+        assert expert is not None  # noqa: S101 - narrowed by _public  # nosec B101
+        photo = await session.get(ExpertPhoto, expert.id)
+        if photo is None:
+            fail(404, "photo_not_found")
+        return Response(content=photo.data, media_type=photo.content_type, headers={
+            "Cache-Control": "public, max-age=31536000, immutable",
+            "X-Content-Type-Options": "nosniff",
+        })

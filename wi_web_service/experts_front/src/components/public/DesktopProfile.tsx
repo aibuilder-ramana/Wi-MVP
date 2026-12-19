@@ -5,6 +5,7 @@
 import { useState, type ReactNode } from "react";
 import { CheckIcon, Logo, Spinner } from "@/components/ui";
 import { EditButton } from "./EditButton";
+import { PhotoEditButton } from "./PhotoEditButton";
 import { Photo, WI, WiCardSmall } from "./WiCard";
 
 export type Offering = { duration_minutes: number; price: string; price_minor: number; currency: string };
@@ -126,8 +127,9 @@ export function DesktopProfile({ data, own, busy, signedIn, onAsk, onBook, copie
           </div>
 
           <div className="flex flex-col">
-            <div style={{ marginLeft: "auto", marginRight: "auto", transform: "translateX(42px)" }}>
+            <div className="relative" style={{ marginLeft: "auto", marginRight: "auto", transform: "translateX(42px)" }}>
               <Photo url={profile.avatar.url} initials={profile.avatar.initials} size={212} fontSize={64} />
+              {embedded && <PhotoEditButton className="absolute bottom-3 right-3" />}
             </div>
             <div style={{ marginTop: 12, background: WI.blue, borderRadius: 48, padding: 10 }}>
               <div style={{ padding: "18px 18px 14px" }}>

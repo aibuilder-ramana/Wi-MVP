@@ -138,6 +138,7 @@ _ROWS: tuple[tuple[str, str, str, Auth, tuple[Mark, ...]], ...] = (
     ("POST", "/api/me/expert/complete", "expert_onboarding", Auth.USER, ()),
     ("PUT", "/api/me/expert/expertises/{expertise}/credential", "expert_onboarding", Auth.USER, ()),
     ("POST", "/api/me/expert/expertises/{expertise}/credential/file", "expert_onboarding", Auth.USER, (UPLOAD,)),
+    ("POST", "/api/me/expert/photo", "expert_onboarding", Auth.USER, (UPLOAD,)),
     ("POST", "/api/me/expert/identity-check", "expert_onboarding", Auth.USER, (UPLOAD,)),
     ("DELETE", "/api/me/expert/twin/knowledge", "twin_training", Auth.USER, ()),
     ("GET", "/api/me/expert/twin/knowledge", "twin_training", Auth.USER, ()),
@@ -164,6 +165,7 @@ _ROWS: tuple[tuple[str, str, str, Auth, tuple[Mark, ...]], ...] = (
     ("POST", "/api/experts/{expert_id}/chats", "expert_chats", Auth.USER, ()),
     # The expert's public page (expert_chats/public_profile.py): anyone with the link.
     ("GET", "/api/public/experts/{expert_id}", "expert_chats", Auth.OPTIONAL_USER, ()),
+    ("GET", "/api/public/experts/{expert_id}/photo", "expert_chats", Auth.OPTIONAL_USER, ()),
 )
 
 ROUTES: tuple[GateRoute, ...] = tuple(GateRoute(*row) for row in _ROWS)

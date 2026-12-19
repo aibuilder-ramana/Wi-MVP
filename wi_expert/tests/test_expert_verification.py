@@ -325,3 +325,47 @@ def test_finishing_onboarding_writes_the_starter_questions_once(live_db, client,
     assert profile["card_ai"]["questions"] == ["Which AI projects should we fund first?"]
     signed.post("/api/me/expert/complete")   # already finished: nothing written again
     assert len(starter_model.calls) == 1
+
+
+# --- The page's photo (owner, 2026-12-19) ------------------------------------
+
+WEBP = b"RIFF\x00\x00\x00\x00WEBPVP8 " + b"\x00" * 64
+
+
+@requires_db
+def test_an_uploaded_photo_replaces_the_old_one_and_shows_on_the_public_page(live_db, client, enabled, starter_model,
+                                                                             monkeypatch):
+    from wi_expert.config import get_settings
+    monkeypatch.setattr(get_settings().app, "expert_chats_enabled", True)
+    signed, expert_id = _registered(live_db, client)
+    body = signed.post("/api/me/expert/photo", files={"file": ("me.jpg", JPEG, "image/jpeg")}).json()
+    first = body["identity"]["avatar_url"]
+    assert first.startswith(f"/api/public/experts/{expert_id}/photo?v=")
+    shown = client.get(f"/api/public/experts/{expert_id}/photo")
+    assert shown.status_code == 200 and shown.content == JPEG and shown.headers["content-type"] == "image/jpeg"
+    assert "immutable" in shown.headers["cache-control"]
+
+    signed.post("/api/me/expert/photo", files={"file": ("me.webp", WEBP, "image/webp")})
+    shown = client.get(f"/api/public/experts/{expert_id}/photo")
+    assert shown.content == WEBP and shown.headers["content-type"] == "image/webp"
+    assert client.get(f"/api/public/experts/{expert_id}").json()["profile"]["avatar"]["url"].startswith(
+        f"/api/public/experts/{expert_id}/photo?v=")
+
+
+@requires_db
+def test_a_photo_that_is_not_an_image_or_too_big_is_refused(live_db, client, enabled, starter_model, monkeypatch):
+    from wi_expert.config import get_settings
+    monkeypatch.setattr(get_settings().app, "expert_chats_enabled", True)
+    signed, expert_id = _registered(live_db, client)
+    assert signed.post("/api/me/expert/photo", files={"file": ("x.pdf", b"%PDF-1.7" + b"x" * 64)}).status_code == 415
+    big = JPEG + b"\x00" * (5 * 1024 * 1024)
+    assert signed.post("/api/me/expert/photo", files={"file": ("big.jpg", big)}).status_code == 413
+    assert client.get(f"/api/public/experts/{expert_id}/photo").status_code == 404
+
+
+@requires_db
+def test_finishing_keeps_prices_the_expert_set(live_db, client, enabled, starter_model):
+    signed, expert_id = _registered(live_db, client)
+    rows = live_db.sql("SELECT duration_minutes, price_minor FROM expert_offerings WHERE expert_id = :id",
+                       id=expert_id).all()
+    assert [(r.duration_minutes, r.price_minor) for r in rows] == [(OFFERING["duration_minutes"], OFFERING["price_minor"])]

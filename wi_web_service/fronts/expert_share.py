@@ -79,6 +79,8 @@ def card(expert_id: str, profile: dict[str, Any]) -> tuple[str, str, str]:
     description = f"{description}. " if description else ""
     description += f"Chat with {first} or book a call on Wi."
     avatar = (profile.get("avatar") or {}).get("url")
+    if isinstance(avatar, str) and avatar.startswith("/api/public/experts/"):
+        avatar = f"{_site()}{avatar}"  # an uploaded photo, served by this site
     image = str(avatar) if isinstance(avatar, str) and avatar.startswith("https://") else f"{_site()}/experts/icon.png"
     return title[:120], description[:200], image
 
