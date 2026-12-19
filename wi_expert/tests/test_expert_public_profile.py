@@ -77,17 +77,23 @@ def test_an_unknown_or_malformed_id_is_a_404(live_db, client, chats_on):
 
 
 @requires_db
-def test_a_linkedin_link_shows_only_once_verified(live_db, client, chats_on):  # noqa: F811
-    # Owner, 2026-12-18: anyone could paste someone else's LinkedIn; it stays off the public page until verified.
+def test_links_are_linkedin_then_own_website_then_what_wi_found(live_db, client, chats_on):  # noqa: F811
+    # Owner, 2026-12-19: LinkedIn first (any we have), then the expert's own website, then the rest.
     expert_id = _seed(live_db)
-    links = ('[{"url": "https://www.linkedin.com/in/someone", "label": "LinkedIn", "title": "x"},'
-             ' {"url": "https://example.com/me", "label": "Website", "title": "Site"}]')
-    live_db.sql("UPDATE experts SET onboarding = jsonb_build_object('links', CAST(:links AS jsonb))", links=links)
+    ob = """{"links": [{"url": "https://village.ai/person/x", "label": "Village", "title": "x"},
+                       {"url": "https://www.linkedin.com/in/found", "label": "LinkedIn", "title": "x"}],
+             "websites": [{"url": "https://example.com/me", "label": "", "title": ""}]}"""
+    live_db.sql("UPDATE experts SET onboarding = CAST(:ob AS jsonb)", ob=ob)
     urls = [x["url"] for x in client.get(f"/api/public/experts/{expert_id}").json()["links"]]
-    assert urls == ["https://example.com/me"]
-    live_db.sql("UPDATE experts SET onboarding = onboarding || jsonb_build_object('linkedin_verified', true)")
+    assert urls == ["https://www.linkedin.com/in/found", "https://example.com/me", "https://village.ai/person/x"]
+    # The LinkedIn the expert entered wins over a found one; only one LinkedIn is listed.
+    live_db.sql("UPDATE experts SET onboarding = onboarding || '{\"linkedin_url\": \"https://www.linkedin.com/in/mine\"}'::jsonb")
     urls = [x["url"] for x in client.get(f"/api/public/experts/{expert_id}").json()["links"]]
-    assert urls == ["https://www.linkedin.com/in/someone", "https://example.com/me"]
+    assert urls == ["https://www.linkedin.com/in/mine", "https://example.com/me", "https://village.ai/person/x"]
+    # No LinkedIn and no website: what Wi found.
+    live_db.sql("""UPDATE experts SET onboarding = '{"links": [{"url": "https://village.ai/person/x"}]}'::jsonb""")
+    urls = [x["url"] for x in client.get(f"/api/public/experts/{expert_id}").json()["links"]]
+    assert urls == ["https://village.ai/person/x"]
 
 
 @requires_db
