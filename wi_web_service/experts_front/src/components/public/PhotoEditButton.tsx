@@ -21,7 +21,7 @@ async function squareJpeg(file: File): Promise<Blob> {
     canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("no image"))), "image/jpeg", 0.88));
 }
 
-export function PhotoEditButton({ className = "" }: { className?: string }) {
+export function PhotoEditButton({ className = "", empty = false }: { className?: string; empty?: boolean }) {
   const input = useRef<HTMLInputElement>(null);
   const [state, setState] = useState<"idle" | "busy" | "failed">("idle");
 
@@ -36,9 +36,34 @@ export function PhotoEditButton({ className = "" }: { className?: string }) {
     }
   }
 
+  const pick = () => input.current?.click();
+  const fileInput = (
+    <input ref={input} type="file" accept="image/jpeg,image/png,image/webp" hidden
+           onChange={(event) => { void picked(event.target.files?.[0]); event.target.value = ""; }} />
+  );
+
+  if (empty) {
+    // No photo yet: the whole circle invites one, over the initials.
+    return (
+      <>
+        <button type="button" onClick={pick} disabled={state === "busy"} aria-label="Add your photo"
+                className="absolute inset-0 flex flex-col items-center justify-end gap-1 rounded-full pb-7 text-sm font-semibold text-[#1F5FD1] transition-colors hover:bg-black/5 disabled:opacity-60">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-[#C9D6EC] bg-white px-3 py-1.5 shadow-sm">
+            {state === "busy"
+              ? <span className="size-3.5 animate-spin rounded-full border-2 border-[#1F5FD1] border-t-transparent" />
+              : <PencilIcon size={13} />}
+            Add photo
+          </span>
+          {state === "failed" && <span role="alert" className="text-xs font-normal text-red-600">Couldn’t upload. Try a JPEG or PNG.</span>}
+        </button>
+        {fileInput}
+      </>
+    );
+  }
+
   return (
     <div className={`flex flex-col items-center ${className}`}>
-      <button type="button" onClick={() => input.current?.click()} disabled={state === "busy"}
+      <button type="button" onClick={pick} disabled={state === "busy"}
               aria-label="Change your photo" title="Change your photo"
               className="inline-flex size-9 items-center justify-center rounded-full border border-[#C9D6EC] bg-white text-[#1F5FD1] shadow-sm transition-colors hover:bg-[#F2F7FF] disabled:opacity-60">
         {state === "busy"
@@ -46,8 +71,7 @@ export function PhotoEditButton({ className = "" }: { className?: string }) {
           : <PencilIcon size={15} />}
       </button>
       {state === "failed" && <span role="alert" className="mt-1 whitespace-nowrap text-xs text-red-600">Couldn’t upload. Try a JPEG or PNG.</span>}
-      <input ref={input} type="file" accept="image/jpeg,image/png,image/webp" hidden
-             onChange={(event) => { void picked(event.target.files?.[0]); event.target.value = ""; }} />
+      {fileInput}
     </div>
   );
 }

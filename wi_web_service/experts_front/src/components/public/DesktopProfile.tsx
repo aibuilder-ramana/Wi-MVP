@@ -127,9 +127,10 @@ export function DesktopProfile({ data, own, busy, signedIn, onAsk, onBook, copie
           </div>
 
           <div className="flex flex-col">
-            <div className="relative" style={{ marginLeft: "auto", marginRight: "auto", transform: "translateX(42px)" }}>
+            {/* Centred over the Consult card, the same column (owner, 2026-12-19). */}
+            <div className="relative mx-auto">
               <Photo url={profile.avatar.url} initials={profile.avatar.initials} size={212} fontSize={64} />
-              {embedded && <PhotoEditButton className="absolute bottom-3 right-3" />}
+              {embedded && <PhotoEditButton empty={!profile.avatar.url} className="absolute bottom-3 right-3" />}
             </div>
             <div style={{ marginTop: 12, background: WI.blue, borderRadius: 48, padding: 10 }}>
               <div style={{ padding: "18px 18px 14px" }}>
