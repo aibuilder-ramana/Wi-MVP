@@ -7,6 +7,7 @@
 import { type ReactNode } from "react";
 import { AppShell } from "@/components/app/AppShell";
 import { ExpertDashboard } from "@/components/app/ExpertDashboard";
+import { OwnPublicPage, useOwnPublicPage } from "@/components/app/OwnPublicPage";
 import {
   AwardIcon,
   Badge,
@@ -48,6 +49,7 @@ function ExpertArea({ chats }: { chats: boolean }) {
   const expert = state.expert;
   const label = chats ? "Profile" : "Expert area";
   const session = useSession();
+  const own = useOwnPublicPage(expert?.id);
 
   if (state.status === "loading" || !expert) {
     return (
@@ -84,8 +86,12 @@ function ExpertArea({ chats }: { chats: boolean }) {
     // The dashboard (owner, 2026-12-17): the canvas's, one column on a phone, two on a wide screen.
     return (
       <Screen header={<ScreenHeader label={label} logo={!chats} />} wide>
-        <ExpertDashboard expert={expert} verified={verified}
-                         twin={session.status === "ready" ? session.me.twin : null} />
+        {own.failed ? (
+          <ExpertDashboard expert={expert} verified={verified}
+                           twin={session.status === "ready" ? session.me.twin : null} />
+        ) : (
+          <OwnPublicPage expert={expert} data={own.data} />
+        )}
         {/* A phone has no menu at the side: Settings (with Terms and privacy) is here. */}
         <div className="lg:hidden">
           <NavRow href="/settings" icon={<SettingsIcon />} title="Settings" detail="Notifications, terms and privacy" />

@@ -41,8 +41,8 @@ function findOn(links: PublicExpert["links"]): { url: string; text: string } | n
   return first ? { url: first.url, text: first.label && !/^https?:/.test(first.label) ? first.label : host(first.url) } : null;
 }
 
-export function DesktopProfile({ data, own, busy, signedIn, onAsk, onBook, copied, onCopy }: {
-  data: PublicExpert; own: boolean; busy: "chat" | "book" | null; signedIn: boolean;
+export function DesktopProfile({ data, own, busy, signedIn, onAsk, onBook, copied, onCopy, embedded = false }: {
+  embedded?: boolean; data: PublicExpert; own: boolean; busy: "chat" | "book" | null; signedIn: boolean;
   onAsk: (question: string) => void; onBook: (lengthMinutes: number) => void; copied: boolean; onCopy: () => void;
 }) {
   const { profile } = data;
@@ -61,18 +61,18 @@ export function DesktopProfile({ data, own, busy, signedIn, onAsk, onBook, copie
   const pitch = `Have a question? Ask ${first} on Wi:`;
 
   return (
-    <div className="min-h-dvh w-full font-sans" style={{ background: WI.page, color: WI.ink }}>
-      <div className="mx-auto w-full" style={{ maxWidth: 1120, padding: "0 32px" }}>
-        <header className="flex items-center justify-between py-6">
+    <div className={`@container w-full font-sans ${embedded ? "" : "min-h-dvh"}`} style={{ background: WI.page, color: WI.ink }}>
+      <div className="mx-auto w-full" style={{ maxWidth: 1120, padding: embedded ? 0 : "0 32px" }}>
+        {!embedded && <header className="flex items-center justify-between py-6">
           <a href="/" aria-label="Wi" className="no-underline"><Logo size={38} /></a>
           <nav className="flex items-center gap-7 text-[15px] font-medium">
             <a href="/" className="no-underline" style={{ color: WI.secondary }}>Ask Wi anything</a>
             <a href="#share" className="no-underline" style={{ color: WI.blue }}>Share</a>
           </nav>
-        </header>
+        </header>}
 
         {/* Top: who, ask | photo, call, times */}
-        <section className="grid items-start pt-6 pb-16" style={{ gridTemplateColumns: "minmax(0,640px) 348px", columnGap: 80, justifyContent: "space-between" }}>
+        <section className={`grid items-start gap-12 pb-16 @[920px]:grid-cols-[minmax(0,640px)_348px] @[920px]:justify-between @[920px]:gap-x-20 ${embedded ? "pt-2" : "pt-6"}`}>
           <div className="flex min-w-0 flex-col">
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[15px]">
               {profile.verified && (
@@ -82,7 +82,7 @@ export function DesktopProfile({ data, own, busy, signedIn, onAsk, onBook, copie
               )}
             </div>
             <h1 className={`${display} m-0 mt-4 [overflow-wrap:anywhere]`}
-                style={{ fontSize: "min(7.4vw, 94px)", lineHeight: 0.95 }}>
+                style={{ fontSize: "min(8.4cqw, 94px)", lineHeight: 0.95 }}>
               {nameLines.length > 1 ? <>{nameLines[0]}<br />{nameLines.slice(1).join(" ")}</> : profile.name}
             </h1>
             {profile.headline && <p className="m-0 mt-5" style={{ fontSize: 21, color: WI.secondary, lineHeight: 1.4 }}>{profile.headline}</p>}
@@ -101,7 +101,7 @@ export function DesktopProfile({ data, own, busy, signedIn, onAsk, onBook, copie
                     {busy === "chat" ? <Spinner size={16} /> : "Ask"}
                   </button>
                 </form>
-                {own && (
+                {own && !embedded && (
                   <p className="m-0 mt-3 text-[14px]" style={{ color: WI.fine }}>This is your public page, as visitors see it. Ask and Book work for them, not for you.</p>
                 )}
                 {starters.length > 0 && (
@@ -199,7 +199,7 @@ export function DesktopProfile({ data, own, busy, signedIn, onAsk, onBook, copie
 
         {/* About */}
         {(profile.about || profile.years_experience || profile.expertises.length > 0 || link) && (
-          <section className="grid items-start py-14" style={{ gridTemplateColumns: "minmax(0,640px) 348px", columnGap: 80, justifyContent: "space-between", borderTop: `1px solid ${WI.hairline}` }}>
+          <section className="grid items-start gap-10 py-14 @[920px]:grid-cols-[minmax(0,640px)_348px] @[920px]:justify-between @[920px]:gap-x-20" style={{ borderTop: `1px solid ${WI.hairline}` }}>
             <div>
               <h2 className={`${display} m-0`} style={{ fontSize: 30 }}>About {first}</h2>
               {profile.about && <p className="m-0 mt-5 whitespace-pre-line" style={{ fontSize: 19, lineHeight: 1.62, color: WI.ink }}>{profile.about}</p>}
@@ -217,7 +217,7 @@ export function DesktopProfile({ data, own, busy, signedIn, onAsk, onBook, copie
         )}
 
         {/* Share */}
-        <section id="share" className="grid items-center py-14" style={{ gridTemplateColumns: "minmax(0,1fr) 464px", columnGap: 80, borderTop: `1px solid ${WI.hairline}` }}>
+        <section id="share" className="grid items-center gap-10 py-14 @[920px]:grid-cols-[minmax(0,1fr)_464px] @[920px]:gap-x-20" style={{ borderTop: `1px solid ${WI.hairline}` }}>
           <div>
             <h2 className={`${display} m-0`} style={{ fontSize: 30 }}>Know someone who should talk to {first}?</h2>
             <p className="m-0 mt-3" style={{ fontSize: 17, color: WI.secondary, lineHeight: 1.5 }}>

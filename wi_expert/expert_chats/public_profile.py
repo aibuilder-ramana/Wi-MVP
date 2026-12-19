@@ -13,6 +13,7 @@ need a live call); the booking in the chat confirms the real time.
 """
 import uuid
 from datetime import UTC, datetime
+from typing import Any
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends
@@ -85,20 +86,33 @@ def _public(expert: Expert | None) -> bool:
 
 
 def _links(expert: Expert) -> list[PublicLink]:
+    """Where to find the expert, in the page's order (owner, 2026-12-19): their LinkedIn,
+    then their own websites, then what Wi's search found. The page's "Find ... on" shows
+    the first. Any LinkedIn we have is shown, entered or found (owner, 2026-12-19,
+    replacing the 2026-12-18 verified-only rule, which nothing could satisfy)."""
     ob = expert.onboarding or {}
-    kept = ob.get("links") or []
-    out: list[PublicLink] = []
-    for item in kept:
-        if not isinstance(item, dict):
-            continue
-        url = str(item.get("url") or "")
-        # A LinkedIn profile anyone could have pasted shows only once it is verified as theirs
-        # (owner, 2026-12-18: never publish an unverified link).
-        if "linkedin.com/" in url.lower() and not ob.get("linkedin_verified"):
-            continue
-        if url.startswith(("https://", "http://")):
-            out.append(PublicLink(url=url, label=str(item.get("label") or ""), title=str(item.get("title") or "")))
-    return out
+
+    def rows(raw: Any) -> list[PublicLink]:
+        out = []
+        for item in raw or []:
+            if isinstance(item, dict) and str(item.get("url") or "").startswith(("https://", "http://")):
+                out.append(PublicLink(url=str(item["url"]), label=str(item.get("label") or ""),
+                                      title=str(item.get("title") or "")))
+        return out
+
+    own, found = rows(ob.get("websites")), rows(ob.get("links"))
+    entered = str(ob.get("linkedin_url") or "")
+    linkedin = ([PublicLink(url=entered, label="LinkedIn", title="")] if entered.startswith("https://") else []) + \
+        [x for x in [*own, *found] if "linkedin.com/" in x.url.lower()]
+    others = [x for x in [*own, *found] if "linkedin.com/" not in x.url.lower()]
+    seen: set[str] = set()
+    ordered: list[PublicLink] = []
+    for link in [*linkedin[:1], *others]:
+        key = link.url.rstrip("/").lower()
+        if key not in seen:
+            seen.add(key)
+            ordered.append(link)
+    return ordered
 
 
 @router.get("/api/public/experts/{expert_id}", response_model=PublicExpertOut)
