@@ -154,8 +154,15 @@ async def test_the_calendar_chain_with_google(db, monkeypatch):  # noqa: F811, P
     meet = "https://meet.google.com/e2e-test-abc"
     monkeypatch.setattr(google, "_insert_event_sync", lambda connection, body: google.CreatedEvent("event-e2e", meet))
     monkeypatch.setattr(google, "_delete_event_sync", lambda connection, event_id: True)
-    monkeypatch.setattr(google, "schedule_create", lambda consultation_id: None)
-    monkeypatch.setattr(google, "schedule_delete", lambda consultation_id: None)
+    # The steps after a booking or cancel are saved as jobs (jobs.py); this test runs
+    # the calendar ones by hand, so the worker is not started.
+    from wi_expert.expert_calendar import details, jobs
+
+    async def no_title(*args):
+        return None
+
+    monkeypatch.setattr(jobs, "kick", lambda: None)
+    monkeypatch.setattr(details, "_shorten", no_title)
     try:
         async with db.session() as session:
             consumer = User(phone_number="+919000000012", invite_code=uuid.uuid4().hex[:8], name="Rahul",
