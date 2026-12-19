@@ -23,6 +23,7 @@ from wi_common.db.models import (
     ExpertCredentialFile,
     ExpertExpertise,
     ExpertIdentityCheck,
+    ExpertPhoto,
     TaxonomyExpertise,
     User,
 )
@@ -31,7 +32,7 @@ from wi_common.db.session import db_manager
 from ..auth import CurrentUser
 from ..config import get_settings
 from ..expert_chats import starters
-from . import rules, slugs, state, verification
+from . import default_prices, rules, slugs, state, verification
 from .router import _expert_of, _out, fail, require_enabled
 from .schemas import CredentialIn, ExpertOut
 
@@ -54,7 +55,7 @@ async def complete_onboarding(background: BackgroundTasks, user: User = CurrentU
         if state.v3_on():
             # The sign-up canvas: done when every step is (state._next_action_v3).
             # Only the expertise the expert confirmed counts; what they left
-            # unpicked is dropped. Prices come later, from the dashboard.
+            # unpicked is dropped. Default prices until the expert sets their own (default_prices).
             if state.next_action(bundle) != "complete":
                 fail(422, "incomplete", missing=[state.next_action(bundle)])
             await session.execute(update(ExpertExpertise).where(
@@ -62,6 +63,7 @@ async def complete_onboarding(background: BackgroundTasks, user: User = CurrentU
             ).values(status="not_me", updated_at=now))
             expert.lifecycle, expert.registered_at, expert.silver_at, expert.updated_at = "silver", now, now, now
             await slugs.assign(session, expert)
+            await default_prices.add_if_none(session, expert)
             logger.info("expert signed up (v3)", extra={"expert_id": str(expert.id), "market": expert.market})
             background.add_task(starters.write_for, expert.id)
             return await _out(session, expert)
@@ -77,12 +79,14 @@ async def complete_onboarding(background: BackgroundTasks, user: User = CurrentU
             ).values(status="confirmed", updated_at=now))
             expert.lifecycle, expert.registered_at, expert.silver_at, expert.updated_at = "silver", now, now, now
             await slugs.assign(session, expert)
+            await default_prices.add_if_none(session, expert)
             logger.info("expert registered and verified (v2)",
                         extra={"expert_id": str(expert.id), "market": expert.market})
             background.add_task(starters.write_for, expert.id)
             return await _out(session, expert)
         expert.lifecycle, expert.registered_at, expert.updated_at = "registered", now, now
         await slugs.assign(session, expert)
+        await default_prices.add_if_none(session, expert)
         logger.info("expert registered", extra={"expert_id": str(expert.id), "market": expert.market})
         background.add_task(starters.write_for, expert.id)
         return await _out(session, expert)
@@ -235,4 +239,45 @@ async def upload_certificate(expertise: str, file: UploadFile, user: User = Curr
         else:
             stored.content_type, stored.data = content_type, data
         expert.updated_at = datetime.now(UTC)
+        return await _out(session, expert)
+
+
+# --- The page's photo ----------------------------------------------------------
+
+MAX_PHOTO_BYTES = 5 * 1024 * 1024
+
+
+def photo_type(data: bytes) -> str | None:
+    """JPEG, PNG or WebP, from the first bytes (what browsers show)."""
+    kind = verification.image_type(data)
+    if kind in ("image/jpeg", "image/png"):
+        return kind
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    return None
+
+
+@router.post("/photo", response_model=ExpertOut)
+async def upload_photo(file: UploadFile, user: User = CurrentUser) -> ExpertOut:
+    """The photo on the expert's page (owner, 2026-12-19). The browser sends it
+    already cropped square and shrunk; ≤ 5 MB here all the same. Replaces the
+    earlier one, including the Google picture."""
+    data = await file.read(MAX_PHOTO_BYTES + 1)
+    if len(data) > MAX_PHOTO_BYTES:
+        fail(413, "file_too_large", max_bytes=MAX_PHOTO_BYTES)
+    content_type = photo_type(data)
+    if content_type is None:
+        fail(415, "unsupported_file", accepted=["jpeg", "png", "webp"])
+    async with db_manager.session() as session:
+        expert = await _expert_of(session, user, lock=True)
+        now = datetime.now(UTC)
+        stored = await session.get(ExpertPhoto, expert.id)
+        if stored is None:
+            session.add(ExpertPhoto(expert_id=expert.id, content_type=content_type, data=data, updated_at=now))
+        else:
+            stored.content_type, stored.data, stored.updated_at = content_type, data, now
+        # The version makes browsers and the share card fetch the new one.
+        expert.avatar_url = f"/api/public/experts/{expert.id}/photo?v={int(now.timestamp())}"
+        expert.updated_at = now
+        logger.info("expert photo uploaded", extra={"expert_id": str(expert.id), "bytes": len(data)})
         return await _out(session, expert)

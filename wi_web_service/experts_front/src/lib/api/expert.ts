@@ -138,3 +138,9 @@ export async function uploadCertificate(expertise: string, file: File): Promise<
 export async function deleteExpert(): Promise<void> {
   await apiFetch<void>("/api/me/expert", { method: "DELETE" });
 }
+
+export async function uploadPhoto(file: Blob): Promise<ExpertOut> {
+  const form = new FormData();
+  form.append("file", file, "photo.jpg");
+  return apiForm<ExpertOut>("/api/me/expert/photo", "POST", form);
+}
