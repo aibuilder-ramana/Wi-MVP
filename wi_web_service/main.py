@@ -87,6 +87,9 @@ app.add_middleware(StrictCSPMiddleware)
 _PUBLIC_PREFIXES = ("/auth/", "/api/waitlist", "/waitlist", "/connect/", "/expert/",
                     # the short chat links (expert_gate/links.py): they sign a user in
                     "/c/",
+                    # the experts' public pages' data (expert_chats/public_profile.py): each
+                    # call runs the open-times queries (owner, 2026-12-19)
+                    "/api/public/",
                     # the Claude connector's sign-in and OAuth endpoints (MCP_PUBLIC_URL's host)
                     "/consent", "/register", "/token", "/authorize")
 PUBLIC_REQUESTS_PER_MINUTE = 30

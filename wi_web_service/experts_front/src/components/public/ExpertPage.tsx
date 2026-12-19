@@ -10,6 +10,7 @@ import {
 } from "@/components/ui";
 import { getExpert } from "@/lib/api/expert";
 import { useSession } from "@/lib/chats/session";
+import { saveDraft } from "@/lib/public/draft";
 import { DesktopProfile, type PublicExpert } from "@/components/public/DesktopProfile";
 
 type Action = "chat" | "book";
@@ -21,24 +22,40 @@ export function ExpertPage({ id, address, data, embedded = false }: {
   const session = useSession();
   const { profile } = data;
   const first = profile.first_name || profile.name;
-  const [own, setOwn] = useState(embedded);
   const [busy, setBusy] = useState<Action | null>(null);
   const [copied, setCopied] = useState(false);
   const signedIn = session.status === "ready";
 
+  // Whose page is this? Until it is known, Ask, Book and a shared ?do= link wait (Codex
+  // review, 2026-12-19: a quick click or a ?do=book link could act before the check).
   // The expert on their own page: no Chat / Book a call (you can't consult yourself).
+  const [checked, setChecked] = useState<{ id: string; own: boolean } | null>(null);
+  const mayBeOwn = signedIn && session.isExpert;
   useEffect(() => {
-    if (session.status !== "ready" || !session.isExpert) return;
-    void getExpert().then((mine) => setOwn(mine?.id === id), () => {});
-  }, [session, id]);
+    if (embedded || !mayBeOwn) return;
+    let live = true;
+    void getExpert().then(
+      (mine) => live && setChecked({ id, own: mine?.id === id }),
+      () => live && setChecked({ id, own: false }),
+    );
+    return () => { live = false; };
+  }, [embedded, mayBeOwn, id]);
+  const owner: "unknown" | "own" | "other" = embedded ? "own"
+    : session.status === "loading" ? "unknown"
+      : !mayBeOwn ? "other"
+        : checked?.id === id ? (checked.own ? "own" : "other") : "unknown";
+  const own = owner === "own";
 
   // Chat and Book a call go straight into the chat with this expert in the user app
   // (owner, 2026-12-18): signed in, at once; otherwise through sign-up, which returns there.
-  // The question is asked in the chat itself; Book a call opens the call lengths.
-  const chatHref = (action: Action, question = "") => `/expert-chat?expert=${encodeURIComponent(address)}${action === "book" ? "&book=1" : ""}${question ? `&q=${encodeURIComponent(question)}` : ""}`;
+  // A question typed here goes to the chat through this tab's storage, never the
+  // address (lib/public/draft.ts); Book a call opens the call lengths.
+  const chatHref = (action: Action) => `/expert-chat?expert=${encodeURIComponent(address)}${action === "book" ? "&book=1" : ""}`;
   const start = (action: Action, question = "") => {
+    if (owner !== "other") return;
     setBusy(action);
-    const target = chatHref(action, question);
+    if (question) saveDraft(address, question);
+    const target = chatHref(action);
     window.location.assign(signedIn ? target : `/?signup&next=${encodeURIComponent(target)}`);
   };
 
@@ -51,14 +68,14 @@ export function ExpertPage({ id, address, data, embedded = false }: {
 
   // The chat link (?do=chat) and the book link (?do=book), shared by the expert: the same as the buttons.
   useEffect(() => {
-    if (session.status === "loading" || own) return;
+    if (owner !== "other") return;
     const action = new URLSearchParams(window.location.search).get("do");
     if (action !== "chat" && action !== "book") return;
     window.history.replaceState(null, "", window.location.pathname);
     const later = window.setTimeout(() => start(action), 0);
     return () => window.clearTimeout(later);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the session is known
-  }, [session.status, own]);
+  }, [owner]);
 
   const copy = async () => {
     try {

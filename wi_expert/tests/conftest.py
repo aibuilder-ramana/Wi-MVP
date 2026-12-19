@@ -82,3 +82,29 @@ def _no_expert_pick_model_calls(monkeypatch):
         return 0, ""
 
     monkeypatch.setattr(suggest, "pick", none)
+
+
+@pytest.fixture(autouse=True)
+def starter_model(monkeypatch):
+    """The model that writes a public page's starter questions (expert_chats/starters.py)
+    never runs in tests: finishing onboarding starts it in the background. By default it
+    returns nothing and retries don't wait; a test sets `starter_model.reply` (a
+    (questions, ask_me) tuple or an exception) and reads `starter_model.calls`."""
+    from wi_expert.expert_chats import starters
+
+    class Model:
+        reply: object = ([], None)
+        calls: list[str] = []
+
+    model = Model()
+    model.calls = []
+
+    async def fake(user_id, profile):
+        model.calls.append(profile.name)
+        if isinstance(model.reply, Exception):
+            raise model.reply
+        return model.reply
+
+    monkeypatch.setattr(starters, "_model", fake)
+    monkeypatch.setattr(starters, "RETRY_SECONDS", (0.0, 0.0))
+    return model

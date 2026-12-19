@@ -10,6 +10,7 @@
 // (pick a length, pick one of the offered times, pay, booked). Payment is a
 // demo step until payments exist: the booking itself is the real (simulated)
 // consultation, so nothing is charged.
+import { clearDraft, readDraft } from "@/lib/expertDraft";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useChatStore } from "@/components/wi/ChatStore";
@@ -77,10 +78,8 @@ function ChatFromAddress() {
   const chatId = params.get("chat") ?? "";
   const expert = params.get("expert") ?? "";
   const book = params.get("book") === "1";
-  // The question typed on the expert's public page: the chat's first draft, not sent.
-  const question = (params.get("q") ?? "").slice(0, 1000);
   if (!chatId && expert) {
-    return <ExpertChat key={`expert:${expert}`} chatId="" expert={expert} book={book} question={question} />;
+    return <ExpertChat key={`expert:${expert}`} chatId="" expert={expert} book={book} />;
   }
   if (!chatId) {
     return (
@@ -92,11 +91,11 @@ function ChatFromAddress() {
       </div>
     );
   }
-  return <ExpertChat key={chatId} chatId={chatId} book={book} question={question} />;
+  return <ExpertChat key={chatId} chatId={chatId} book={book} />;
 }
 
-function ExpertChat({ chatId, expert = "", book, question = "" }: {
-  chatId: string; expert?: string; book: boolean; question?: string;
+function ExpertChat({ chatId, expert = "", book }: {
+  chatId: string; expert?: string; book: boolean;
 }) {
   const router = useRouter();
   // What this chat had when you left it (ChatStore): shown at once, then refreshed.
@@ -105,7 +104,9 @@ function ExpertChat({ chatId, expert = "", book, question = "" }: {
   const [profile, setProfile] = useState<ExpertProfile | null>(cached?.profile ?? null);
   const [messages, setMessages] = useState<ChatMessage[]>(cached?.messages ?? []);
   const [failed, setFailed] = useState<string | null>(null);
-  const [draft, setDraft] = useState(question);
+  // The question typed on the expert's public page (lib/expertDraft.ts): the first draft, not sent.
+  // Read once, in the browser (this page renders only there: it waits for the address).
+  const [draft, setDraft] = useState(() => (typeof window === "undefined" ? "" : readDraft(expert || undefined)));
   const [sending, setSending] = useState(false);
   const [view, setView] = useState<View>("chat");
   const [pick, setPick] = useState<Pick | null>(null);
@@ -155,7 +156,7 @@ function ExpertChat({ chatId, expert = "", book, question = "" }: {
       (found) => {
         if (!live) return;
         if (found.chat_id) {
-          router.replace(expertChatHref(found.chat_id) + (book ? "&book=1" : "") + (question ? `&q=${encodeURIComponent(question)}` : ""));
+          router.replace(expertChatHref(found.chat_id) + (book ? "&book=1" : ""));
         }
         else {
           setExpertId(found.id);
@@ -226,6 +227,7 @@ function ExpertChat({ chatId, expert = "", book, question = "" }: {
   const send = async (text: string) => {
     if (!text.trim() || sending || (!chatId && !expertId)) return;
     setSending(true);
+    clearDraft();
     setNotice(null);
     try {
       {

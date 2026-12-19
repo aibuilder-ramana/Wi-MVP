@@ -13,7 +13,7 @@ D10). The ID photo is read and dropped, never stored or logged.
 import logging
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, Depends, Form, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, Form, UploadFile
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -30,6 +30,7 @@ from wi_common.db.session import db_manager
 
 from ..auth import CurrentUser
 from ..config import get_settings
+from ..expert_chats import starters
 from . import rules, slugs, state, verification
 from .router import _expert_of, _out, fail, require_enabled
 from .schemas import CredentialIn, ExpertOut
@@ -40,9 +41,10 @@ router = APIRouter(prefix="/api/me/expert", tags=["expert-onboarding"], dependen
 
 
 @router.post("/complete", response_model=ExpertOut)
-async def complete_onboarding(user: User = CurrentUser) -> ExpertOut:
+async def complete_onboarding(background: BackgroundTasks, user: User = CurrentUser) -> ExpertOut:
     """onboarding → registered once everything required is there. Idempotent
-    once registered or later."""
+    once registered or later. Finishing also writes the public page's starter
+    questions, once, in the background after the response (owner, 2026-12-19)."""
     async with db_manager.session() as session:
         expert = await _expert_of(session, user, lock=True)
         if expert.lifecycle != "onboarding":
@@ -61,6 +63,7 @@ async def complete_onboarding(user: User = CurrentUser) -> ExpertOut:
             expert.lifecycle, expert.registered_at, expert.silver_at, expert.updated_at = "silver", now, now, now
             await slugs.assign(session, expert)
             logger.info("expert signed up (v3)", extra={"expert_id": str(expert.id), "market": expert.market})
+            background.add_task(starters.write_for, expert.id)
             return await _out(session, expert)
         missing = verification.missing_to_complete(bundle)
         if missing:
@@ -76,10 +79,12 @@ async def complete_onboarding(user: User = CurrentUser) -> ExpertOut:
             await slugs.assign(session, expert)
             logger.info("expert registered and verified (v2)",
                         extra={"expert_id": str(expert.id), "market": expert.market})
+            background.add_task(starters.write_for, expert.id)
             return await _out(session, expert)
         expert.lifecycle, expert.registered_at, expert.updated_at = "registered", now, now
         await slugs.assign(session, expert)
         logger.info("expert registered", extra={"expert_id": str(expert.id), "market": expert.market})
+        background.add_task(starters.write_for, expert.id)
         return await _out(session, expert)
 
 
