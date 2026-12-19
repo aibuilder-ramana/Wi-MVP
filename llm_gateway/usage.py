@@ -42,6 +42,8 @@ class Feature(StrEnum):
     EXPERT_AVAILABILITY = "expert.availability"
     # The short header of a booked call's calendar events (wi_expert/expert_calendar/details.py).
     EXPERT_BOOKING = "expert.booking"
+    # The starter questions and "Ask me" line of an expert's public page (wi_expert/expert_chats/starters.py).
+    EXPERT_PUBLIC_PAGE = "expert.public_page"
     # The expert's digital twin answering the user in the Wi Expert chat.
     EXPERT_TWIN = "expert.twin"
     # The expert's AI twin replying in the Wi Experts chats (wi_expert/expert_chats/twin.py).

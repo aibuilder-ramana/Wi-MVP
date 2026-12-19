@@ -1,8 +1,10 @@
 "use client";
-// The expert's Settings. V2 (D42): the legal texts and sign out. Old flow:
+// The expert's Settings: "Finish your setup" and "Notifications" (moved from Profile,
+// owner 2026-12-19), the legal texts and sign out. V2 (D42). Old flow:
 // the placeholder until fees, ID checks and certificates are built.
 import { useState } from "react";
 import { AppShell } from "@/components/app/AppShell";
+import { NotificationsPanel, SetupPanel } from "@/components/app/ExpertDashboard";
 import { Button, Callout, InfoCard, LockIcon, NavRow, SettingsIcon, ShieldIcon } from "@/components/ui";
 import { logout } from "@/lib/api/expert";
 import { reset, useExpert } from "@/lib/expert/store";
@@ -29,6 +31,9 @@ export default function Settings() {
 
   return (
     <AppShell title="Settings" active="settings" expertOnly>
+      {/* Moved here from the Profile tab (owner, 2026-12-19). */}
+      {expert && <SetupPanel expert={expert} />}
+      <NotificationsPanel />
       {/* Terms and privacy belong here (owner, 2026-12-18), for every expert. */}
       <nav className="flex flex-col gap-3" aria-label="Terms and privacy">
         <NavRow href="/legal/terms" icon={<ShieldIcon />} title="Terms" detail="The rules for using Wi" />

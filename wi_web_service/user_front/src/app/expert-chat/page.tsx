@@ -77,7 +77,11 @@ function ChatFromAddress() {
   const chatId = params.get("chat") ?? "";
   const expert = params.get("expert") ?? "";
   const book = params.get("book") === "1";
-  if (!chatId && expert) return <ExpertChat key={`expert:${expert}`} chatId="" expert={expert} book={book} />;
+  // The question typed on the expert's public page: the chat's first draft, not sent.
+  const question = (params.get("q") ?? "").slice(0, 1000);
+  if (!chatId && expert) {
+    return <ExpertChat key={`expert:${expert}`} chatId="" expert={expert} book={book} question={question} />;
+  }
   if (!chatId) {
     return (
       <div className="flex flex-col items-start gap-3 px-4 py-8 sm:px-8">
@@ -88,10 +92,12 @@ function ChatFromAddress() {
       </div>
     );
   }
-  return <ExpertChat key={chatId} chatId={chatId} book={book} />;
+  return <ExpertChat key={chatId} chatId={chatId} book={book} question={question} />;
 }
 
-function ExpertChat({ chatId, expert = "", book }: { chatId: string; expert?: string; book: boolean }) {
+function ExpertChat({ chatId, expert = "", book, question = "" }: {
+  chatId: string; expert?: string; book: boolean; question?: string;
+}) {
   const router = useRouter();
   // What this chat had when you left it (ChatStore): shown at once, then refreshed.
   const { expertChat, keepExpertChat } = useChatStore();
@@ -99,7 +105,7 @@ function ExpertChat({ chatId, expert = "", book }: { chatId: string; expert?: st
   const [profile, setProfile] = useState<ExpertProfile | null>(cached?.profile ?? null);
   const [messages, setMessages] = useState<ChatMessage[]>(cached?.messages ?? []);
   const [failed, setFailed] = useState<string | null>(null);
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useState(question);
   const [sending, setSending] = useState(false);
   const [view, setView] = useState<View>("chat");
   const [pick, setPick] = useState<Pick | null>(null);
@@ -148,7 +154,9 @@ function ExpertChat({ chatId, expert = "", book }: { chatId: string; expert?: st
     getExpertForChat(expert).then(
       (found) => {
         if (!live) return;
-        if (found.chat_id) router.replace(expertChatHref(found.chat_id) + (book ? "&book=1" : ""));
+        if (found.chat_id) {
+          router.replace(expertChatHref(found.chat_id) + (book ? "&book=1" : "") + (question ? `&q=${encodeURIComponent(question)}` : ""));
+        }
         else {
           setExpertId(found.id);
           setProfile(found.profile);

@@ -1,12 +1,14 @@
 "use client";
 // The expert's dashboard, the Profile tab (owner, 2026-12-17; the "Wi Expert
 // Onboarding" canvas's Dashboard, in the user app's look). A phone: one column.
-// A wide screen: two - who you are and your expertise on the left, what's left
-// to set up and your notifications on the right.
+// A wide screen: two - who you are and your expertise on the left, your
+// availability and public page on the right. "Finish your setup" and
+// "Notifications" live in Settings (owner, 2026-12-19): SetupPanel and
+// NotificationsPanel below, rendered by the Settings page.
 //
 //   Welcome to Wi! (right after sign-up, until dismissed)
-//   profile card       | Finish your setup: prices, twin, calendar
-//   Your expertise     | Notifications (WhatsApp)
+//   profile card       | Your availability
+//   Your expertise     | Your public page
 import { AvailabilityCard } from "@/components/availability/AvailabilityCard";
 import { CalendarAlerts } from "@/components/availability/CalendarAlerts";
 import Link from "next/link";
@@ -27,16 +29,7 @@ export function ExpertDashboard({ expert, verified }: {
   const name = [expert.identity?.first_name, expert.identity?.last_name].filter(Boolean).join(" ") || "Your profile";
   const initials = name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase()).join("") || "?";
   const areas = expert.expertises.filter((e) => e.status === "confirmed");
-  const prices = expert.offerings.map((o) => `${formatDuration(o.duration_minutes)} · ${formatMoney(o.price_minor / 100, o.currency)}`);
 
-  const steps: Step[] = [
-    { icon: <WalletIcon />, title: "Set your consultation prices", href: "/prices",
-      done: expert.offerings.length > 0,
-      detail: expert.offerings.length ? prices.join("  ·  ") : "People can book you once your prices are set" },
-    ...(expert.features.calendar ? [{ icon: <CalendarIcon />, title: "Set your availability", href: "/calendar/availability",
-      done: false, detail: "When people can book a call with you" }] : []),
-  ];
-  const left = steps.filter((s) => !s.done).length;
 
   return (
     <div className="flex flex-col gap-5 lg:gap-6">
@@ -88,38 +81,6 @@ export function ExpertDashboard({ expert, verified }: {
             )}
           </Panel>
 
-          <Panel title={left ? "Finish your setup" : "All set"}
-                 aside={<span className="text-[12.5px] font-medium text-text-muted">{steps.length - left} of {steps.length}</span>}>
-            <div className="h-1.5 overflow-hidden rounded-pill bg-surface-sunk">
-              <div className="h-1.5 rounded-pill bg-brand-blue transition-[width] duration-500" style={{ width: `${((steps.length - left) / steps.length) * 100}%` }} />
-            </div>
-            <ul className="m-0 flex list-none flex-col p-0">
-              {steps.map((s, i) => (
-                <li key={s.title} className={cn(i > 0 && "border-t border-border-subtle")}>
-                  <Link href={s.href} className="flex items-center gap-3 py-3 no-underline">
-                    <span className={cn("flex size-9 shrink-0 items-center justify-center rounded-xl [&_svg]:size-[17px]",
-                                        s.done ? "bg-success text-white" : "bg-surface-subtle text-ink")}>
-                      {s.done ? <CheckIcon /> : s.icon}
-                    </span>
-                    <span className="flex min-w-0 flex-1 flex-col">
-                      <span className={cn("text-[14.5px] font-medium", s.done ? "text-text-secondary" : "text-ink")}>{s.title}</span>
-                      <span className="truncate text-[12.5px] text-text-muted">{s.detail}</span>
-                    </span>
-                    <ChevronRightIcon size={16} className="text-text-muted" />
-                  </Link>
-                </li>
-              ))}
-            </ul>
-            {/* "Set up your chat" was unclear (owner, 2026-12-18): it is the twin, shown as coming soon. */}
-            <div className="flex items-center gap-3 border-t border-border-subtle pt-3" aria-disabled="true">
-              <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-surface-subtle text-text-muted [&_svg]:size-[17px]"><BotIcon /></span>
-              <span className="flex min-w-0 flex-1 flex-col">
-                <span className="text-[14.5px] font-medium text-text-secondary">Your twin</span>
-                <span className="text-[12.5px] text-text-muted">Answers people in your words while you&apos;re away</span>
-              </span>
-              <span className="shrink-0 rounded-pill bg-surface-subtle px-2 py-0.5 text-[11.5px] font-medium text-text-secondary">Coming soon</span>
-            </div>
-          </Panel>
         </div>
 
         <div className="flex flex-col gap-5 lg:gap-6">
@@ -127,16 +88,6 @@ export function ExpertDashboard({ expert, verified }: {
 
           {expert.lifecycle !== "onboarding" && <PublicPage id={expert.public_slug || expert.id} first={first} />}
 
-          <Panel title="Notifications">
-            <div className="flex items-center gap-3">
-              <span className="flex size-9 items-center justify-center rounded-xl bg-surface-subtle text-ink [&_svg]:size-[17px]"><MessageCircleIcon /></span>
-              <span className="flex flex-1 flex-col">
-                <span className="text-[14.5px] font-medium text-ink">WhatsApp</span>
-                <span className="text-[12.5px] text-text-muted">New chats and bookings arrive here</span>
-              </span>
-              <Pill tone="success">On</Pill>
-            </div>
-          </Panel>
         </div>
       </div>
     </div>
@@ -270,5 +221,69 @@ function Pill({ tone, children }: { tone: "success" | "muted"; children: ReactNo
                         tone === "success" ? "bg-success-tint text-success-ink" : "bg-surface-subtle text-text-secondary")}>
       {children}
     </span>
+  );
+}
+
+
+/** "Finish your setup" (shown in Settings): prices, availability, and the twin as coming soon. */
+export function SetupPanel({ expert }: { expert: ExpertOut }) {
+  const prices = expert.offerings.map((o) => `${formatDuration(o.duration_minutes)} · ${formatMoney(o.price_minor / 100, o.currency)}`);
+  const steps: Step[] = [
+    { icon: <WalletIcon />, title: "Set your consultation prices", href: "/prices",
+      done: expert.offerings.length > 0,
+      detail: expert.offerings.length ? prices.join("  ·  ") : "People can book you once your prices are set" },
+    ...(expert.features.calendar ? [{ icon: <CalendarIcon />, title: "Set your availability", href: "/calendar/availability",
+      done: false, detail: "When people can book a call with you" }] : []),
+  ];
+  const left = steps.filter((s) => !s.done).length;
+  return (
+    <Panel title={left ? "Finish your setup" : "All set"}
+           aside={<span className="text-[12.5px] font-medium text-text-muted">{steps.length - left} of {steps.length}</span>}>
+      <div className="h-1.5 overflow-hidden rounded-pill bg-surface-sunk">
+        <div className="h-1.5 rounded-pill bg-brand-blue transition-[width] duration-500" style={{ width: `${((steps.length - left) / steps.length) * 100}%` }} />
+      </div>
+      <ul className="m-0 flex list-none flex-col p-0">
+        {steps.map((s, i) => (
+          <li key={s.title} className={cn(i > 0 && "border-t border-border-subtle")}>
+            <Link href={s.href} className="flex items-center gap-3 py-3 no-underline">
+              <span className={cn("flex size-9 shrink-0 items-center justify-center rounded-xl [&_svg]:size-[17px]",
+                                  s.done ? "bg-success text-white" : "bg-surface-subtle text-ink")}>
+                {s.done ? <CheckIcon /> : s.icon}
+              </span>
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className={cn("text-[14.5px] font-medium", s.done ? "text-text-secondary" : "text-ink")}>{s.title}</span>
+                <span className="truncate text-[12.5px] text-text-muted">{s.detail}</span>
+              </span>
+              <ChevronRightIcon size={16} className="text-text-muted" />
+            </Link>
+          </li>
+        ))}
+      </ul>
+      {/* "Set up your chat" was unclear (owner, 2026-12-18): it is the twin, shown as coming soon. */}
+      <div className="flex items-center gap-3 border-t border-border-subtle pt-3" aria-disabled="true">
+        <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-surface-subtle text-text-muted [&_svg]:size-[17px]"><BotIcon /></span>
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className="text-[14.5px] font-medium text-text-secondary">Your twin</span>
+          <span className="text-[12.5px] text-text-muted">Answers people in your words while you&apos;re away</span>
+        </span>
+        <span className="shrink-0 rounded-pill bg-surface-subtle px-2 py-0.5 text-[11.5px] font-medium text-text-secondary">Coming soon</span>
+      </div>
+    </Panel>
+  );
+}
+
+/** "Notifications" (shown in Settings): WhatsApp, the one channel today. */
+export function NotificationsPanel() {
+  return (
+    <Panel title="Notifications">
+      <div className="flex items-center gap-3">
+        <span className="flex size-9 items-center justify-center rounded-xl bg-surface-subtle text-ink [&_svg]:size-[17px]"><MessageCircleIcon /></span>
+        <span className="flex flex-1 flex-col">
+          <span className="text-[14.5px] font-medium text-ink">WhatsApp</span>
+          <span className="text-[12.5px] text-text-muted">New chats and bookings arrive here</span>
+        </span>
+        <Pill tone="success">On</Pill>
+      </div>
+    </Panel>
   );
 }

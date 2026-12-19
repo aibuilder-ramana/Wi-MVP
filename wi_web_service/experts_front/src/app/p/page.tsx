@@ -20,16 +20,7 @@ import { apiFetch } from "@/lib/api/client";
 import { getExpert } from "@/lib/api/expert";
 import { useSession } from "@/lib/chats/session";
 
-type Offering = { duration_minutes: number; price: string; price_minor: number; currency: string };
-type Profile = {
-  first_name: string; name: string; headline: string | null; city: string | null; years_experience: number | null;
-  about: string | null; avatar: { url: string | null; initials: string }; verified: boolean;
-  expertises: { id: string; name: string }[]; offerings: Offering[];
-};
-type PublicExpert = {
-  id: string; slug: string | null; profile: Profile; links: { url: string; label: string; title: string }[];
-  open_times: { starts_at: string; label: string }[]; open_minutes: number; timezone: string | null;
-};
+import { DesktopProfile, type PublicExpert } from "@/components/public/DesktopProfile";
 
 
 /** The id in /experts/p/<id> (or ?id=, for a local preview). */
@@ -62,7 +53,7 @@ export default function PublicExpertPage() {
 
   return (
     <div className="flex min-h-dvh w-full flex-col bg-surface-page text-ink">
-      <TopBar />
+      <div className="lg:hidden"><TopBar /></div>
       {missing ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
           <p className="m-0 text-[17px] font-semibold">This profile isn&apos;t available</p>
@@ -114,10 +105,10 @@ function ExpertPage({ id, address, data }: { id: string; address: string; data: 
   // Chat and Book a call go straight into the chat with this expert in the user app
   // (owner, 2026-12-18): signed in, at once; otherwise through sign-up, which returns there.
   // The question is asked in the chat itself; Book a call opens the call lengths.
-  const chatHref = (action: Action) => `/expert-chat?expert=${encodeURIComponent(address)}${action === "book" ? "&book=1" : ""}`;
-  const start = (action: Action) => {
+  const chatHref = (action: Action, question = "") => `/expert-chat?expert=${encodeURIComponent(address)}${action === "book" ? "&book=1" : ""}${question ? `&q=${encodeURIComponent(question)}` : ""}`;
+  const start = (action: Action, question = "") => {
     setBusy(action);
-    const target = chatHref(action);
+    const target = chatHref(action, question);
     window.location.assign(signedIn ? target : `/?signup&next=${encodeURIComponent(target)}`);
   };
 
@@ -172,7 +163,13 @@ function ExpertPage({ id, address, data }: { id: string; address: string; data: 
   );
 
   return (
-    <main className="mx-auto w-full max-w-[1080px] flex-1 px-4 pb-32 pt-6 sm:px-6 lg:pb-16 lg:pt-12">
+    <>
+    {/* 1024px and wider: the new layout (Claude Design). Below: the page as it was. */}
+    <div className="hidden lg:block">
+      <DesktopProfile data={data} own={own} busy={busy} signedIn={signedIn} copied={copied} onCopy={() => void copy()}
+                      onAsk={(question) => start("chat", question)} onBook={() => start("book")} />
+    </div>
+    <main className="mx-auto w-full max-w-[1080px] flex-1 px-4 pb-32 pt-6 sm:px-6 lg:hidden">
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_360px] lg:gap-12">
         <div className="flex min-w-0 flex-col gap-6">
           <section className="flex flex-col gap-5 sm:flex-row sm:items-center">
@@ -286,6 +283,7 @@ function ExpertPage({ id, address, data }: { id: string; address: string; data: 
         {actions}
       </div>
     </main>
+    </>
   );
 }
 
