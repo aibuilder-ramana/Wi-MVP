@@ -44,7 +44,7 @@ from wi_common.db.models import (
 from wi_common.db.session import db_manager
 from wi_common.utils.timezones import valid_timezone
 from wi_expert.config import get_settings
-from wi_expert.expert_calendar import google, loader
+from wi_expert.expert_calendar import google, jobs, loader
 from wi_expert.expert_calendar.slots import Interval, free_slots, is_open
 from wi_expert.expert_onboarding.router import fail
 
@@ -465,6 +465,7 @@ async def pick(  # noqa: C901, PLR0915 - one booking transaction, kept in one re
         )
         session.add(consultation)
         await session.flush()
+        await jobs.add(session, consultation.id, jobs.BOOKING)
         line_meta["consultation_id"] = str(consultation.id)
     line = actions.new_message(
         chat.id, sender="system", kind="system", body=booked_text(str(option["label"])), meta=line_meta,

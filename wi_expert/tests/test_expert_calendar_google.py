@@ -425,16 +425,21 @@ def test_booking_schedules_the_event_and_cancel_schedules_its_deletion(live_db, 
     live_db.sql("UPDATE experts SET calendar_google_connection_id = :cid WHERE id = :id",
                 cid=connection.id, id=world.expert.id)
     monkeypatch.setattr(google, "_fetch_busy_sync", lambda conn, now, zone: [])
-    created: list[uuid.UUID] = []
-    deleted: list[uuid.UUID] = []
-    monkeypatch.setattr(google, "schedule_create", lambda consultation_id: created.append(consultation_id))
-    monkeypatch.setattr(google, "schedule_delete", lambda consultation_id: deleted.append(consultation_id))
+    from wi_common.db.models import ExpertBookingJob
+    from wi_expert.expert_calendar import jobs
+    kicked: list[int] = []
+    monkeypatch.setattr(jobs, "kick", lambda: kicked.append(1))
     booked = _booked(client, world, slots)
     assert booked.status_code == 200
     consultation_id = uuid.UUID(booked.json()["booked"]["meta"]["consultation_id"])
-    assert created == [consultation_id]
+    # The booking's steps are saved with it (a restart loses none) and started right away.
+    kinds = {j.kind for j in live_db.scalars(select(ExpertBookingJob).where(
+        ExpertBookingJob.consultation_id == consultation_id))}
+    assert kinds == set(jobs.BOOKING) and kicked == [1]
     assert _as(client, world.expert_user).post(f"/api/me/consultations/{consultation_id}/cancel").status_code == 200
-    assert deleted == [consultation_id]
+    kinds = {j.kind for j in live_db.scalars(select(ExpertBookingJob).where(
+        ExpertBookingJob.consultation_id == consultation_id))}
+    assert kinds == set(jobs.BOOKING) | set(jobs.CANCEL) and kicked == [1, 1]
 
 
 def _consultation_row(live_db, expert, user, *, status="booked", event_id=None):
@@ -508,7 +513,7 @@ def test_the_event_asks_google_for_a_meet():
     consultation_id = uuid.uuid4()
     starts_at = datetime(2026, 12, 14, 10, tzinfo=UTC)
     row = SimpleNamespace(id=consultation_id, starts_at=starts_at, ends_at=starts_at + timedelta(minutes=30))
-    body = google._event_body(row, "Rahul")
+    body = google._event_body(row, "Rahul · Dog diet", "Wi consultation")
     request = body["conferenceData"]["createRequest"]
     assert request == {"requestId": str(consultation_id), "conferenceSolutionKey": {"type": "hangoutsMeet"}}
 
@@ -563,7 +568,8 @@ def test_a_booking_gets_the_meet_link_saved_and_sent_in_the_chat(live_db, client
     live_db.sql("UPDATE experts SET calendar_google_connection_id = :cid WHERE id = :id",
                 cid=connection.id, id=world.expert.id)
     monkeypatch.setattr(google, "_fetch_busy_sync", lambda conn, now, zone: [])
-    monkeypatch.setattr(google, "schedule_create", lambda consultation_id: None)
+    from wi_expert.expert_calendar import jobs
+    monkeypatch.setattr(jobs, "kick", lambda: None)
     monkeypatch.setattr(google, "_insert_event_sync", lambda conn, body: google.CreatedEvent("event-7", MEET))
     booked = _booked(client, world, slots)
     consultation_id = uuid.UUID(booked.json()["booked"]["meta"]["consultation_id"])

@@ -43,7 +43,7 @@ from wi_expert.expert_chats.consultation import MARKET_ZONES
 from wi_expert.expert_chats.expert_profile import format_price
 from wi_expert.expert_onboarding.router import fail
 
-from . import google, to_teach
+from . import google, jobs, to_teach
 from .join import JOIN_OPENS_BEFORE, join_state
 from .schemas import (
     AvailabilityIn,
@@ -389,6 +389,7 @@ async def cancel_for_expert(consultation_id: str, user: User) -> ConsultationOut
         consultation.status = "canceled"
         consultation.canceled_at = now
         consultation.canceled_by = "expert"
+        await jobs.add(session, consultation.id, jobs.CANCEL)
         chat = await session.get(ExpertChat, consultation.chat_id) if consultation.chat_id else None
         line = None
         if chat is not None:
@@ -406,7 +407,7 @@ async def cancel_for_expert(consultation_id: str, user: User) -> ConsultationOut
         chat_id = consultation.chat_id
         client_user_id = consultation.user_id
     await google.invalidate(expert_id)
-    google.schedule_delete(row_id)
+    jobs.kick()
     if line is not None and chat is not None:
         await hooks.notify_saved(chat, [line])
     await events.safely("consultation_changed", events.consultation_changed(

@@ -32,6 +32,7 @@ from .expert import (
 )
 from .expert_calendar import (
     ExpertAvailability,
+    ExpertBookingJob,
     ExpertCalendarAlert,
     ExpertCalendarWatch,
     ExpertConsultation,
@@ -126,7 +127,7 @@ __all__ = [
     "ExpertExpertise", "ExpertCredential", "ExpertCredentialFile", "TaxonomyDomain", "TaxonomyExpertise",
     "ExpertTwin", "ExpertChat", "ExpertChatMessage", "ChatLink", "ChatListPref",
     "ExpertAvailability", "ExpertTimeOff", "ExpertConsultation",
-    "ExpertExtraOpening", "ExpertCalendarAlert", "ExpertCalendarWatch",
+    "ExpertExtraOpening", "ExpertCalendarAlert", "ExpertCalendarWatch", "ExpertBookingJob",
     "TwinSource", "TwinLearned", "TwinChunk", "TwinExample", "TwinRule",
     "TwinProfileCard", "TwinTestRun", "TwinQuestionSet",
     "ExpertiseTopic", "ExpertisePerson", "ExpertiseSourceObject", "ExpertiseClaim",

@@ -173,6 +173,37 @@ class ExpertCalendarWatch(Base, TimestampMixin):
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
+BOOKING_JOB_KINDS = ("expert_event", "client_event", "meet_link", "notify_client", "notify_expert",
+                     "delete_expert_event", "delete_client_event")
+BOOKING_JOB_STATUSES = ("pending", "running", "done", "skipped", "failed")
+
+
+class ExpertBookingJob(Base, UUIDMixin, TimestampMixin):
+    """One step after a booking or a cancel (a calendar event, the Meet link, a
+    WhatsApp notice), kept until it is done so a restart loses nothing. One row
+    per call and kind: running a step twice can't make a second event or send a
+    second message (wi_expert/expert_calendar/jobs.py)."""
+    __tablename__ = "expert_booking_jobs"
+
+    consultation_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("expert_consultations.id", ondelete="CASCADE"), nullable=False,
+    )
+    kind: Mapped[str] = mapped_column(String(24), nullable=False)
+    status: Mapped[str] = mapped_column(String(10), default="pending", nullable=False)
+    attempts: Mapped[int] = mapped_column(SmallInteger, default=0, nullable=False)
+    next_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    # What it made or why it stopped: an event id, "delivered", "not delivered", "no calendar".
+    result: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    last_error: Mapped[str | None] = mapped_column(String(200), nullable=True)
+
+    __table_args__ = (
+        CheckConstraint(_one_of("kind", BOOKING_JOB_KINDS), name="ck_expert_booking_jobs_kind"),
+        CheckConstraint(_one_of("status", BOOKING_JOB_STATUSES), name="ck_expert_booking_jobs_status"),
+        Index("uq_expert_booking_jobs_kind", "consultation_id", "kind", unique=True),
+        Index("ix_expert_booking_jobs_due", "status", "next_at"),
+    )
+
+
 class ExpertConsultation(Base, UUIDMixin, TimestampMixin):
     """One 1:1 consultation booked through Wi. `ends_at` is derived from the
     start and the duration; the unique partial index is the second barrier
@@ -209,6 +240,11 @@ class ExpertConsultation(Base, UUIDMixin, TimestampMixin):
     # The event in the expert's Google Calendar (block C); created here so the
     # table is not migrated twice.
     google_event_id: Mapped[str | None] = mapped_column(String(1024), nullable=True)
+    # The calendar events' header (at most six words, written once by the model);
+    # "" = none fit, so the subject is the name alone; NULL = not written yet.
+    title: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    # The same call in the client's own Google Calendar, when they connected one.
+    client_google_event_id: Mapped[str | None] = mapped_column(String(1024), nullable=True)
     # Its Google Meet link (D37), from the same event; NULL without Google.
     meet_url: Mapped[str | None] = mapped_column(String(300), nullable=True)
 

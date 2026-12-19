@@ -8,6 +8,8 @@ Meta webhook, so private networking alone is not the boundary.
                                                user on WhatsApp and replay the waiting question
     POST   /internal/expert-booked             wi-web-service: a Wi Expert call was just booked -
                                                confirm on WhatsApp, remind before the call
+    POST   /internal/notify-users              wi-expert: plain WhatsApp messages to users by id
+                                               (a booked call's notices); inside the 24h window only
     POST   /internal/claude/find-expert        wi-web-service's Claude connector (MCP): a Wi Expert
                                                for the user's question (claude_connector.py)
     POST   /internal/claude/profile            what Wi knows about the user, for the connector
@@ -33,6 +35,7 @@ link lands on a website page after Google's consent screen - a dead end on
 their phone unless they switch back to WhatsApp and re-ask. Confirmed live
 as a real, repeated point of confusion.
 """
+import asyncio
 import logging
 import uuid
 from collections.abc import Sequence
@@ -200,6 +203,35 @@ async def google_connected(body: GoogleConnectedRequest) -> dict[str, bool]:
         return {"notified": True, "replayed": False}
 
     return {"notified": True, "replayed": True}
+
+
+class NotifyMessage(BaseModel):
+    user_id: uuid.UUID
+    text: str = Field(min_length=1, max_length=1000)
+
+
+class NotifyUsersRequest(BaseModel):
+    messages: list[NotifyMessage] = Field(max_length=10)
+
+
+@router.post("/notify-users", response_model=dict)
+async def notify_users(body: NotifyUsersRequest) -> dict[str, list[bool]]:
+    """Each message to its user's WhatsApp. `sent` is False for a user with no
+    phone, or when WhatsApp refused it (outside the 24-hour window, today)."""
+    sent: list[bool] = []
+    for message in body.messages:
+        async with db_manager.session() as session:
+            phone = (await session.execute(
+                select(User.phone_number).where(User.id == message.user_id))).scalar_one_or_none()
+        if not phone:
+            sent.append(False)
+            continue
+        try:
+            sent.append(await asyncio.to_thread(send_text_message, phone, message.text) is not None)
+        except Exception:  # noqa: BLE001 - one failed send never stops the other
+            logger.warning("notify-users send failed", extra={"user_id": str(message.user_id)})
+            sent.append(False)
+    return {"sent": sent}
 
 
 @router.post("/expert-booked", response_model=dict)

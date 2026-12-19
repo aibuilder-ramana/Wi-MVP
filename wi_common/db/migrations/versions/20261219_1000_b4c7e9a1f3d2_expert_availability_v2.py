@@ -1,5 +1,6 @@
 """Expert availability redesign: hours per day, gap, book-ahead, pause, one-off
-openings, and alerts when a Google Calendar change touches a booked call.
+openings, alerts when a Google Calendar change touches a booked call, and the
+call's event in the client's own Google Calendar.
 
 Additive for existing rows: `windows` stays NULL (the single weekly range keeps
 applying), gap 0, book-ahead 14 days, not paused.
@@ -47,6 +48,29 @@ def upgrade() -> None:
     op.create_check_constraint("ck_expert_availability_gap", table, "gap_minutes BETWEEN 0 AND 120")
     op.create_check_constraint("ck_expert_availability_horizon", table, "horizon_days BETWEEN 1 AND 31")
 
+    op.add_column("expert_consultations",
+                  sa.Column("client_google_event_id", sa.String(1024), nullable=True))
+    op.add_column("expert_consultations", sa.Column("title", sa.String(80), nullable=True))
+    op.create_table(
+        "expert_booking_jobs",
+        sa.Column("id", _UUID, primary_key=True),
+        sa.Column("consultation_id", _UUID,
+                  sa.ForeignKey("expert_consultations.id", ondelete="CASCADE"), nullable=False),
+        sa.Column("kind", sa.String(24), nullable=False),
+        sa.Column("status", sa.String(10), nullable=False),
+        sa.Column("attempts", sa.SmallInteger(), nullable=False),
+        sa.Column("next_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("result", sa.String(200), nullable=True),
+        sa.Column("last_error", sa.String(200), nullable=True),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
+        sa.CheckConstraint("kind IN ('expert_event', 'client_event', 'meet_link', 'notify_client', 'notify_expert', "
+                           "'delete_expert_event', 'delete_client_event')", name="ck_expert_booking_jobs_kind"),
+        sa.CheckConstraint("status IN ('pending', 'running', 'done', 'skipped', 'failed')",
+                           name="ck_expert_booking_jobs_status"),
+    )
+    op.create_index("uq_expert_booking_jobs_kind", "expert_booking_jobs", ["consultation_id", "kind"], unique=True)
+    op.create_index("ix_expert_booking_jobs_due", "expert_booking_jobs", ["status", "next_at"])
     op.create_table(
         "expert_extra_openings",
         sa.Column("id", _UUID, primary_key=True),
@@ -95,6 +119,9 @@ def downgrade() -> None:
     op.drop_table("expert_calendar_watches")
     op.drop_table("expert_calendar_alerts")
     op.drop_table("expert_extra_openings")
+    op.drop_table("expert_booking_jobs")
+    op.drop_column("expert_consultations", "title")
+    op.drop_column("expert_consultations", "client_google_event_id")
     table = "expert_availability"
     op.drop_constraint("ck_expert_availability_horizon", table, type_="check")
     op.drop_constraint("ck_expert_availability_gap", table, type_="check")

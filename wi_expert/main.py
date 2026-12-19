@@ -33,6 +33,7 @@ from wi_common.utils.logging import configure_logging
 from . import request_id
 from .config import get_settings
 from .expert_calendar import alerts as calendar_alerts
+from .expert_calendar import jobs as booking_jobs
 from .expert_calendar.google_routes import router as expert_calendar_google_router
 from .expert_calendar.router import router as expert_calendar_router
 from .expert_calendar.setup import router as expert_availability_router
@@ -67,10 +68,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     await ensure_code_matches_database("wi-expert")
     app_settings = get_settings().app
     loops = []
-    if app_settings.expert_calendar_enabled and app_settings.expert_google_calendar_enabled:
-        loops.append(asyncio.create_task(calendar_alerts.run_missing_events_loop()))
-        if app_settings.expert_availability_v2:
-            loops.append(asyncio.create_task(calendar_alerts.run_loop()))
+    if app_settings.expert_calendar_enabled:
+        loops.append(asyncio.create_task(booking_jobs.run_loop()))
+    if (app_settings.expert_calendar_enabled and app_settings.expert_google_calendar_enabled
+            and app_settings.expert_availability_v2):
+        loops.append(asyncio.create_task(calendar_alerts.run_loop()))
     yield
     for loop in loops:
         loop.cancel()

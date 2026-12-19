@@ -38,6 +38,7 @@ from wi_common.db.models import ExpertChat, ExpertChatMessage, ExpertConsultatio
 from wi_common.db.session import db_manager
 from wi_expert.config import get_settings
 from wi_expert.expert_calendar import google as google_calendar
+from wi_expert.expert_calendar import jobs as booking_jobs
 from wi_expert.expert_calendar import to_teach as to_teach_view
 from wi_expert.expert_calendar.join import join_state
 from wi_expert.expert_calendar.schemas import JoinOut
@@ -377,7 +378,8 @@ async def pick_slot(chat_id: str, message_id: str, body: PickIn, user: User = Cu
     await hooks.notify_saved(access.chat, outcome.saved)
     if outcome.consultation is not None:
         # No cache drop: Wi's own bookings are checked in the database, not in Google.
-        google_calendar.schedule_create(outcome.consultation.id)
+        # Both calendars, the Meet link, then a WhatsApp message to each (saved with the booking).
+        booking_jobs.kick()
         await events.safely("consultation_changed", events.consultation_changed(
             access.expert_user_id, str(outcome.consultation.id),
             str(outcome.consultation.chat_id) if outcome.consultation.chat_id else None, "booked",

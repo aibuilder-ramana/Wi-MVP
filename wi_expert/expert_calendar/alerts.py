@@ -283,39 +283,6 @@ async def check_all() -> None:
             logger.error("calendar check crashed", exc_info=True, extra={"expert_id": str(expert_id)})
 
 
-MISSING_AFTER = timedelta(minutes=2)
-
-
-async def create_missing_events(now: datetime) -> None:
-    """A booked, future call whose Google event was never made (the service
-    restarted, or Google failed three times): make it now. Idempotent: the
-    event step re-checks the row and the Meet request id is the call's id."""
-    async with db_manager.session() as session:
-        missing = list((await session.execute(
-            select(ExpertConsultation.id)
-            .join(Expert, Expert.id == ExpertConsultation.expert_id)
-            .where(ExpertConsultation.status == "booked", ExpertConsultation.google_event_id.is_(None),
-                   ExpertConsultation.starts_at > now, ExpertConsultation.created_at < now - MISSING_AFTER,
-                   Expert.calendar_google_connection_id.is_not(None)))).scalars())
-    for consultation_id in missing:
-        try:
-            await google.create_event_for_consultation(consultation_id)
-        except Exception:  # noqa: BLE001 - next round tries again
-            logger.warning("missing calendar event not created", extra={"consultation_id": str(consultation_id)})
-
-
-MISSING_EVERY_SECONDS = 60
-
-
-async def run_missing_events_loop() -> None:
-    while True:
-        await asyncio.sleep(MISSING_EVERY_SECONDS)
-        try:
-            await create_missing_events(datetime.now(UTC))
-        except Exception:  # noqa: BLE001 - the loop outlives a bad round
-            logger.error("missing calendar events round failed", exc_info=True)
-
-
 async def run_loop() -> None:
     seconds = max(10, get_settings().app.expert_calendar_check_seconds)
     while True:

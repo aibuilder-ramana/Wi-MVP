@@ -153,7 +153,6 @@ def gcal(monkeypatch):
     monkeypatch.setattr(google, "invalidate", nothing)
     monkeypatch.setattr(google, "create_event_for_consultation", nothing)
     monkeypatch.setattr(google, "delete_event_for_consultation", nothing)
-    monkeypatch.setattr(google, "schedule_delete", lambda _id: None)
     return fake
 
 
@@ -385,22 +384,6 @@ def test_busy_for_booking_reuses_a_read_from_the_last_minute(live_db, client, ch
         run(ask(now + timedelta(seconds=200)))
 
 
-@requires_db
-def test_the_check_makes_a_google_event_that_was_never_made(live_db, client, chats_on, calendar_on, v2_on, monkeypatch):  # noqa: F811
-    world = _world(live_db, client, chats_on)
-    _connect(live_db, world)
-    call = _consultation(live_db, world, _future(3, 10))
-    live_db.sql("UPDATE expert_consultations SET created_at = now() - interval '10 minutes' WHERE id = :i", i=call.id)
-    made = []
-
-    async def create(consultation_id):
-        made.append(consultation_id)
-
-    monkeypatch.setattr(google, "create_event_for_consultation", create)
-    run(alerts.create_missing_events(datetime.now(UTC)))
-    assert made == [call.id]
-
-
 # --- second review ---------------------------------------------------------------
 
 @requires_db
@@ -482,6 +465,9 @@ class _Events:
     def get(self, calendarId, eventId):
         return type("Call", (), {"execute": staticmethod(lambda: self.store[eventId])})()
 
+    def delete(self, calendarId, eventId):
+        return type("Call", (), {"execute": staticmethod(lambda: self.store.pop(eventId, None))})()
+
     def patch(self, calendarId, eventId, body):
         def run():
             self.store[eventId] |= body
@@ -502,3 +488,346 @@ def test_two_creates_for_one_call_make_one_event_and_a_deleted_one_comes_back(mo
     fake.store[body["id"]]["status"] = "cancelled"          # the expert deleted it
     again = google._insert_event_sync(connection, body)
     assert again.event_id == first.event_id and fake.store[body["id"]]["status"] == "confirmed"
+
+
+# --- the client's calendar and the booking notices ------------------------------
+
+from wi_common.db.models import ExpertBookingJob  # noqa: E402
+from wi_expert.expert_calendar import booked, details, jobs  # noqa: E402
+
+
+def test_the_header_is_short_or_absent():
+    assert details.fits("dog diet after surgery") == "Dog diet after surgery"
+    assert details.fits("one two three four five six seven") is None
+    assert details.fits("NONE") is None and details.fits("") is None
+    assert details.subject("Pedro Expert", "Dog diet") == "Pedro Expert · Dog diet"
+    assert details.subject("Pedro Expert", None) == "Pedro Expert"
+
+
+@requires_db
+def test_the_title_is_written_once_per_call_and_stored(live_db, client, chats_on, calendar_on, monkeypatch):  # noqa: F811
+    world = _world(live_db, client, chats_on)
+    first, second = _consultation(live_db, world, _future(3, 10)), _consultation(live_db, world, _future(4, 10))
+    calls = []
+
+    async def shorten(user_id, topic, question):
+        calls.append(1)
+        return "Puppy not eating after vaccine" if len(calls) == 1 else None
+
+    monkeypatch.setattr(details, "_shorten", shorten)
+    assert run(details.ensure_title(first.id)) == "Puppy not eating after vaccine"
+    assert run(details.ensure_title(first.id)) == "Puppy not eating after vaccine" and len(calls) == 1
+    assert run(details.ensure_title(second.id)) is None                       # its own call, not a shared cache
+    assert live_db.get(ExpertConsultation, second.id).title == ""
+
+
+@requires_db
+def test_a_slow_model_gives_no_title(live_db, client, chats_on, calendar_on, monkeypatch):  # noqa: F811
+    world = _world(live_db, client, chats_on)
+    call = _consultation(live_db, world, _future(3, 10))
+    monkeypatch.setattr(details, "TITLE_TIMEOUT_SECONDS", 0.05)
+
+    async def slow(*args):
+        await __import__("asyncio").sleep(1)
+        return "Too late"
+
+    monkeypatch.setattr(details, "_shorten", slow)
+    assert run(details.ensure_title(call.id)) is None
+
+
+def test_the_model_title_must_fit():
+    assert details.fits("A very long title that keeps on going past six words") is None
+
+
+def _steps(consultation_id, kinds):
+    from wi_common.db.session import db_manager
+
+    async def add():
+        async with db_manager.session() as session:
+            await jobs.add(session, consultation_id, kinds)
+    run(add())
+
+
+def _due_now(live_db):
+    live_db.sql("UPDATE expert_booking_jobs SET next_at = now() - interval '1 second' WHERE status = 'pending'")
+
+
+def _job(live_db, kind):
+    return live_db.scalars(select(ExpertBookingJob).where(ExpertBookingJob.kind == kind))[0]
+
+
+@pytest.fixture
+def two_calendars(live_db, client, chats_on, calendar_on, v2_on, monkeypatch):  # noqa: F811
+    world = _world(live_db, client, chats_on)
+    _connect(live_db, world)
+    live_db.add(GoogleConnection(
+        user_id=world.consumer.id, google_subject_id=str(uuid.uuid4()), google_email="c@example.com",
+        encrypted_refresh_token="unused", status=GoogleConnectionStatus.ACTIVE,
+        granted_scopes=["https://www.googleapis.com/auth/calendar.events"]))
+    calendars: dict[str, _Events] = {}
+    monkeypatch.setattr(google.oauth_manager, "refresh_access_token_sync", lambda *a: {"access_token": "t"})
+    monkeypatch.setattr(google.oauth_manager, "build_service", lambda connection, *a: type(
+        "S", (), {"events": lambda self: calendars.setdefault(connection.google_email, _Events())})())
+    monkeypatch.setattr(details, "_shorten", lambda *a: _title())
+    monkeypatch.setattr(jobs, "WAIT", timedelta(0))
+    sent: list = []
+
+    async def notify(messages):
+        sent.extend(messages)
+        return [True] * len(messages)
+
+    monkeypatch.setattr(booked, "notify", notify)
+    return world, calendars, sent
+
+
+async def _title():
+    return "Dog diet after surgery"
+
+
+def _drain(live_db, rounds=6):
+    for _ in range(rounds):
+        _due_now(live_db)
+        run(jobs.run_once())
+
+
+@requires_db
+def test_a_booking_lands_in_both_calendars_and_both_are_told_once(live_db, two_calendars):  # noqa: F811
+    world, calendars, sent = two_calendars
+    call = _consultation(live_db, world, _future(3, 10))
+    _steps(call.id, jobs.BOOKING)
+    _drain(live_db)
+
+    expert_event = next(iter(calendars["e@example.com"].store.values()))
+    client_event = next(iter(calendars["c@example.com"].store.values()))
+    assert expert_event["source"]["title"] == "Wi" and client_event["source"]["title"] == "Wi"
+    assert client_event["summary"] == f"{world.expert.first_name} {world.expert.last_name} · Dog diet after surgery"
+    assert "Join: https://meet.google.com/" in client_event["description"]
+    assert "Join: https://meet.google.com/" in expert_event["description"]
+    row = live_db.get(ExpertConsultation, call.id)
+    assert row.google_event_id == call.id.hex and row.client_google_event_id == call.id.hex + "c1"
+    assert sorted(str(u) for u, _ in sent) == sorted([str(world.consumer.id), str(world.expert_user.id)])
+    texts = {user: text for user, text in sent}
+    assert "in your Google Calendar with the Meet link" in texts[world.consumer.id]
+    assert "with a Meet link" in texts[world.expert_user.id]
+    assert {j.status for j in live_db.scalars(select(ExpertBookingJob))} == {"done"}
+
+    # A restart in the middle of making the event: the step runs again and Google's
+    # "already exists" for the fixed id means still one event.
+    live_db.sql("UPDATE expert_consultations SET google_event_id = NULL")
+    live_db.sql("UPDATE expert_booking_jobs SET status = 'running', updated_at = now() - interval '1 hour' "
+                "WHERE kind = 'expert_event'")
+    _drain(live_db)
+    assert len(sent) == 2
+    assert len(calendars["e@example.com"].store) == 1 and len(calendars["c@example.com"].store) == 1
+    assert live_db.get(ExpertConsultation, call.id).google_event_id == call.id.hex
+
+
+@requires_db
+def test_a_finished_notice_is_never_sent_again(live_db, two_calendars):  # noqa: F811
+    world, calendars, sent = two_calendars
+    call = _consultation(live_db, world, _future(3, 10))
+    _steps(call.id, jobs.BOOKING)
+    _drain(live_db)
+    _steps(call.id, jobs.BOOKING)            # the booking's steps saved again: ignored
+    _drain(live_db)
+    assert len(sent) == 2
+
+
+@requires_db
+def test_a_failing_expert_calendar_holds_up_nothing_else(live_db, two_calendars, monkeypatch):  # noqa: F811
+    world, calendars, sent = two_calendars
+    call = _consultation(live_db, world, _future(3, 10))
+
+    async def broken(consultation_id):
+        raise TimeoutError
+
+    monkeypatch.setattr(google, "create_event_for_consultation", broken)
+    _steps(call.id, jobs.BOOKING)
+    run(jobs.run_once())                 # first round: the expert event fails once
+    run(jobs.run_once())                 # the rest go ahead without it
+    run(jobs.run_once())
+    run(jobs.run_once())
+    assert _job(live_db, "client_event").status == "done"
+    texts = {user: text for user, text in sent}
+    assert "Connect Google Calendar in Wi Experts" in texts[world.expert_user.id]   # honest: no event
+    assert _job(live_db, "expert_event").status == "pending" and _job(live_db, "expert_event").attempts == 1
+
+
+@requires_db
+def test_a_pending_meet_link_is_fetched_later_into_both_events(live_db, two_calendars, monkeypatch):  # noqa: F811
+    world, calendars, sent = two_calendars
+    call = _consultation(live_db, world, _future(3, 10))
+    pending = {"on": True}
+    original = _Events.insert
+
+    def insert(self, calendarId, body, conferenceDataVersion):
+        call_ = original(self, calendarId, body, conferenceDataVersion)
+        run_ = call_.execute
+
+        def execute():
+            event = run_()
+            if pending["on"]:
+                event.pop("hangoutLink", None)
+            return event
+        return type("Call", (), {"execute": staticmethod(execute)})()
+
+    monkeypatch.setattr(_Events, "insert", insert)
+    _steps(call.id, jobs.BOOKING)
+    _drain(live_db, rounds=3)
+    assert _job(live_db, "meet_link").status == "pending"            # still waiting for Google
+    for event in calendars["e@example.com"].store.values():  # noqa: B007
+        event["hangoutLink"] = "https://meet.google.com/x-y-z"           # Google finished the room
+    _drain(live_db, rounds=4)
+    assert live_db.get(ExpertConsultation, call.id).meet_url == "https://meet.google.com/x-y-z"
+    for fake in calendars.values():
+        assert "https://meet.google.com/x-y-z" in next(iter(fake.store.values()))["description"]
+
+
+@requires_db
+def test_a_cancel_removes_both_events_and_forgets_them(live_db, two_calendars):  # noqa: F811
+    world, calendars, sent = two_calendars
+    call = _consultation(live_db, world, _future(3, 10))
+    _steps(call.id, jobs.BOOKING)
+    _drain(live_db)
+    live_db.sql("UPDATE expert_consultations SET status = 'canceled', canceled_by = 'expert', canceled_at = now()")
+    _steps(call.id, jobs.CANCEL)
+    _drain(live_db)
+    row = live_db.get(ExpertConsultation, call.id)
+    assert row.google_event_id is None and row.client_google_event_id is None
+    assert all(len(fake.store) == 0 for fake in calendars.values())
+
+
+async def _none():
+    return None
+
+
+# --- third review: the P0s ------------------------------------------------------
+
+@requires_db
+def test_the_meet_link_waits_for_an_expert_event_that_succeeds_on_retry(live_db, two_calendars, monkeypatch):  # noqa: F811
+    world, calendars, sent = two_calendars
+    call = _consultation(live_db, world, _future(3, 10))
+    real = google.create_event_for_consultation
+    tries = {"n": 0}
+
+    async def flaky(consultation_id):
+        tries["n"] += 1
+        if tries["n"] == 1:
+            raise TimeoutError
+        return await real(consultation_id)
+
+    monkeypatch.setattr(google, "create_event_for_consultation", flaky)
+    _steps(call.id, jobs.BOOKING)
+    _drain(live_db)
+    assert _job(live_db, "expert_event").status == "done"
+    assert _job(live_db, "meet_link").status == "done" and _job(live_db, "meet_link").result == "linked"
+    assert live_db.get(ExpertConsultation, call.id).meet_url
+
+
+@requires_db
+def test_an_event_made_during_a_cancel_is_removed_by_its_fixed_id(live_db, two_calendars, monkeypatch):  # noqa: F811
+    world, calendars, sent = two_calendars
+    call = _consultation(live_db, world, _future(3, 10))
+    real_delete = google._delete_event_sync
+    broken = {"on": True}
+
+    def delete(connection, event_id):
+        if broken["on"]:
+            raise TimeoutError                  # the create's own clean-up fails
+        return real_delete(connection, event_id)
+
+    real_insert = google._insert_event_sync
+
+    def insert_then_cancel(connection, body):
+        made = real_insert(connection, body)
+        live_db.sql("UPDATE expert_consultations SET status = 'canceled', canceled_by = 'expert', canceled_at = now()")
+        return made
+
+    monkeypatch.setattr(google, "_delete_event_sync", delete)
+    monkeypatch.setattr(google, "_insert_event_sync", insert_then_cancel)
+    _steps(call.id, ("expert_event",))
+    _drain(live_db, rounds=1)
+    assert len(calendars["e@example.com"].store) == 1                   # the orphan exists
+    assert live_db.get(ExpertConsultation, call.id).google_event_id is None
+    broken["on"] = False
+    _steps(call.id, jobs.CANCEL)
+    _drain(live_db)
+    assert len(calendars["e@example.com"].store) == 0                   # removed by the fixed id
+
+
+@requires_db
+def test_a_notice_whose_send_was_interrupted_is_never_sent_again(live_db, two_calendars):  # noqa: F811
+    world, calendars, sent = two_calendars
+    call = _consultation(live_db, world, _future(3, 10))
+    _steps(call.id, jobs.BOOKING)
+    # A crash right after the send started: the mark is there, the job was left running.
+    live_db.sql("UPDATE expert_booking_jobs SET result = 'sending', status = 'running', "
+                "updated_at = now() - interval '1 hour' WHERE kind = 'notify_client'")
+    _drain(live_db)
+    assert [user for user, _ in sent] == [world.expert_user.id]
+    assert _job(live_db, "notify_client").result == "unknown"
+
+
+@requires_db
+@pytest.mark.parametrize(("error", "resent"), [
+    (__import__("httpx").ReadTimeout("no answer"), False),      # may have gone out: never twice
+    (__import__("httpx").ConnectError("refused"), True),        # never reached: retried
+])
+def test_an_unclear_send_is_not_retried_and_an_unsent_one_is(live_db, two_calendars, monkeypatch, error, resent):  # noqa: F811
+    world, calendars, sent = two_calendars
+    call = _consultation(live_db, world, _future(3, 10))
+    calls = []
+
+    async def notify(messages):
+        calls.append(messages[0][0])
+        if len(calls) == 1:
+            raise error
+        return [True]
+
+    monkeypatch.setattr(booked, "notify", notify)
+    _steps(call.id, ("notify_client",))
+    _drain(live_db)
+    job = _job(live_db, "notify_client")
+    if resent:
+        assert len(calls) == 2 and job.result == "delivered"
+    else:
+        assert len(calls) == 1 and job.result == "unknown" and job.status == "done"
+
+
+# --- fourth review: concurrency ------------------------------------------------
+
+@requires_db
+def test_two_workers_on_one_notice_send_it_once(live_db, two_calendars, monkeypatch):  # noqa: F811
+    import asyncio as aio
+    world, calendars, sent = two_calendars
+    call = _consultation(live_db, world, _future(3, 10))
+    _steps(call.id, ("notify_client",))
+
+    async def slow(messages):
+        await aio.sleep(0.2)
+        sent.extend(messages)
+        return [True]
+
+    monkeypatch.setattr(booked, "notify", slow)
+
+    async def both():
+        return await aio.gather(jobs._run("notify_client", call.id), jobs._run("notify_client", call.id))
+
+    outcomes = run(both())
+    assert len(sent) == 1
+    assert sorted(o.result for o in outcomes) == ["delivered", "unknown"]
+
+
+@requires_db
+def test_an_event_google_makes_after_the_cancel_is_removed_on_the_recheck(live_db, two_calendars):  # noqa: F811
+    world, calendars, sent = two_calendars
+    call = _consultation(live_db, world, _future(3, 10))
+    live_db.sql("UPDATE expert_consultations SET status = 'canceled', canceled_by = 'expert', canceled_at = now()")
+    _steps(call.id, ("delete_expert_event",))
+    _drain(live_db, rounds=1)
+    assert _job(live_db, "delete_expert_event").status == "pending"        # a recheck is due later
+    # The create that timed out on our side lands at Google only now.
+    calendars.setdefault("e@example.com", _Events()).store[call.id.hex] = {"id": call.id.hex, "status": "confirmed"}
+    _drain(live_db, rounds=2)
+    assert calendars["e@example.com"].store == {}
+    assert _job(live_db, "delete_expert_event").status == "done"

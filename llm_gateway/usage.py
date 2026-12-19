@@ -40,6 +40,8 @@ class Feature(StrEnum):
     EXPERT_MATCH = "expert.match"
     # "Tell Wi" on the expert's availability screen (wi_expert/expert_calendar/interpret.py).
     EXPERT_AVAILABILITY = "expert.availability"
+    # The short header of a booked call's calendar events (wi_expert/expert_calendar/details.py).
+    EXPERT_BOOKING = "expert.booking"
     # The expert's digital twin answering the user in the Wi Expert chat.
     EXPERT_TWIN = "expert.twin"
     # The expert's AI twin replying in the Wi Experts chats (wi_expert/expert_chats/twin.py).

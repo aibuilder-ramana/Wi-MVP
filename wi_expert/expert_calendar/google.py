@@ -47,6 +47,7 @@ from wi_common.utils.timezones import valid_timezone
 
 from ..config import get_settings
 from ..expert_chats import actions, events, hooks
+from . import details
 from .schemas import GoogleCalendarOut
 from .slots import Interval
 
@@ -56,7 +57,6 @@ GOOGLE_TIMEOUT_SECONDS = 5.0
 BUSY_TTL_SECONDS = 5 * 60
 HORIZON_DAYS = 31  # the furthest an expert can open bookings
 MAX_RESULTS = 250
-INSERT_ATTEMPTS = 3
 MEET_PREFIX = "https://meet.google.com/"
 MEET_URL_MAX = 300
 CALENDAR_SCOPES = frozenset({
@@ -70,7 +70,6 @@ _GONE_STATUSES = frozenset({404, 410})
 
 oauth_manager = GoogleOAuthManager()
 
-_TASKS: set[asyncio.Task[None]] = set()
 
 
 @dataclass(frozen=True)
@@ -388,13 +387,13 @@ async def busy_intervals(session: AsyncSession, expert_id: uuid.UUID, now: datet
 
 # ---------------------------------------------------------------- writing events
 
-def _event_body(consultation: ExpertConsultation, first_name: str | None) -> dict[str, Any]:
-    title = f"Wi consultation · {first_name}" if first_name else "Wi consultation"
-    link = get_settings().app.public_link(f"/experts/consultation?id={consultation.id}")
+def _event_body(consultation: ExpertConsultation, title: str, description: str) -> dict[str, Any]:
     return {
         "id": event_id_for(consultation.id),
         "summary": title,
-        "description": f"Open in Wi: {link}",
+        "description": description,
+        # Google shows the source as a link on the event: the nearest it has to a logo.
+        "source": {"title": "Wi", "url": get_settings().app.public_link("/")},
         "start": {"dateTime": consultation.starts_at.astimezone(UTC).isoformat()},
         "end": {"dateTime": consultation.ends_at.astimezone(UTC).isoformat()},
         # A Meet link on the event (D37). requestId makes a retried insert ask for the same conference.
@@ -407,8 +406,13 @@ def _event_body(consultation: ExpertConsultation, first_name: str | None) -> dic
 def event_id_for(consultation_id: uuid.UUID) -> str:
     """The Google event id of a consultation: fixed, so a second insert (a retry, or the
     recovery check racing the booking) is refused by Google instead of making a duplicate.
-    Google ids use a-v and 0-9; a UUID's hex fits."""
-    return "wi" + consultation_id.hex
+    Google ids use only a-v and 0-9 (so no "w" prefix); a UUID's hex fits."""
+    return consultation_id.hex
+
+
+def client_event_id_for(consultation_id: uuid.UUID) -> str:
+    """The same call's event in the client's own calendar."""
+    return consultation_id.hex + "c1"
 
 
 def meet_url_of(event: dict[str, Any]) -> str | None:
@@ -487,11 +491,13 @@ async def restore_event(consultation_id: uuid.UUID) -> bool:
         row = await session.get(ExpertConsultation, consultation_id)
         if row is None:
             return False
-        row.google_event_id, row.meet_url = None, None
-    await create_event_for_consultation(consultation_id)
-    async with db_manager.session() as session:
-        row = await session.get(ExpertConsultation, consultation_id)
-        return bool(row and row.google_event_id)
+        # Same fixed id: Google brings the deleted event back (with its Meet room).
+        row.google_event_id = None
+    try:
+        return await create_event_for_consultation(consultation_id) != "skipped"
+    except Exception as error:  # noqa: BLE001 - the alert stays and the expert can try again
+        logger.warning("google calendar event re-create failed", extra={"error": type(error).__name__})
+        return False
 
 
 def _insert_event_sync(connection: GoogleConnection, body: dict[str, Any]) -> CreatedEvent:
@@ -542,49 +548,31 @@ def _delete_event_sync(connection: GoogleConnection, event_id: str) -> bool:
     return True
 
 
-async def _with_retries(operation: Callable[[], Any], *, what: str, expert_id: uuid.UUID) -> Any:
-    """Run a blocking Google write in a worker thread, up to 3 attempts with
-    a growing wait. Each attempt is capped at 5 seconds."""
-    for attempt in range(INSERT_ATTEMPTS):
-        try:
-            return await asyncio.wait_for(asyncio.to_thread(operation), timeout=GOOGLE_TIMEOUT_SECONDS)
-        except Exception as error:  # noqa: BLE001 - retried; the booking itself is already saved
-            if attempt == INSERT_ATTEMPTS - 1:
-                logger.warning(
-                    f"google calendar {what} failed",
-                    extra={"expert_id": str(expert_id), "error": type(error).__name__},
-                )
-                return None
-            await asyncio.sleep(2 ** attempt)
-    return None
+async def _call(operation: Callable[[], Any]) -> Any:
+    """One blocking Google call in a worker thread, capped at 5 seconds. Raises on
+    failure: the booking job retries (jobs.py)."""
+    return await asyncio.wait_for(asyncio.to_thread(operation), timeout=GOOGLE_TIMEOUT_SECONDS)
 
 
-async def create_event_for_consultation(consultation_id: uuid.UUID) -> None:
-    """After a booking commits: add the event to the expert's calendar.
-
-    Step 1 re-reads the consultation: not booked, or no usable connection,
-    means no event. Step 3 saves the event id, or deletes the just-created
-    event when the consultation was canceled in the meantime."""
+async def create_event_for_consultation(consultation_id: uuid.UUID) -> str:
+    """The call in the expert's calendar. "skipped" when the call isn't booked or the
+    expert has no usable calendar, else the event id; raises when Google fails.
+    Saves the Meet link when Google returned it already (jobs.meet_link otherwise).
+    No Google call happens with a row locked."""
+    await details.ensure_title(consultation_id)
     async with db_manager.session() as session:
         consultation = await session.get(ExpertConsultation, consultation_id)
         if consultation is None or consultation.status != "booked":
-            return
+            return "skipped"
+        if consultation.google_event_id:
+            return consultation.google_event_id
         expert = await session.get(Expert, consultation.expert_id)
         connection = await connection_for(session, expert) if expert is not None else None
         if expert is None or connection is None or not _usable(connection, expert):
-            return
-        client_name = (await session.execute(
-            select(User.name).where(User.id == consultation.user_id)
-        )).scalar_one_or_none()
-        first_name = (client_name or "").split()[0] if client_name else None
-        body = _event_body(consultation, first_name)
-        expert_id = expert.id
-    created = await _with_retries(
-        lambda: _insert_event_sync(connection, body), what="event insert", expert_id=expert_id,
-    )
-    if not created:
-        return
-    event_id = created.event_id
+            return "skipped"
+        title, description = details.expert_event(await details.load(session, consultation), consultation.meet_url)
+        body = _event_body(consultation, title, description)
+    created: CreatedEvent = await _call(lambda: _insert_event_sync(connection, body))
 
     still_booked = False
     meet_sent: tuple[ExpertChat, ExpertChatMessage] | None = None
@@ -593,7 +581,7 @@ async def create_event_for_consultation(consultation_id: uuid.UUID) -> None:
             select(ExpertConsultation).where(ExpertConsultation.id == consultation_id).with_for_update()
         )).scalar_one_or_none()
         if row is not None and row.status == "booked":
-            row.google_event_id = event_id
+            row.google_event_id = created.event_id
             still_booked = True
             if created.meet_url and row.meet_url is None:
                 row.meet_url = created.meet_url
@@ -603,9 +591,58 @@ async def create_event_for_consultation(consultation_id: uuid.UUID) -> None:
         await hooks.notify_saved(meet_sent[0], [meet_sent[1]])
     if not still_booked:
         # Canceled (or deleted) while Google was creating it: no orphan event.
-        await _with_retries(
-            lambda: _delete_event_sync(connection, event_id), what="event delete", expert_id=expert_id,
-        )
+        try:
+            await _call(lambda: _delete_event_sync(connection, created.event_id))
+        except Exception:  # noqa: BLE001 - the cancel's own delete job tries again
+            logger.warning("orphan calendar event not deleted", extra={"consultation_id": str(consultation_id)})
+        return "skipped"
+    return created.event_id
+
+
+async def read_meet_url(consultation_id: uuid.UUID) -> str | None:
+    """Ask Google again for an event's Meet link (it can be pending at first)."""
+    async with db_manager.session() as session:
+        consultation = await session.get(ExpertConsultation, consultation_id)
+        expert = await session.get(Expert, consultation.expert_id) if consultation else None
+        connection = await connection_for(session, expert) if expert is not None else None
+        if consultation is None or expert is None or not consultation.google_event_id \
+                or connection is None or not _usable(connection, expert):
+            return None
+        event_id = consultation.google_event_id
+    event = await get_event(connection, event_id)
+    return meet_url_of(event) if event else None
+
+
+async def save_meet_url(consultation_id: uuid.UUID, url: str) -> None:
+    meet_sent = None
+    async with db_manager.session() as session:
+        row = (await session.execute(
+            select(ExpertConsultation).where(ExpertConsultation.id == consultation_id).with_for_update()
+        )).scalar_one_or_none()
+        if row is not None and row.status == "booked" and row.meet_url is None:
+            row.meet_url = url
+            meet_sent = await _send_meet_link(session, row)
+    if meet_sent is not None:
+        await hooks.notify_saved(meet_sent[0], [meet_sent[1]])
+
+
+async def refresh_event_texts(consultation_id: uuid.UUID) -> None:
+    """Rewrite both events' bodies (after the Meet link arrived). Raises on failure."""
+    async with db_manager.session() as session:
+        consultation = await session.get(ExpertConsultation, consultation_id)
+        if consultation is None or consultation.status != "booked":
+            return
+        found = await details.load(session, consultation)
+        expert = await session.get(Expert, consultation.expert_id)
+        expert_conn = await connection_for(session, expert) if expert is not None else None
+        client_conn = await client_connection(session, consultation.user_id)
+        expert_event, client_event = consultation.google_event_id, consultation.client_google_event_id
+        expert_text = details.expert_event(found, consultation.meet_url)[1]
+        client_text = details.client_event(found, consultation.meet_url)[1]
+    if expert_event and expert_conn is not None and expert is not None and _usable(expert_conn, expert):
+        await _call(lambda: _patch_sync(expert_conn, expert_event, {"description": expert_text}))
+    if client_event and client_conn is not None:
+        await _call(lambda: _patch_sync(client_conn, client_event, {"description": client_text}))
 
 
 MEET_MESSAGE = "Your consultation has a Google Meet room. The Join button opens 10 minutes before the start."
@@ -634,55 +671,100 @@ async def _send_meet_link(
     return chat, message
 
 
-async def delete_event_for_consultation(consultation_id: uuid.UUID) -> None:
-    """After a cancel commits: delete the event, if there is one and the
-    expert still has a usable connection. 404/410 means already gone."""
+def _patch_sync(connection: GoogleConnection, event_id: str, body: dict[str, Any], calendar: str = "primary") -> bool:
+    calendar_service(connection).events().patch(calendarId=calendar, eventId=event_id, body=body).execute()
+    return True
+
+
+async def client_connection(session: AsyncSession, user_id: uuid.UUID) -> GoogleConnection | None:
+    """The client's own Google account with Calendar access, if they connected one to Wi."""
+    rows = (await session.execute(
+        select(GoogleConnection).where(GoogleConnection.user_id == user_id,
+                                       GoogleConnection.status == GoogleConnectionStatus.ACTIVE)
+        .order_by(GoogleConnection.updated_at.desc()))).scalars()
+    return next((c for c in rows if _has_calendar_scope(c)), None)
+
+
+async def create_client_event(consultation_id: uuid.UUID) -> str:
+    """The call in the client's own Google Calendar. "skipped" when the call isn't
+    booked or the client connected no calendar, else the event id; raises when
+    Google fails."""
+    await details.ensure_title(consultation_id)
     async with db_manager.session() as session:
         consultation = await session.get(ExpertConsultation, consultation_id)
-        if consultation is None or not consultation.google_event_id:
-            return
+        if consultation is None or consultation.status != "booked":
+            return "skipped"
+        if consultation.client_google_event_id:
+            return consultation.client_google_event_id
+        if not get_settings().app.expert_google_calendar_enabled:
+            return "skipped"
+        connection = await client_connection(session, consultation.user_id)
+        if connection is None:
+            return "skipped"
+        title, description = details.client_event(await details.load(session, consultation), consultation.meet_url)
+        body = {
+            "id": client_event_id_for(consultation_id), "summary": title, "description": description,
+            "source": {"title": "Wi", "url": get_settings().app.public_link("/")},
+            "start": {"dateTime": consultation.starts_at.astimezone(UTC).isoformat()},
+            "end": {"dateTime": consultation.ends_at.astimezone(UTC).isoformat()},
+        }
+    created: CreatedEvent = await _call(lambda: _insert_event_sync(connection, body))
+    async with db_manager.session() as session:
+        row = (await session.execute(
+            select(ExpertConsultation).where(ExpertConsultation.id == consultation_id).with_for_update()
+        )).scalar_one_or_none()
+        if row is not None and row.status == "booked":
+            row.client_google_event_id = created.event_id
+            return created.event_id
+    try:  # canceled meanwhile: take it back out
+        await _call(lambda: _delete_event_sync(connection, created.event_id))
+    except Exception:  # noqa: BLE001 - the cancel's own delete job tries again
+        logger.warning("orphan client event not deleted", extra={"consultation_id": str(consultation_id)})
+    return "skipped"
+
+
+async def delete_client_event(consultation_id: uuid.UUID) -> str:
+    """Remove the call from the client's calendar and forget the id. Raises on failure."""
+    async with db_manager.session() as session:
+        consultation = await session.get(ExpertConsultation, consultation_id)
+        if consultation is None:
+            return "skipped"
+        connection = await client_connection(session, consultation.user_id)
+        # The saved id, or the fixed one: an event made while the cancel happened was never saved.
+        event_id = consultation.client_google_event_id or client_event_id_for(consultation_id)
+    if connection is None:
+        return "skipped"
+    await _call(lambda: _delete_event_sync(connection, event_id))
+    async with db_manager.session() as session:
+        row = (await session.execute(
+            select(ExpertConsultation).where(ExpertConsultation.id == consultation_id).with_for_update()
+        )).scalar_one_or_none()
+        if row is not None and row.client_google_event_id == event_id:
+            row.client_google_event_id = None
+    return "done"
+
+
+async def delete_event_for_consultation(consultation_id: uuid.UUID) -> str:
+    """After a cancel: delete the expert's event (404/410 = already gone) and forget
+    the id. Raises on failure."""
+    async with db_manager.session() as session:
+        consultation = await session.get(ExpertConsultation, consultation_id)
+        if consultation is None:
+            return "skipped"
         expert = await session.get(Expert, consultation.expert_id)
         connection = await connection_for(session, expert) if expert is not None else None
         if expert is None or connection is None or not _usable(connection, expert):
-            return
-        event_id = consultation.google_event_id
-        expert_id = expert.id
-    deleted = await _with_retries(
-        lambda: _delete_event_sync(connection, event_id), what="event delete", expert_id=expert_id,
-    )
-    if not deleted:
-        return
+            return "skipped"
+        # The saved id, or the fixed one: an event made while the cancel happened was never saved.
+        event_id = consultation.google_event_id or event_id_for(consultation_id)
+    await _call(lambda: _delete_event_sync(connection, event_id))
     async with db_manager.session() as session:
         row = (await session.execute(
             select(ExpertConsultation).where(ExpertConsultation.id == consultation_id).with_for_update()
         )).scalar_one_or_none()
         if row is not None and row.google_event_id == event_id:
             row.google_event_id = None
-            await session.flush()
-
-
-def _task_done(task: asyncio.Task[None]) -> None:
-    _TASKS.discard(task)
-    if task.cancelled():
-        return
-    error = task.exception()
-    if error is not None:
-        # Google errors carry no event content; log the type only, never the event.
-        logger.error("expert calendar google task failed", exc_info=error)
-
-
-def _spawn(job: Any) -> None:  # noqa: ANN401 - a coroutine created next to its scheduler
-    task = asyncio.create_task(job)
-    _TASKS.add(task)
-    task.add_done_callback(_task_done)
-
-
-def schedule_create(consultation_id: uuid.UUID) -> None:
-    _spawn(create_event_for_consultation(consultation_id))
-
-
-def schedule_delete(consultation_id: uuid.UUID) -> None:
-    _spawn(delete_event_for_consultation(consultation_id))
+    return "done"
 
 
 def zone_or_utc(name: str | None) -> ZoneInfo:
