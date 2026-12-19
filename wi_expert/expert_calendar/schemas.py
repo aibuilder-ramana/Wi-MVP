@@ -188,7 +188,7 @@ class SetupOut(BaseModel):
     openings: list[OpeningOut]
     offerings: list[OfferingBrief]
     google: GoogleCalendarOut
-    public_url: str
+    public_url: str | None
 
 
 class PreviewIn(_In):

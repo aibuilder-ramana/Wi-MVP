@@ -87,12 +87,33 @@ def test_directory_listing_is_never_served(front):
     assert response.status_code == 404
 
 
-def test_an_experts_public_page_is_the_one_exported_page_for_every_id(front):
-    # /experts/p/<id> (owner, 2026-12-17): p.html reads the id from the address.
-    response = front.get("/experts/p/0b6f5a8e-1d2c-4f3a-9a7e-3c1d2b4a5f60")
+def test_an_experts_public_page_is_the_one_exported_page_for_every_handle(front):
+    from wi_web_service.experts.gate import use_client
+
+    previous = _fake_expert(200, {"slug": "ramana-satyavarapu", "profile": {
+        "name": "Ramana Satyavarapu", "first_name": "Ramana", "headline": "Investor",
+        "city": "New York", "verified": True, "avatar": {"url": None},
+    }})
+    try:
+        response = front.get("/experts/@ramana-satyavarapu")
+        uppercase = front.get("/experts/%40Ramana-Satyavarapu")
+    finally:
+        use_client(previous)
     assert response.status_code == 200 and "PUBLIC" in response.text
-    assert front.get("/experts/p/abc/def").status_code == 404
-    assert front.get("/experts/p/x.js").status_code == 404
+    assert uppercase.status_code == 200 and "PUBLIC" in uppercase.text
+
+
+@pytest.mark.parametrize("path", [
+    "/experts/p",
+    "/experts/p/a/b",
+    "/experts/@admin",
+    "/experts/@ramana-satyavarapu//",
+    "/experts/@0b6f5a8e-1d2c-4f3a-9a7e-3c1d2b4a5f60",
+    "/experts/@ramana-satyavarapu/extra",
+    "/experts/@" + "a" * 81,
+])
+def test_invalid_public_addresses_are_not_routes(front, path):
+    assert front.get(path).status_code == 404
 
 
 def test_a_chat_has_its_own_address_and_old_addresses_move_in_one_step(front):
@@ -131,28 +152,103 @@ def test_a_public_page_carries_the_experts_own_link_preview(front, tmp_path):
     (tmp_path / "p.html").write_text(
         '<!doctype html><html><head><title>Wi Experts</title><meta name="description" content="x"/>'
         '<meta name="robots" content="noindex, nofollow"/></head><body>PUBLIC</body></html>')
-    expert_id = "0b6f5a8e-1d2c-4f3a-9a7e-3c1d2b4a5f60"
-    previous = _fake_expert(200, {"profile": {
+    handle = "dr-ananya-rao"
+    previous = _fake_expert(200, {"slug": handle, "profile": {
         "name": 'Dr <script>alert(1)</script> Rao', "first_name": "Ananya", "headline": "Paediatrician",
         "city": "Bengaluru", "verified": True, "avatar": {"url": "https://lh3.example/photo.jpg"}}})
     try:
-        html = front.get(f"/experts/p/{expert_id}").text
+        html = front.get(f"/experts/@{handle}").text
     finally:
         use_client(previous)
     assert "<script>alert(1)</script>" not in html and "&lt;script&gt;" in html
     assert 'property="og:title"' in html and "Paediatrician" in html
     assert 'content="Verified by Wi · Bengaluru. Chat with Ananya or book a call on Wi."' in html
     assert 'property="og:image" content="https://lh3.example/photo.jpg"' in html
-    assert f'rel="canonical" href="https://beta.getwi.app/experts/p/{expert_id}"' in html
+    assert f'rel="canonical" href="https://beta.getwi.app/experts/@{handle}"' in html
     assert '<meta name="robots" content="index, follow"/>' in html and "noindex" not in html
 
 
-def test_without_a_profile_the_public_page_is_served_as_it_is(front):
+def test_without_a_profile_the_public_page_is_404(front):
     from wi_web_service.experts.gate import use_client
 
     previous = _fake_expert(404, {"detail": {"code": "expert_not_found"}})
     try:
-        response = front.get("/experts/p/0b6f5a8e-1d2c-4f3a-9a7e-3c1d2b4a5f60")
+        response = front.get("/experts/@missing-expert")
+    finally:
+        use_client(previous)
+    assert response.status_code == 404 and "NOTFOUND" in response.text
+
+
+def _failing_expert(error=None, status=None, text=None):
+    import httpx
+
+    from wi_web_service.experts.gate import use_client
+
+    def answer(request):
+        if error is not None:
+            raise error
+        return httpx.Response(status, text=text)
+    return use_client(httpx.AsyncClient(transport=httpx.MockTransport(answer), base_url="http://wi-expert"))
+
+
+@pytest.mark.parametrize("kind", ["timeout", "500", "bad_json"])
+def test_when_wi_expert_cannot_answer_the_page_is_served_without_the_card(front, kind):
+    # A deploy or a blip must never turn a shared link into a 404 (owner, 2026-12-19).
+    import httpx
+
+    from wi_web_service.experts.gate import use_client
+
+    previous = {
+        "timeout": lambda: _failing_expert(error=httpx.ReadTimeout("slow")),
+        "500": lambda: _failing_expert(status=500, text="boom"),
+        "bad_json": lambda: _failing_expert(status=200, text="not json"),
+    }[kind]()
+    try:
+        response = front.get("/experts/@ramana-satyavarapu")
     finally:
         use_client(previous)
     assert response.status_code == 200 and "PUBLIC" in response.text and "og:title" not in response.text
+
+
+def test_one_trailing_slash_is_the_same_page_with_the_canonical_address(front, tmp_path):
+    from wi_web_service.experts.gate import use_client
+
+    (tmp_path / "p.html").write_text("<!doctype html><html><head><title>Wi Experts</title></head><body>PUBLIC</body></html>")
+    previous = _fake_expert(200, {"slug": "ramana-satyavarapu", "profile": {"name": "Ramana Satyavarapu"}})
+    try:
+        response = front.get("/experts/@ramana-satyavarapu/")
+    finally:
+        use_client(previous)
+    assert response.status_code == 200
+    assert 'rel="canonical" href="https://beta.getwi.app/experts/@ramana-satyavarapu"' in response.text
+
+
+@pytest.mark.parametrize("old", ["/experts/p/ramana-satyavarapu", "/experts/p/Ramana-Satyavarapu/",
+                                 "/experts/p/0b6f5a8e-1d2c-4f3a-9a7e-3c1d2b4a5f60"])
+def test_links_shared_before_move_permanently_to_the_handle(front, old):
+    # Owner, 2026-12-19: old /experts/p/<name or id> links keep working, one redirect.
+    from wi_web_service.experts.gate import use_client
+
+    previous = _fake_expert(200, {"slug": "ramana-satyavarapu", "profile": {"name": "Ramana"}})
+    try:
+        response = front.get(old + "?do=chat", follow_redirects=False)
+    finally:
+        use_client(previous)
+    assert (response.status_code, response.headers["location"]) == (301, "/experts/@ramana-satyavarapu?do=chat")
+
+
+def test_an_old_link_to_no_expert_is_404_and_an_outage_is_503(front):
+    import httpx
+
+    from wi_web_service.experts.gate import use_client
+
+    previous = _fake_expert(404, {"detail": {"code": "expert_not_found"}})
+    try:
+        assert front.get("/experts/p/nobody", follow_redirects=False).status_code == 404
+    finally:
+        use_client(previous)
+    previous = _failing_expert(error=httpx.ConnectError("down"))
+    try:
+        assert front.get("/experts/p/ramana-satyavarapu", follow_redirects=False).status_code == 503
+    finally:
+        use_client(previous)

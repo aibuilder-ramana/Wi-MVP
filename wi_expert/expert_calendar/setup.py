@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from wi_common.db.models import Expert, ExpertAvailability, ExpertExtraOpening, ExpertOffering, ExpertTimeOff, User
 from wi_common.db.session import db_manager
+from wi_common.expert_handles import public_profile_path
 from wi_common.utils.phone import national_number
 from wi_common.utils.timezones import valid_timezone
 from wi_expert.auth import CurrentUser
@@ -131,8 +132,14 @@ async def _offerings(session: AsyncSession, expert_id: uuid.UUID) -> list[Offeri
             for r in rows]
 
 
-def _public_url(expert: Expert) -> str:
-    return get_settings().app.public_link(f"/experts/p/{expert.public_slug or expert.id}")
+def _public_url(expert: Expert) -> str | None:
+    """None (and an error logged) for a finished expert with no handle, which
+    shouldn't happen: handles are assigned when sign-up finishes."""
+    if expert.public_slug:
+        return get_settings().app.public_link(public_profile_path(expert.public_slug))
+    if expert.lifecycle != "onboarding":
+        logger.error("finished expert has no public handle", extra={"expert_id": str(expert.id)})
+    return None
 
 
 @router.get("/availability/setup", response_model=SetupOut)

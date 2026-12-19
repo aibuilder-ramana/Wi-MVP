@@ -23,6 +23,6 @@ and the gate in front of wi-expert. One folder per job.
 
 **User app** (site root): `/`, `/expert-chat?chat=<id>`, `/expert-signup`, `/connectors`, `/channels`, `/settings`, `/circle`.
 
-**Expert app** (`/experts`): `/chats`, `/chats/<id>`, `/twin` (+ `/knows`, `/rules`, `/source`), `/calendar` (+ `/availability`, `/google`, `/past`), `/consultation?id=`, `/me`, `/me/verify`, `/prices`, `/profile/edit`, `/settings`, `/p/<expert id>` (public page), `/legal/*`, `/demo-inbox`.
+**Expert app** (`/experts`): `/chats`, `/chats/<id>`, `/twin` (+ `/knows`, `/rules`, `/source`), `/calendar` (+ `/availability`, `/google`, `/past`), `/consultation?id=`, `/me`, `/me/verify`, `/prices`, `/profile/edit`, `/settings`, `/@<handle>` (public page), `/legal/*`, `/demo-inbox`.
 
 Old addresses move in one server redirect (`fronts/expert_app.py`); nothing redirects twice.

@@ -355,7 +355,7 @@ class ExpertOut(BaseModel):
     consents: list[ConsentOut]
     expertises: list[ExpertiseOut]
     linkedin_guesses: list[str] = Field(default_factory=list)   # v2, only while add_source
-    # The public page by name, /experts/p/<public_slug> (2026-12-18); None until signed up.
+    # The public page by handle, /experts/@<public_slug>; None until signed up.
     public_slug: str | None = None
     onboarding: OnboardingOut | None = None
 

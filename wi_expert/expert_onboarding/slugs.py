@@ -1,33 +1,28 @@
-"""An expert's public address by name (owner, 2026-12-18): /experts/p/gourav-singal. A name
-someone already has gets the next number: gourav-singal-2, gourav-singal-3. Set once, when the
-sign-up finishes; a later name change keeps it, so links already shared keep working."""
-import re
-import unicodedata
+"""Assign the bare handle used by ``/experts/@handle``, once, when sign-up
+finishes: the first free of name, name-2, name-3... (wi_common.expert_handles).
+Kept when the name changes later, so shared links keep working."""
 
-from sqlalchemy import select
+from sqlalchemy import exists, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from wi_common.db.models import Expert
+from wi_common.expert_handles import base_handle, handle_candidates
 
-MAX_LENGTH = 60
-
-
-def base_slug(first: str | None, last: str | None) -> str:
-    """"Gourav Singal" -> "gourav-singal"; accents dropped ("José" -> "jose"); "expert" when empty."""
-    text = unicodedata.normalize("NFKD", f"{first or ''} {last or ''}").encode("ascii", "ignore").decode()
-    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:MAX_LENGTH].strip("-") or "expert"
+# Every writer takes the same transaction-scoped lock, so two experts with the
+# same name finishing at once can't both pick it. Assignment is rare (once per
+# expert); the unique constraint on public_slug stays the final guard.
+_ALLOCATOR_LOCK = 8_947_321_009_119
 
 
 async def assign(session: AsyncSession, expert: Expert) -> str:
-    """The expert's slug, picking one the first time (the first free of base, base-2, ...)."""
     if expert.public_slug:
         return expert.public_slug
-    base = base_slug(expert.first_name, expert.last_name)
-    taken = set((await session.execute(
-        select(Expert.public_slug).where(Expert.public_slug.like(f"{base}%"), Expert.id != expert.id)
-    )).scalars())
-    slug, n = base, 2
-    while slug in taken:
-        slug, n = f"{base}-{n}", n + 1
-    expert.public_slug = slug
-    return slug
+    await session.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": _ALLOCATOR_LOCK})
+    for candidate in handle_candidates(base_handle(expert.first_name, expert.last_name)):
+        # One indexed equality check per candidate; usually only the first runs.
+        taken = await session.scalar(select(exists().where(Expert.public_slug == candidate, Expert.id != expert.id)))
+        if not taken:
+            expert.public_slug = candidate
+            await session.flush()
+            return candidate
+    raise RuntimeError("no public expert handle is available")

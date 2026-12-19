@@ -20,7 +20,7 @@ export type PublicExpert = {
   links: { url: string; label: string; title: string }[];
   open_times: OpenTime[]; open_minutes: number; timezone: string | null;
   open_times_by_length?: Record<string, OpenTime[]>;
-  public_url?: string; ask_me?: string | null; starter_questions?: string[];
+  public_url?: string | null; ask_me?: string | null; starter_questions?: string[];
 };
 
 const display = "font-display font-bold leading-[1.15] tracking-[-0.025em]";

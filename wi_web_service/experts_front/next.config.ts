@@ -20,6 +20,9 @@ const nextConfig: NextConfig = {
     allowedDevOrigins: ["127.0.0.1"],
     async rewrites() {
       return [
+        // `@` is a Next parallel-route marker on disk, so keep p/page.tsx as
+        // the implementation and expose the real public address through a rewrite.
+        { source: "/@:handle", destination: "/p" },
         // basePath: false - the API lives at the root, not under /experts.
         { source: "/api/:path*", destination: `${backendUrl}/api/:path*`, basePath: false },
         { source: "/auth/:path*", destination: `${backendUrl}/auth/:path*`, basePath: false },
