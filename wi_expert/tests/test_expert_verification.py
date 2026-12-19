@@ -313,3 +313,15 @@ def test_merging_a_new_slug_moves_its_experts(live_db, client, enabled, staff):
         [(expert_id, "maths_tutor"), (other_id, "maths_tutor")])
     assert client.put("/internal/taxonomy/expertises/math_tutor", headers=staff,
                       json={"status": "known"}).json()["detail"]["code"] == "merged"
+
+
+@requires_db
+def test_finishing_onboarding_writes_the_starter_questions_once(live_db, client, enabled, starter_model):
+    # Owner, 2026-12-19: written once when the expert finishes onboarding, never on a page view.
+    starter_model.reply = (["Which AI projects should we fund first?"], "which AI projects are worth funding")
+    signed, expert_id = _registered(live_db, client)
+    assert len(starter_model.calls) == 1
+    profile = live_db.sql("SELECT profile FROM experts WHERE id = :id", id=expert_id).scalar_one()
+    assert profile["card_ai"]["questions"] == ["Which AI projects should we fund first?"]
+    signed.post("/api/me/expert/complete")   # already finished: nothing written again
+    assert len(starter_model.calls) == 1

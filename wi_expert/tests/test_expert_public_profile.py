@@ -4,27 +4,13 @@ public profile, the expert's own links and a few open times."""
 import uuid
 
 import pytest
+from sqlalchemy import text
 
+from wi_common.db.session import db_manager
 from wi_expert.config import get_settings
 from wi_expert.expert_chats import starters
-from wi_expert.tests.support import client, live_db, requires_db  # noqa: F401 - fixtures
+from wi_expert.tests.support import client, live_db, requires_db, run  # noqa: F401 - fixtures
 from wi_expert.tests.test_expert_chats_open import _seed
-
-
-@pytest.fixture(autouse=True)
-def model(monkeypatch):
-    """Stands in for the model that writes the starter questions (starters.py): none by default."""
-    calls: list[str] = []
-    reply: dict = {"value": ([], None)}
-
-    async def write(user_id, profile):
-        calls.append(profile.name)
-        if isinstance(reply["value"], Exception):
-            raise reply["value"]
-        return reply["value"]
-
-    monkeypatch.setattr(starters, "_write", write)
-    return type("Model", (), {"calls": calls, "reply": reply})
 
 
 @pytest.fixture
@@ -115,8 +101,8 @@ def test_the_card_line_starters_full_address_and_times_per_call_length(live_db, 
     expert_id = _seed(live_db)
     live_db.sql("UPDATE experts SET public_slug = 'priya-sharma'")
     body = client.get(f"/api/public/experts/{expert_id}").json()
-    # Nothing saved: no line (the card says "Scan to ask me a question") and no list.
-    assert body["ask_me"] is None and body["starter_questions"] == []
+    # Nothing saved: questions built from the expert's own expertise, no model call.
+    assert body["starter_questions"] and body["ask_me"] == "anything"
     assert body["public_url"] == "https://beta.getwi.app/experts/p/priya-sharma"
     live_db.sql("""UPDATE experts SET profile = profile || '{"ask_me": "which AI projects are worth funding",
                    "starter_questions": ["Is my idea fundable?", " ", "How do I price a pilot?"]}'::jsonb""")
@@ -131,39 +117,75 @@ def test_the_card_line_starters_full_address_and_times_per_call_length(live_db, 
     assert body["open_times"] == body["open_times_by_length"][str(body["open_minutes"])]
 
 
-@requires_db
-def test_the_model_writes_the_starters_once_per_profile(live_db, client, chats_on, model):
-    # Owner, 2026-12-19: the questions come from the expert's profile, the ones that lead to a call.
-    expert_id = _seed(live_db)
-    model.reply["value"] = (["Which AI projects should we fund first?", "Is our data ready for AI?"],
-                            "which AI projects are worth funding")
-    body = client.get(f"/api/public/experts/{expert_id}").json()
-    assert body["starter_questions"] == ["Which AI projects should we fund first?", "Is our data ready for AI?"]
-    assert body["ask_me"] == "which AI projects are worth funding"
-    client.get(f"/api/public/experts/{expert_id}")
-    assert len(model.calls) == 1  # kept: later visits don't call the model
-    live_db.sql("UPDATE experts SET profile = profile || '{\"headline\": \"A new headline\"}'::jsonb")
-    client.get(f"/api/public/experts/{expert_id}")
-    assert len(model.calls) == 2  # a changed profile writes them again
-
-
-@requires_db
-def test_the_experts_own_questions_win_and_a_failure_is_not_retried_each_visit(live_db, client, chats_on, model):
-    expert_id = _seed(live_db)
-    model.reply["value"] = RuntimeError("provider down")
-    body = client.get(f"/api/public/experts/{expert_id}").json()
-    assert body["starter_questions"] == [] and body["ask_me"] is None
-    client.get(f"/api/public/experts/{expert_id}")
-    assert len(model.calls) == 1
-    live_db.sql("""UPDATE experts SET profile = profile || '{"ask_me": "about pilots",
-                   "starter_questions": ["Is my pilot priced right?"]}'::jsonb""")
-    body = client.get(f"/api/public/experts/{expert_id}").json()
-    assert body["starter_questions"] == ["Is my pilot priced right?"] and body["ask_me"] == "about pilots"
-
-
 def test_the_models_reply_is_cleaned():
     questions, ask = starters.clean({"questions": ["  Is our  data ready?", "is our data ready?", "Short",
                                                    "How should we hire our first ML engineer", "x" * 200],
                                      "ask_me": "Ask me Which AI projects are worth funding?"})
     assert questions == ["Is our data ready?", "How should we hire our first ML engineer?"]
     assert ask == "which AI projects are worth funding"
+
+
+@requires_db
+def test_a_page_view_never_calls_the_model(live_db, client, chats_on, starter_model):
+    # Owner, 2026-12-19: viewing a public page never costs a model call.
+    expert_id = _seed(live_db)
+    for _ in range(3):
+        assert client.get(f"/api/public/experts/{expert_id}").status_code == 200
+    assert starter_model.calls == []
+
+
+@requires_db
+def test_the_experts_own_then_the_models_then_the_fallback(live_db, client, chats_on):
+    expert_id = _seed(live_db)
+    live_db.sql("""UPDATE experts SET profile = profile || '{"card_ai": {"version": 1, "ask_me": "about pilots",
+                   "questions": ["Is our pilot priced right?", "Should we hire or outsource?"]}}'::jsonb""")
+    body = client.get(f"/api/public/experts/{expert_id}").json()
+    assert body["starter_questions"] == ["Is our pilot priced right?", "Should we hire or outsource?"]
+    assert body["ask_me"] == "about pilots"
+    live_db.sql("""UPDATE experts SET profile = profile || '{"starter_questions": ["My own question here?"],
+                   "ask_me": "my own line"}'::jsonb""")
+    body = client.get(f"/api/public/experts/{expert_id}").json()
+    assert body["starter_questions"] == ["My own question here?"] and body["ask_me"] == "my own line"
+    # A stray string where a list belongs is ignored, not read letter by letter.
+    live_db.sql("""UPDATE experts SET profile = profile || '{"starter_questions": "oops"}'::jsonb""")
+    assert client.get(f"/api/public/experts/{expert_id}").json()["starter_questions"][0] == "Is our pilot priced right?"
+
+
+@requires_db
+def test_writing_sets_only_the_questions_and_keeps_an_edit_made_meanwhile(live_db, starter_model, monkeypatch):
+    expert_id = _seed(live_db)
+
+    async def edit_while_writing(user_id, profile):
+        # The expert saves a new headline while the model is writing.
+        async with db_manager.session() as session:
+            await session.execute(text(
+                """UPDATE experts SET profile = profile || '{"headline": "Edited meanwhile"}'::jsonb"""))
+        return ["Which AI projects should we fund first?"], "which AI projects are worth funding"
+
+    monkeypatch.setattr(starters, "_model", edit_while_writing)
+    assert run(starters.write_for(expert_id)) is True
+    profile = live_db.sql("SELECT profile FROM experts WHERE id = :id", id=expert_id).scalar_one()
+    assert profile["headline"] == "Edited meanwhile"
+    assert profile["card_ai"]["questions"] == ["Which AI projects should we fund first?"]
+    assert profile["card_ai"]["version"] == starters.VERSION
+    assert not starters.needs_writing(profile)
+
+
+@requires_db
+def test_a_failed_write_retries_then_keeps_the_last_good_questions(live_db, starter_model):
+    expert_id = _seed(live_db)
+    live_db.sql("""UPDATE experts SET profile = profile || '{"card_ai": {"questions": ["Is our pilot priced right?"]}}'::jsonb""")
+    starter_model.reply = RuntimeError("provider down")
+    assert run(starters.write_for(expert_id)) is False
+    assert len(starter_model.calls) == starters.ATTEMPTS
+    profile = live_db.sql("SELECT profile FROM experts WHERE id = :id", id=expert_id).scalar_one()
+    assert profile["card_ai"]["questions"] == ["Is our pilot priced right?"]
+
+
+def test_the_fallback_comes_from_the_experts_own_expertise():
+    profile = type("P", (), {"expertises": [type("E", (), {"name": "Applied AI advisor"})(),
+                                            type("E", (), {"name": "Dog walker"})()]})()
+    questions, ask = starters.fallback(profile)
+    assert questions == ["I'd like an applied AI advisor's view on my situation. Where should we start?",
+                         "I'd like a dog walker's view on my situation. Where should we start?"]
+    assert ask == "anything"
