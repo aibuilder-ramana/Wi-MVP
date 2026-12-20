@@ -1,4 +1,4 @@
-"""The expert's public page (owner, 2026-12-17): beta.getwi.app/experts/p/<id>,
+"""The expert's public page: beta.getwi.app/experts/@<handle>,
 open to anyone with the link, no sign-in.
 
     GET /api/public/experts/{expert_id}   the public profile, the links the expert
@@ -11,6 +11,7 @@ email, phone, documents, consents or the calendar itself. The open times come
 from the expert's availability and Wi's bookings (not Google's busy times, which
 need a live call); the booking in the chat confirms the real time.
 """
+import logging
 import uuid
 from datetime import UTC, datetime
 from typing import Any
@@ -23,6 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from wi_common.db.models import Expert, ExpertAvailability, ExpertPhoto
 from wi_common.db.session import db_manager
+from wi_common.expert_handles import is_valid_handle, public_profile_path
 from wi_common.utils.timezones import valid_timezone
 from wi_expert.config import get_settings
 from wi_expert.expert_chats.starters import for_page as starters_for_page
@@ -32,6 +34,8 @@ from .consultation import _free_slots, slot_label
 from .deps import require_chats_enabled
 from .expert_profile import profile_of
 from .schemas import ExpertProfileOut
+
+logger = logging.getLogger("wi_expert.expert_chats.public_profile")
 
 router = APIRouter(tags=["expert-public"], dependencies=[Depends(require_chats_enabled)])
 
@@ -62,7 +66,7 @@ class PublicExpertOut(BaseModel):
     # The next open times for every call length the expert offers ("30" -> [...]).
     open_times_by_length: dict[str, list[OpenTime]] = {}
     # The page's full address, from PUBLIC_BASE_URL (the QR code on the Wi card opens it).
-    public_url: str = ""
+    public_url: str | None = None
     # The card's "Ask me ..." line and the page's starter questions: the expert's own,
     # else the model's (written at onboarding), else built from their expertise (starters.py).
     ask_me: str | None = None
@@ -70,13 +74,15 @@ class PublicExpertOut(BaseModel):
 
 
 async def expert_at(session: AsyncSession, address: str) -> Expert | None:
-    """The expert a public page's address names: by name (/experts/p/gourav-singal,
-    2026-12-18) or by id (links shared before)."""
+    """Resolve an internal API address by UUID or by case-insensitive handle."""
     try:
         return await session.get(Expert, uuid.UUID(address))
     except ValueError:
+        handle = address.lower()
+        if not is_valid_handle(handle):
+            return None
         return (await session.execute(
-            select(Expert).where(Expert.public_slug == address.lower()[:80])
+            select(Expert).where(Expert.public_slug == handle)
         )).scalar_one_or_none()
 
 
@@ -114,6 +120,15 @@ def _links(expert: Expert) -> list[PublicLink]:
     return ordered
 
 
+def _public_url(expert: Expert) -> str | None:
+    """None (and an error logged) if a finished expert has no handle: never a
+    UUID address, never an empty one."""
+    if expert.public_slug:
+        return get_settings().app.public_link(public_profile_path(expert.public_slug))
+    logger.error("public expert has no handle", extra={"expert_id": str(expert.id)})
+    return None
+
+
 @router.get("/api/public/experts/{expert_id}", response_model=PublicExpertOut)
 async def public_expert(expert_id: str) -> PublicExpertOut:
     async with db_manager.session() as session:
@@ -142,7 +157,7 @@ async def public_expert(expert_id: str) -> PublicExpertOut:
             id=str(expert.id), slug=expert.public_slug, profile=profile, links=_links(expert),
             open_times=by_length.get(str(minutes), []), open_minutes=minutes, timezone=zone,
             open_times_by_length=by_length,
-            public_url=get_settings().app.public_link(f"/experts/p/{expert.public_slug or expert.id}"),
+            public_url=_public_url(expert),
             ask_me=ask, starter_questions=starters,
         )
 

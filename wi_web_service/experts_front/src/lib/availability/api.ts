@@ -25,7 +25,7 @@ export interface Setup {
   openings: Opening[];
   offerings: { duration_minutes: number; price: string }[];
   google: GoogleStatus;
-  public_url: string;
+  public_url: string | null;
 }
 
 export interface Span { starts_at: string; ends_at: string }

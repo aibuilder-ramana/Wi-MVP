@@ -1,7 +1,7 @@
-"""An expert's public page as a link preview (owner, 2026-12-17: experts share
+"""An expert's public page as a link preview (experts share
 their Wi profile to market themselves).
 
-/experts/p/<id> is one exported page for every expert; the page itself loads
+/experts/@<handle> is one exported page for every expert; the page itself loads
 the profile in the browser, so a link pasted into WhatsApp, LinkedIn or X would
 only show "Wi Experts". Here the server puts the expert's own card into the
 page's head as it serves it: the title, a one-line description, the photo, the
@@ -11,18 +11,18 @@ it"); every other expert page stays noindex.
 
 Only what the public page shows (wi-expert's /api/public/experts/{id}): never
 an email, a phone or anything private. Every value is HTML-escaped. If the
-profile can't be read (unknown id, wi-expert down), the page is served as it
-is - the browser shows "This profile isn't available" itself.
+expert doesn't exist, the route is a 404; if wi-expert can't answer, the page
+is served without the card.
 """
 import logging
 import re
-import uuid
 from html import escape
 from pathlib import Path
 from typing import Any
 
 import httpx
 
+from wi_common.expert_handles import is_valid_handle, public_profile_path
 from wi_common.security.service_auth import service_headers
 from wi_web_service.config import get_settings
 from wi_web_service.experts.gate.proxy import CONNECT_SECONDS, get_client
@@ -39,35 +39,39 @@ def _site() -> str:
     return get_settings().mcp.public_url.rstrip("/")
 
 
-# The page's address: an expert id, or the name the expert's page goes by (2026-12-18).
-_SLUG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
+class Unavailable(Exception):
+    """wi-expert couldn't answer (timeout, connection, 5xx, bad body): not the
+    same as an expert who doesn't exist, so never a 404 for the visitor."""
 
 
-def _address(expert_id: str) -> bool:
-    try:
-        uuid.UUID(expert_id)
-        return True
-    except ValueError:
-        return len(expert_id) <= 80 and _SLUG.fullmatch(expert_id) is not None  # noqa: PLR2004
-
-
-async def _profile(expert_id: str) -> dict[str, Any] | None:
-    """The public page's data ({id, slug, profile, ...}), or None."""
-    if not _address(expert_id):
+async def lookup(handle: str) -> dict[str, Any] | None:
+    """The public page's data ({id, slug, profile, ...}) for a handle; None if
+    there is no such expert. Raises Unavailable when wi-expert can't say."""
+    if not is_valid_handle(handle):
         return None
     try:
-        response = await get_client().get(f"/api/public/experts/{expert_id}", headers=service_headers(),
+        response = await get_client().get(f"/api/public/experts/{handle}", headers=service_headers(),
                                           timeout=_TIMEOUT)
     except httpx.HTTPError as error:
-        logger.warning("public profile unavailable for a preview", extra={"error": type(error).__name__})
+        logger.warning("public profile unavailable", extra={"error": type(error).__name__})
+        raise Unavailable from error
+    if response.status_code == 404:  # noqa: PLR2004
         return None
-    if response.status_code != 200:
-        return None
-    data = response.json()
-    return data if isinstance(data, dict) and isinstance(data.get("profile"), dict) else None
+    if response.status_code != 200:  # noqa: PLR2004
+        logger.warning("public profile unavailable", extra={"status": response.status_code})
+        raise Unavailable
+    try:
+        data = response.json()
+    except ValueError as error:
+        logger.warning("public profile unavailable", extra={"error": "bad_json"})
+        raise Unavailable from error
+    if not (isinstance(data, dict) and isinstance(data.get("profile"), dict)):
+        logger.warning("public profile unavailable", extra={"error": "bad_shape"})
+        raise Unavailable
+    return data
 
 
-def card(expert_id: str, profile: dict[str, Any]) -> tuple[str, str, str]:
+def card(profile: dict[str, Any]) -> tuple[str, str, str]:
     """(title, description, image URL) for one expert."""
     name = str(profile.get("name") or "A Wi expert")
     headline = str(profile.get("headline") or "")
@@ -85,9 +89,9 @@ def card(expert_id: str, profile: dict[str, Any]) -> tuple[str, str, str]:
     return title[:120], description[:200], image
 
 
-def with_card(html: str, expert_id: str, profile: dict[str, Any]) -> str:
-    title, description, image = card(expert_id, profile)
-    url = f"{_site()}/experts/p/{expert_id}"
+def with_card(html: str, handle: str, profile: dict[str, Any]) -> str:
+    title, description, image = card(profile)
+    url = f"{_site()}{public_profile_path(handle)}"
     t, d, i, u = escape(title), escape(description), escape(image), escape(url)
     html = _TITLE.sub(f"<title>{t}</title>", html, count=1)
     html = _DESCRIPTION.sub(f'<meta name="description" content="{d}"/>', html, count=1)
@@ -108,10 +112,20 @@ def with_card(html: str, expert_id: str, profile: dict[str, Any]) -> str:
     return html.replace("</head>", tags + "</head>", 1)
 
 
-async def public_page(file: Path, expert_id: str) -> str | None:
-    """The page with this expert's card in its head, or None to serve it as it is."""
-    data = await _profile(expert_id)
+async def public_page(file: Path, handle: str) -> str | None:
+    """The page with this expert's card in its head; None for a 404 (no such
+    expert). When wi-expert can't answer, the page as it is, without the card:
+    the browser loads the profile itself, and a shared link never 404s
+    because of a deploy or a blip."""
+    page = file.read_text(encoding="utf-8")
+    try:
+        data = await lookup(handle)
+    except Unavailable:
+        return page
     if data is None:
         return None
-    # The canonical address is the name one, when the expert has it (old id links point to it).
-    return with_card(file.read_text(encoding="utf-8"), str(data.get("slug") or expert_id), data["profile"])
+    canonical = str(data.get("slug") or "").lower()
+    if not is_valid_handle(canonical):
+        logger.error("public expert has no valid handle", extra={"expert_id": str(data.get("id"))})
+        return page
+    return with_card(page, canonical, data["profile"])

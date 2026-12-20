@@ -96,15 +96,16 @@ export function AvailabilitySetup({ initial }: { initial: Setup }) {
                 : "The call appears in your Wi Calendar. Connect Google Calendar to add it there with a Meet link."}
             </p>
           </section>
-          <section className={CARD}>
+          {/* No address (shouldn't happen once signed up): no empty link to copy. */}
+          {setup.public_url && <section className={CARD}>
             <h2 className="label m-0 text-ink">Share your public page</h2>
             <p className="m-0 text-[14px] text-text-secondary">People see your profile and prices, and can book one of your open times.</p>
             <div className="truncate rounded-lg border border-border-subtle bg-surface-subtle px-3 py-2 text-[13px] text-ink">{setup.public_url.replace(/^https?:\/\//, "")}</div>
             <div className="grid grid-cols-2 gap-2">
-              <Button size="compact" onClick={() => void navigator.clipboard.writeText(setup.public_url).then(() => setCopied(true)).catch(() => {})}>{copied ? "Copied" : "Copy link"}</Button>
+              <Button size="compact" onClick={() => void navigator.clipboard.writeText(setup.public_url ?? "").then(() => setCopied(true)).catch(() => {})}>{copied ? "Copied" : "Copy link"}</Button>
               <Button size="compact" variant="secondary" href={setup.public_url} external>View page</Button>
             </div>
-          </section>
+          </section>}
         </div>
       </Screen>
     );

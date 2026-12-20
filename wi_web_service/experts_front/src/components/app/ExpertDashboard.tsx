@@ -87,7 +87,7 @@ export function ExpertDashboard({ expert, verified }: {
         <div className="flex flex-col gap-5 lg:gap-6">
           {expert.features.calendar && <AvailabilityCard />}
 
-          {expert.lifecycle !== "onboarding" && <PublicPage id={expert.public_slug || expert.id} first={first} />}
+          {expert.lifecycle !== "onboarding" && expert.public_slug && <PublicPage handle={expert.public_slug} first={first} />}
 
         </div>
       </div>
@@ -97,10 +97,10 @@ export function ExpertDashboard({ expert, verified }: {
 
 type Step = { icon: ReactNode; title: string; detail: string; href: string; done: boolean };
 
-/** "Your public page" (owner, 2026-12-17: experts market their Wi profile): the link anyone can
- *  open (/experts/p/<id>), the chat link that opens the question box (?do=chat), and one-tap
+/** "Your public page": the link anyone can open (/experts/@<handle>), the chat
+ *  link that opens the question box (?do=chat), and one-tap
  *  sharing. A shared link shows the expert's card in WhatsApp, LinkedIn and X (expert_share.py). */
-function PublicPage({ id }: { id: string; first?: string }) {
+function PublicPage({ handle }: { handle: string; first?: string }) {
   const [copied, setCopied] = useState<"page" | "chat" | null>(null);
   const [origin, setOrigin] = useState("");
   const [canShare, setCanShare] = useState(false);
@@ -111,7 +111,7 @@ function PublicPage({ id }: { id: string; first?: string }) {
     }, 0);
     return () => window.clearTimeout(later);
   }, []);
-  const page = `${origin}/experts/p/${id}`;
+  const page = `${origin}/experts/@${handle}`;
   const chat = `${page}?do=chat`;
   const pitch = "Have a question? Chat with me or book a call on Wi:";
   const copy = async (what: "page" | "chat") => {

@@ -17,6 +17,7 @@ from urllib.parse import quote, urlencode
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 
+from wi_common.expert_handles import handle_from_route_segment
 from wi_web_service.config import get_settings
 
 # Python's mimetypes doesn't know every asset Next can emit; register the
@@ -102,8 +103,8 @@ def _serve(path: str, root: Path | None = None) -> Response:
     return FileResponse(file, headers=_headers(file, root))
 
 
-# One page for every id (the export is static; the page reads the id from the address).
-_ONE_PAGE_FOR_EVERY_ID = {"p", "chats"}
+# One exported chat page for every id (the page reads the id from the address).
+_ONE_PAGE_FOR_EVERY_ID = {"chats"}
 
 
 def _moved(path: str, request: Request) -> str | None:
@@ -133,15 +134,23 @@ async def expert_front_path(path: str, request: Request) -> Response:
     moved = _moved(path, request)
     if moved is not None:
         return RedirectResponse(moved, status_code=302)
-    # /experts/p/<expert id> (the public page) and /experts/chats/<chat id>.
+    # The public page: /experts/@handle (one trailing slash accepted).
+    if path.startswith("@"):
+        handle = handle_from_route_segment(path)
+        file = _resolve("p") if handle is not None else None
+        if handle is None or file is None:
+            return _not_found()
+        from wi_web_service.fronts.expert_share import public_page
+
+        html = await public_page(file, handle)
+        return HTMLResponse(html, headers=_headers(file)) if html is not None else _not_found()
+    # The old /experts/p/... addresses are gone, no redirect (owner, 2026-12-19).
+    if path == "p" or path == "p.html" or path.startswith("p/"):
+        return _not_found()
+
+    # /experts/chats/<chat id> remains one exported page for every chat.
     parts = path.strip("/").split("/")
     if len(parts) == 2 and parts[0] in _ONE_PAGE_FOR_EVERY_ID and parts[1] and "." not in parts[1]:  # noqa: PLR2004
-        if parts[0] == "p" and (file := _resolve("p")) is not None:
-            # The expert's own card for link previews (expert_share.py).
-            from wi_web_service.fronts.expert_share import public_page
-
-            html = await public_page(file, parts[1])
-            if html is not None:
-                return HTMLResponse(html, headers=_headers(file))
         return _serve(parts[0])
     return _serve(path)
+

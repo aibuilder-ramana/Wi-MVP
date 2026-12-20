@@ -1,8 +1,7 @@
 "use client";
-// An expert's public page (owner, 2026-12-17): /experts/p/<name, e.g. gourav-singal> (or an old
-// /experts/p/<expert id> link), open to
-// anyone with the link, no sign-in to read it. The server serves this one page
-// for every id (wi_web_service/expert_front.py); the id comes from the address.
+// An expert's public page: /experts/@<handle>, e.g. /experts/@gourav-singal.
+// Anyone with the link can read it without signing in. The server maps every
+// valid handle to this static export; the bare handle comes from the address.
 //
 //   Desktop: the profile on the left (who, about, expertise, links, how it
 //   works); a sticky card on the right with the prices, the next open times,
@@ -19,10 +18,16 @@ import { type PublicExpert } from "@/components/public/DesktopProfile";
 import { ExpertPage } from "@/components/public/ExpertPage";
 
 
-/** The id in /experts/p/<id> (or ?id=, for a local preview). */
-function idFromAddress(): string {
-  const match = window.location.pathname.match(/\/p\/([^/?#]+)/);
-  return decodeURIComponent(match?.[1] ?? new URLSearchParams(window.location.search).get("id") ?? "");
+/** The lowercase bare handle in /experts/@<handle> (one trailing slash accepted). */
+function handleFromAddress(): string {
+  const match = window.location.pathname.match(/^\/experts\/@([^/]+)\/?$/);
+  if (!match) return "";
+  try {
+    const handle = decodeURIComponent(match[1]).toLowerCase();
+    return /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(handle) && handle.length <= 80 ? handle : "";
+  } catch {
+    return "";
+  }
 }
 
 export default function PublicExpertPage() {
@@ -31,7 +36,7 @@ export default function PublicExpertPage() {
   const [missing, setMissing] = useState(false);
 
   useEffect(() => {
-    const found = idFromAddress();
+    const found = handleFromAddress();
     const later = window.setTimeout(() => setId(found), 0);
     if (!found) {
       window.clearTimeout(later);

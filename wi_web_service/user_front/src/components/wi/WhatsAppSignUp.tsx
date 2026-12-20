@@ -102,7 +102,7 @@ export function WhatsAppSignUp({ autoFocus = false, onSignedIn }: {
       return;
     }
     // Signed in: the chat opens again as the account (read once, with the free chat in it),
-    // or the expert's public page they came from (?next=/experts/p/..., owner 2026-12-17).
+    // or the expert's public page they came from (?next=/experts/@...).
     window.location.assign(nextAfterSignUp());   // a full load: the new session cookie
   };
 
@@ -184,7 +184,7 @@ export function SignUpTerms() {
  *  Only these paths of this site: never another site, never `//` or `..`. */
 export function nextAfterSignUp(): string {
   const next = new URLSearchParams(window.location.search).get("next") ?? "";
-  const expertApp = /^\/experts\/[A-Za-z0-9/_?=&%.-]*$/.test(next);
+  const expertApp = /^\/experts\/[A-Za-z0-9@/_?=&%.-]*$/.test(next);
   const expertChat = /^\/expert-chat\?expert=[A-Za-z0-9_%.-]+(&book=1)?$/.test(next);
   const safe = (expertApp || expertChat) && !next.includes("//") && !next.includes("..");
   return safe ? next : "/";
@@ -193,7 +193,7 @@ export function nextAfterSignUp(): string {
 /** Closed without signing up: back to the page that sent them (an expert's public page). */
 function pageBeforeSignUp(next: string): string {
   const chat = /^\/expert-chat\?expert=([A-Za-z0-9_%.-]+)/.exec(next);
-  return chat ? `/experts/p/${chat[1]}` : next.replace(/\?do=.*$/, "");
+  return chat ? `/experts/@${chat[1]}` : next.replace(/\?do=.*$/, "");
 }
 
 /** The sign-up dialog, opened by openSignUp() or a page address with ?signup. */
