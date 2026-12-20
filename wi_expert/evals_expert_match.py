@@ -17,7 +17,8 @@ and, when set, at least `min_fit`. It reports wrong cards (a card for an
 expert not in `acceptable`) apart from missed cards (no card where NONE isn't
 acceptable): a wrong card costs the user's trust, a missed one costs a
 booking. Precision first (owner, 2026-12-20): the target is zero wrong cards.
-Each case prints the model's whole ranking. Cases whose pick changes between
+Each case prints the ranking left after the evidence check
+(match_evidence.py) and how many experts that check dropped. Cases whose pick changes between
 runs are listed as harmful (a run was wrong or missed) or benign (every pick
 was acceptable). Prints only case names, picks and scores; questions stay in
 this file. Record each run in docs/matching/MATCHER_EVAL_RESULTS.md.
@@ -364,7 +365,8 @@ async def run(runs: int, usage_as: str | None) -> int:
             tally[f"{case.group}:{kind}"] += 1
             picks.append(slug)
             ranking = ", ".join(f"{by_slug.get(candidates[i - 1].expert.id)} {fit:.2f}" for i, fit in found.ranked)
-            print(f"{kind.upper():6} {case.group:17} {case.name:28} -> {slug}   [{ranking or 'nobody ranked'}]")
+            dropped = f"  (dropped without evidence: {found.dropped})" if found.dropped else ""
+            print(f"{kind.upper():6} {case.group:17} {case.name:28} -> {slug}   [{ranking or 'nobody ranked'}]{dropped}")
         if len(set(picks)) > 1:
             (harmful if failed else benign).append(f"{case.name} ({', '.join(picks)})")
     await db_manager.engine.dispose()

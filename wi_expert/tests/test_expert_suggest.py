@@ -221,14 +221,15 @@ def test_a_new_card_in_a_chat_already_going_waits_too_then_is_answered(live_db, 
     assert started == [chat.id]                     # answered like any message once the person is there
 
 
-def _candidate(n, dummy=False):
+def _candidate(n, dummy=False, about=None, document=None):
     from types import SimpleNamespace
 
     from wi_expert.expert_chats.schemas import Avatar, ExpertProfileOut
     profile = ExpertProfileOut(first_name=f"E{n}", name=f"Expert {n}", headline=None, city=None, years_experience=None,
-                               about=None, avatar=Avatar(url=None, initials="E"),
+                               about=about, avatar=Avatar(url=None, initials="E"),
                                verified=False, expertises=[], offerings=[])
-    return suggest.Candidate(SimpleNamespace(id=uuid.UUID(int=n), is_dummy=dummy), profile)  # type: ignore[arg-type]
+    return suggest.Candidate(SimpleNamespace(id=uuid.UUID(int=n), is_dummy=dummy), profile,  # type: ignore[arg-type]
+                             document)
 
 
 def test_the_ranking_is_cleaned_and_a_real_expert_beats_a_demo_one():
@@ -251,15 +252,47 @@ def test_the_ranking_is_cleaned_and_a_real_expert_beats_a_demo_one():
     assert suggest._ranked({"ranked": [{"pick": "x"}]}, 3) == [] and suggest._ranked("junk", 3) == []
 
 
-async def test_the_model_ranking_becomes_the_pick(monkeypatch):
+def _model_says(monkeypatch, reply):
     import json as json_
+    prompts = []
 
-    async def answer(*_a, **_k):
-        return json_.dumps({"ranked": [{"pick": 2, "fit": 0.82, "reason": "Fits."}]})
+    async def answer(_client, _system, prompt, *_a, **_k):
+        prompts.append(prompt)
+        return json_.dumps(reply)
     monkeypatch.setattr(suggest, "_client", lambda _user_id: None)
     monkeypatch.setattr(suggest, "acomplete", answer)
-    found = await REAL_PICK("q", "a", [_candidate(1), _candidate(2)], user_id=uuid.uuid4())
+    return prompts
+
+
+async def test_the_model_ranking_becomes_the_pick_when_its_quotes_hold(monkeypatch):
+    _model_says(monkeypatch, {"needs": ["dog not eating"], "ranked": [
+        {"pick": 2, "fit": 0.82, "reason": "Fits.", "evidence": [{"need": 1, "quote": "dogs that stop eating"}]}]})
+    found = await REAL_PICK("q", "a", [_candidate(1), _candidate(2, about="Helps with dogs that stop eating.")],
+                            user_id=uuid.uuid4())
     assert found == suggest.Pick(2, "Fits.", 0.82)
+
+
+async def test_an_expert_without_evidence_for_every_need_is_dropped(monkeypatch):
+    # The fintech case (owner, 2026-12-20): AI agents in production, at a fintech. One expert has
+    # both in their own words; the other only the agents, so the model can't quote "fintech" for them.
+    agents_only = _candidate(1, about="Makes AI coding agents reliable in production.")
+    both = _candidate(2, about="Applied AI and enterprise platforms across capital markets and fintech.")
+    prompts = _model_says(monkeypatch, {"needs": ["production LLM agents", "fintech"], "ranked": [
+        {"pick": 1, "fit": 0.94, "reason": "Agents.", "evidence": [
+            {"need": 1, "quote": "AI coding agents reliable in production"},
+            {"need": 2, "quote": "fintech experience"}]},                         # not in their text
+        {"pick": 2, "fit": 0.88, "reason": "Both.", "evidence": [
+            {"need": 1, "quote": "Applied AI"}, {"need": 2, "quote": "capital markets and fintech"}]}]})
+    found = await REAL_PICK("q", "a", [agents_only, both], user_id=uuid.uuid4())
+    assert (found.index, found.ranked, found.dropped) == (2, ((2, 0.88),), 1)
+    # The model saw exactly the text the quotes are checked against.
+    assert agents_only.match_text in prompts[0] and both.match_text in prompts[0]
+
+
+async def test_no_needs_or_the_old_answer_shape_is_no_card(monkeypatch):
+    # Precision first: an answer without needs or evidence can't show a card.
+    _model_says(monkeypatch, {"ranked": [{"pick": 1, "fit": 0.9, "reason": "Fits."}]})
+    assert await REAL_PICK("q", "a", [_candidate(1, about="Dogs.")], user_id=uuid.uuid4()) == suggest.NONE
 
 
 @requires_db
