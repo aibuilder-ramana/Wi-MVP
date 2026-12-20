@@ -383,3 +383,24 @@ def test_default_hours_use_the_experts_own_zone_else_their_markets():
     assert default_hours.zone_for(None, "IN") == "Asia/Kolkata"
     assert default_hours.zone_for("Not/AZone", "US") == "America/New_York"
     assert default_hours.zone_for(None, None) == "UTC"
+
+
+def test_an_empty_expert_model_stops_the_service_outside_development(monkeypatch):
+    # Owner, 2026-12-20: two matches silently fell back to gpt-4o at ~70x the cost.
+    import pytest
+
+    from wi_expert.config import AppConfig, Settings, SigningConfig
+
+    def settings() -> Settings:   # the sections are built at import: build them again with this env
+        return Settings(app=AppConfig(), signing=SigningConfig())
+
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("EXPERT_SIGNING_KEY", "a-real-secret-for-this-test-only-0123456789")
+    monkeypatch.setenv("EXPERT_LLM_MODEL", "  ")
+    with pytest.raises(RuntimeError, match="EXPERT_LLM_MODEL"):
+        settings()
+    monkeypatch.setenv("EXPERT_LLM_MODEL", "gpt-6-luna")
+    assert settings().app.expert_llm_model == "gpt-6-luna"
+    monkeypatch.setenv("APP_ENV", "development")
+    monkeypatch.setenv("EXPERT_LLM_MODEL", "")
+    assert settings().app.expert_llm_model == ""                       # local runs may leave it empty
