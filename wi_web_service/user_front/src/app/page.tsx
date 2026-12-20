@@ -30,7 +30,7 @@ import { buttonPrimary, buttonSecondary } from "@/components/wi/parts";
 import { useWaiting } from "@/components/wi/WaitingContext";
 import { ApiError } from "@/lib/api/client";
 import { getWiHistory, replayAfterConnect, sendToWi, type ChatMe, type ExpertCard, type WiButton } from "@/lib/api/wi";
-import { BookingSheet } from "@/components/wi/BookingSheet";
+import { BookingSheet, timeLabel } from "@/components/wi/BookingSheet";
 import { SIGN_UP_BUTTON_ID, SignUpTerms, WhatsAppSignUp, openSignUp } from "@/components/wi/WhatsAppSignUp";
 import { EXPERT_CHATS_CHANGED, expertChatHref } from "@/lib/api/experts";
 import { isMember, useChatter } from "@/components/wi/ChatterContext";
@@ -730,7 +730,9 @@ function CopyButton({ text }: { text: string }) {
 function ExpertMatch({ card, member, question }: { card: ExpertCard; member: boolean; question: string }) {
   const href = card.chat_id ? expertChatHref(card.chat_id) : "/";
   const [booking, setBooking] = useState(false);
-  const [booked, setBooked] = useState<{ chatId: string; label: string } | null>(null);
+  // Booked from this card: kept with the card, so a reload still shows it.
+  const [booked, setBooked] = useState<{ chatId: string; label: string } | null>(
+    card.booked_starts_at && card.chat_id ? { chatId: card.chat_id, label: timeLabel(card.booked_starts_at) } : null);
   // A visitor signs up first (WhatsApp); the card and its chat stay with them.
   const ask = member ? undefined : (event: React.MouseEvent) => { event.preventDefault(); openSignUp(); };
   return (

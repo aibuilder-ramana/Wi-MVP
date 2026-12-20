@@ -21,6 +21,7 @@ import json
 import logging
 import uuid
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
 from fastapi import APIRouter
@@ -31,7 +32,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from llm_gateway.clients import LLMClient, acomplete, build_client
 from llm_gateway.usage import Feature, LLMUsage
 from wi_common.config import get_settings as get_data_access_settings
-from wi_common.db.models import Expert, ExpertChat, ExpertSuggestion, User
+from wi_common.db.models import Expert, ExpertChat, ExpertConsultation, ExpertSuggestion, User
 from wi_common.db.session import db_manager
 from wi_common.security.gate import (
     EXPERT_SUGGEST_PATH,
@@ -184,12 +185,14 @@ async def _candidates(session: AsyncSession, user: User) -> list[Candidate]:
     return [Candidate(expert, await profile_of(session, expert)) for expert in experts]
 
 
-def _card(c: Candidate, reason: str, digest: str, chat_id: uuid.UUID | None = None) -> ExpertCard:
+def _card(c: Candidate, reason: str, digest: str, chat_id: uuid.UUID | None = None,
+          booked_starts_at: datetime | None = None) -> ExpertCard:
     first = c.profile.offerings[0] if c.profile.offerings else None
     return ExpertCard(
         expert_id=c.expert.id, name=c.profile.name, first_name=c.profile.first_name, headline=c.profile.headline,
         initials=c.profile.avatar.initials, reason=reason, price=first.price if first else None,
         duration_minutes=first.duration_minutes if first else None, answer_digest=digest, chat_id=chat_id,
+        booked_starts_at=booked_starts_at,
     )
 
 
@@ -245,5 +248,18 @@ async def suggestions(user: User = CurrentUser) -> ExpertCards:
         chats = {expert_id: chat_id for expert_id, chat_id in (await session.execute(
             select(ExpertChat.expert_id, ExpertChat.id).where(ExpertChat.user_id == user.id)
         )).all()}
-    return ExpertCards(cards=[_card(listed[r.expert_id], r.reason, r.answer_digest, chats.get(r.expert_id))
+        # Calls booked in those chats (newest first), for the cards' "Booked" (owner, 2026-12-19).
+        calls = (await session.execute(
+            select(ExpertConsultation.chat_id, ExpertConsultation.starts_at, ExpertConsultation.created_at)
+            .where(ExpertConsultation.user_id == user.id, ExpertConsultation.status == "booked",
+                   ExpertConsultation.chat_id.in_(list(chats.values()) or [uuid.UUID(int=0)]))
+            .order_by(ExpertConsultation.created_at.desc())
+        )).all()
+
+    def booked(row: ExpertSuggestion) -> datetime | None:
+        """The newest call booked in this card's chat after the card was shown."""
+        chat_id = chats.get(row.expert_id)
+        return next((starts for chat, starts, made in calls if chat == chat_id and made >= row.created_at), None)
+
+    return ExpertCards(cards=[_card(listed[r.expert_id], r.reason, r.answer_digest, chats.get(r.expert_id), booked(r))
                               for r in rows if r.expert_id in listed])

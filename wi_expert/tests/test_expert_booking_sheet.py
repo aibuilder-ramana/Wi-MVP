@@ -7,7 +7,7 @@ import pytest
 from sqlalchemy import select
 
 from wi_common.db.models import ExpertAvailability, ExpertChat, ExpertChatMessage, ExpertConsultation
-from wi_common.security.gate import EXPERT_SUGGEST_PATH
+from wi_common.security.gate import EXPERT_SUGGEST_PATH, EXPERT_SUGGESTIONS_PATH
 from wi_expert.config import get_settings
 from wi_expert.expert_chats import twin
 from wi_expert.tests.support import client, live_db, requires_db  # noqa: F401 - fixtures
@@ -77,3 +77,19 @@ def test_a_time_that_is_not_free_or_a_length_not_offered_is_refused(live_db, cli
                        json={"duration_minutes": 45, "starts_at": _first_free(client, expert_id),
                              "note": NOTE}).status_code == 422
     assert live_db.scalars(select(ExpertConsultation)) == [] and live_db.scalars(select(ExpertChat)) == []
+
+
+@requires_db
+def test_the_card_still_says_booked_after_a_reload(live_db, client, bookable, monkeypatch):  # noqa: F811
+    expert_id, _ = bookable
+    _picks(monkeypatch, 1)
+    client.post(EXPERT_SUGGEST_PATH, json=ASKED)
+    card, = client.get(EXPERT_SUGGESTIONS_PATH).json()["cards"]
+    assert card["booked_starts_at"] is None
+    starts_at = _first_free(client, expert_id)
+    client.post(f"/api/experts/{expert_id}/book", json={"duration_minutes": 30, "starts_at": starts_at, "note": NOTE})
+    card, = client.get(EXPERT_SUGGESTIONS_PATH).json()["cards"]
+    assert datetime.fromisoformat(card["booked_starts_at"]) == datetime.fromisoformat(starts_at)
+    live_db.sql("UPDATE expert_consultations SET status = 'canceled'")       # canceled: Book again
+    card, = client.get(EXPERT_SUGGESTIONS_PATH).json()["cards"]
+    assert card["booked_starts_at"] is None

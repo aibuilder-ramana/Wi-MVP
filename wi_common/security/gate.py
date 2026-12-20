@@ -7,6 +7,7 @@ with a valid token. Both sides import the names from here so they cannot
 drift apart.
 """
 import uuid
+from datetime import datetime
 
 from pydantic import BaseModel, Field
 
@@ -89,6 +90,9 @@ class ExpertCard(BaseModel):
     # The user's chat with this expert: opened by the recommendation itself
     # (one chat per user and expert; a second problem joins the same chat).
     chat_id: uuid.UUID | None = None
+    # A call booked from this card (the booking sheet, owner 2026-12-19): its start,
+    # so the card still says "Booked" after a reload. None: not booked (or canceled).
+    booked_starts_at: datetime | None = None
 
 
 class ExpertCards(BaseModel):

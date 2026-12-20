@@ -16,7 +16,7 @@ import {
   getBookableExpert,
 } from "@/lib/api/experts";
 
-const timeLabel = (iso: string) =>
+export const timeLabel = (iso: string) =>
   new Date(iso).toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 
 export function BookingSheet({ expertId, name, question, fallbackHref, onBooked, onClose }: {
