@@ -27,8 +27,7 @@ from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends
 from pydantic import AwareDatetime, BaseModel, Field
-from sqlalchemy import delete, func, select
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy import delete, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from wi_common.db.models import Expert, ExpertChatMessage, ExpertConsultation, ExpertOffering, ExpertSuggestion, User
@@ -91,14 +90,13 @@ def _out(c: ExpertConsultation) -> BookOut:
                    duration_minutes=c.duration_minutes)
 
 
-async def _already(user: User, key: str | None) -> BookOut | None:
+async def _existing(session: AsyncSession, user: User, key: str | None) -> BookOut | None:
     """The booking this key already made, if any (a retried request)."""
     if key is None:
         return None
-    async with db_manager.session() as session:
-        found = (await session.execute(select(ExpertConsultation).where(
-            ExpertConsultation.user_id == user.id, ExpertConsultation.booking_key == key))).scalar_one_or_none()
-        return _out(found) if found is not None else None
+    found = (await session.execute(select(ExpertConsultation).where(
+        ExpertConsultation.user_id == user.id, ExpertConsultation.booking_key == key))).scalar_one_or_none()
+    return _out(found) if found is not None else None
 
 
 async def _google_busy(expert_id: uuid.UUID) -> list[Interval]:
@@ -146,12 +144,18 @@ async def book(expert_id: str, body: BookIn, user: User = CurrentUser) -> BookOu
         expert_uuid = uuid.UUID(expert_id)
     except ValueError:
         fail(404, "expert_not_found")
-    if (done := await _already(user, body.booking_key)) is not None:
-        return done
     starts_at = body.starts_at.astimezone(UTC)
     google_busy = await _google_busy(expert_uuid)
     now = datetime.now(UTC)
     async with db_manager.session() as session:
+        # One booking at a time per user and expert (Codex review, 2026-12-20): the key,
+        # the card and the limit below are checked and the call booked under this lock,
+        # so parallel requests can't both pass. Not the chat or expert row: the chat's own
+        # time picker locks those in the other order.
+        await session.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:k, 0))"),
+                              {"k": f"book:{user.id}:{expert_uuid}"})
+        if (done := await _existing(session, user, body.booking_key)) is not None:
+            return done
         offered = await session.scalar(select(ExpertOffering.id).where(
             ExpertOffering.expert_id == expert_uuid, ExpertOffering.duration_minutes == body.duration_minutes))
         if offered is None:
@@ -161,6 +165,13 @@ async def book(expert_id: str, body: BookIn, user: User = CurrentUser) -> BookOu
             card = await session.get(ExpertSuggestion, body.suggestion_id)
             if card is None or card.user_id != user.id or card.expert_id != expert_uuid:
                 fail(404, "suggestion_not_found")
+            # One call per card: booking from it again (a reopened sheet, a lost response)
+            # returns the call it already booked.
+            booked = (await session.execute(select(ExpertConsultation).where(
+                ExpertConsultation.suggestion_id == card.id, ExpertConsultation.status == "booked")
+                .limit(1))).scalar_one_or_none()
+            if booked is not None:
+                return _out(booked)
         upcoming = await session.scalar(select(func.count()).select_from(ExpertConsultation).where(
             ExpertConsultation.user_id == user.id, ExpertConsultation.expert_id == expert_uuid,
             ExpertConsultation.status == "booked", ExpertConsultation.starts_at > now))
@@ -194,14 +205,7 @@ async def book(expert_id: str, body: BookIn, user: User = CurrentUser) -> BookOu
         if outcome.consultation is not None:
             outcome.consultation.suggestion_id = card.id if card is not None else None
             outcome.consultation.booking_key = body.booking_key
-            try:
-                await session.flush()
-            except IntegrityError:
-                # The same key won in a parallel request: that booking stands.
-                await session.rollback()
-                if (done := await _already(user, body.booking_key)) is not None:
-                    return done
-                raise
+            await session.flush()
         saved = [note, outcome.slots, outcome.booked]
         out = BookOut(chat_id=str(chat.id), starts_at=starts_at.isoformat(), duration_minutes=body.duration_minutes,
                       consultation_id=str(outcome.consultation.id) if outcome.consultation else None)

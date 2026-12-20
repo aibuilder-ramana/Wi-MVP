@@ -248,11 +248,13 @@ async def get_messages(request: Request, conversation: uuid.UUID | None = None) 
     path = f"messages/{user.id}" + (f"?chat={conversation}" if conversation else "")
     history = await _call("GET", path, READ_TIMEOUT_SECONDS)
     history["messages"] = _fold_notes(list(history.get("messages") or []))
-    cards = await expert_cards.cards_by_digest(user.id)
-    if cards:
-        for message in history.get("messages") or []:
-            if message.get("role") == "wi" and (card := cards.get(expert_cards.answer_digest(str(message.get("text") or "")))):
-                message["expert"] = expert_cards.card_json(card)
+    # Only the cards of the answers on screen (owner, 2026-12-20).
+    answers = [(message, expert_cards.answer_digest(str(message.get("text") or "")))
+               for message in history.get("messages") or [] if message.get("role") == "wi"]
+    cards = await expert_cards.cards_by_digest(user.id, [digest for _, digest in answers])
+    for message, digest in answers:
+        if card := cards.get(digest):
+            message["expert"] = expert_cards.card_json(card)
     return history
 
 

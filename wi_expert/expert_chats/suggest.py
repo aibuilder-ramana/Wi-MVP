@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Query
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -276,13 +276,16 @@ async def suggest(body: SuggestRequest, user: User = CurrentUser) -> ExpertCard 
 
 
 @router.get(EXPERT_SUGGESTIONS_PATH, response_model=ExpertCards)
-async def suggestions(user: User = CurrentUser) -> ExpertCards:
-    """The member's recent cards, newest first; ineligible experts drop out."""
+async def suggestions(digest: list[str] = Query(default_factory=list), user: User = CurrentUser) -> ExpertCards:  # noqa: B008
+    """The member's cards for the answers on screen (`digest`, repeated; owner
+    2026-12-20), else their recent ones, newest first; ineligible experts drop out."""
     if not get_settings().app.expert_chats_enabled:
         return ExpertCards(cards=[])
     async with db_manager.session() as session:
+        query = select(ExpertSuggestion).where(ExpertSuggestion.user_id == user.id)
+        if digest:
+            query = query.where(ExpertSuggestion.answer_digest.in_(digest[:MAX_CARDS]))
         rows = list((await session.execute(
-            select(ExpertSuggestion).where(ExpertSuggestion.user_id == user.id)
-            .order_by(ExpertSuggestion.created_at.desc()).limit(MAX_CARDS)
+            query.order_by(ExpertSuggestion.created_at.desc()).limit(MAX_CARDS)
         )).scalars())
         return ExpertCards(cards=await _cards_for(session, user, rows))

@@ -56,9 +56,13 @@ async def suggest(user_id: uuid.UUID, question: str, answer: str) -> ExpertCard 
         return None
 
 
-async def cards_by_digest(user_id: uuid.UUID) -> dict[str, ExpertCard]:
+async def cards_by_digest(user_id: uuid.UUID, digests: list[str]) -> dict[str, ExpertCard]:
+    """The stored cards for these answers only (the ones on screen, owner 2026-12-20)."""
+    if not digests:
+        return {}
     try:
-        response = await get_client().get(EXPERT_SUGGESTIONS_PATH, headers=_headers(user_id), timeout=_READ_TIMEOUT)
+        response = await get_client().get(EXPERT_SUGGESTIONS_PATH, headers=_headers(user_id), timeout=_READ_TIMEOUT,
+                                          params=[("digest", d) for d in dict.fromkeys(digests)])
         if response.status_code != 200:
             return {}
         return {c.answer_digest: c for c in ExpertCards.model_validate(response.json()).cards}
