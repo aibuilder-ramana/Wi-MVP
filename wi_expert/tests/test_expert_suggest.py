@@ -300,3 +300,19 @@ def test_the_real_tax_expert_beats_the_demo_one_on_the_measured_scores():
     far = suggest._ranked({"ranked": [{"pick": 1, "fit": 1.0, "reason": "demo"},
                                       {"pick": 2, "fit": 0.75, "reason": "real"}]}, 2)
     assert suggest.choose(far, [demo, real], 0.6) == (suggest.Pick(1, "demo", 1.0), True)
+
+
+@requires_db
+def test_a_card_whose_chat_cannot_open_is_neither_kept_nor_shown(live_db, client, listed, monkeypatch):
+    # Codex review, 2026-12-20: the card used to be saved with no chat, its Chat button going
+    # nowhere, and every retry returned that broken card.
+    from wi_common.db.models import ExpertChatMessage
+    from wi_expert.expert_chats import service
+
+    async def refused(*_a, **_k):
+        raise service.OpenChatError(409, "expert_unavailable")
+    _picks(monkeypatch, 1)
+    monkeypatch.setattr(service, "open_chat_with_message", refused)
+    assert client.post(EXPERT_SUGGEST_PATH, json=ASKED).status_code == 503   # the caller shows no card
+    assert live_db.scalars(select(ExpertSuggestion)) == []                    # nothing kept: the retry can work
+    assert live_db.scalars(select(ExpertChatMessage)) == []
