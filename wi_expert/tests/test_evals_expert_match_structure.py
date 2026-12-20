@@ -18,7 +18,7 @@ def test_every_case_is_well_formed_and_named_once():
 
 def test_the_set_covers_cards_no_cards_and_demo_versus_real():
     groups = {c.group for c in evals.CASES}
-    assert {"tech", "business", "money", "personal", "none", "tasks", "demo_vs_real"} <= groups
+    assert {"tech", "business", "money", "personal", "none", "tasks", "demo_vs_real", "adjacent"} <= groups
     assert sum(c.ok == (evals.NONE,) for c in evals.CASES) >= 10          # where any card would be wrong
     assert sum(evals.NONE not in c.ok for c in evals.CASES) >= 30          # where a card is expected
     assert any("\n" in c.question for c in evals.CASES)                    # a question after Wi's clarifying ones
