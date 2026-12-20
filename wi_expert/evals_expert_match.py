@@ -4,8 +4,8 @@ model whenever the matcher's prompt, model, thresholds or expert data change.
 Never in CI (no live model calls there; test_evals_expert_match_structure.py
 only checks the cases are well formed).
 
-    python -m wi_expert.evals_expert_match                 # local database (needs these experts)
-    python -m wi_expert.evals_expert_match --runs 3        # each case 3 times: shows unstable cases
+    python -m wi_expert.evals_expert_match                 # each case 3 times (the model varies)
+    python -m wi_expert.evals_expert_match --runs 1        # a quick single pass
     ... --usage-as ramana-satyavarapu                       # record the model usage on that expert's account
 
 In production, inside wi-expert (the image has no scripts/, this module is in it):
@@ -15,8 +15,11 @@ Experts are named by their public page name (public anyway). A case passes
 when the card shown is one of `ok` ("none" = no card is right) and, when set,
 at least `min_fit`. It reports wrong cards (a card that shouldn't be there, or
 the wrong expert) apart from missed cards (no card where one was expected):
-a wrong card costs the user's trust, a missed one costs a booking. Prints
-only case names, picks and scores; questions stay in this file.
+a wrong card costs the user's trust, a missed one costs a booking. Each
+case prints the model's whole ranking, and cases whose pick changes between
+runs are listed as unstable. Prints only case names, picks and scores;
+questions stay in this file. Record each run in
+docs/matching/MATCHER_EVAL_RESULTS.md.
 """
 import asyncio
 import sys
@@ -211,27 +214,35 @@ async def run(runs: int, usage_as: str | None) -> int:
     if missing:
         print(f"note: not listed here, those cases can only pass with another acceptable pick: {sorted(missing)}")
     tally: Counter[str] = Counter()
+    unstable: list[str] = []
     for case in CASES:
+        picks: list[str] = []
         for _ in range(runs):
             found = await suggest.pick(case.question, case.answer, candidates, user_id=user)
-            slug = by_slug.get(candidates[found.index - 1].expert.id) if found.index else NONE
+            slug = (by_slug.get(candidates[found.index - 1].expert.id) or "?") if found.index else NONE
             good = slug in case.ok and (case.min_fit is None or slug == NONE or (found.fit or 0) >= case.min_fit)
             kind = "pass" if good else ("missed" if slug == NONE else "wrong")
             tally[kind] += 1
             tally[f"{case.group}:{kind}"] += 1
-            print(f"{kind.upper():6} {case.group:12} {case.name:28} -> {slug} {found.fit if found.fit is not None else ''}")
+            picks.append(slug)
+            ranking = ", ".join(f"{by_slug.get(candidates[i - 1].expert.id)} {fit:.2f}" for i, fit in found.ranked)
+            print(f"{kind.upper():6} {case.group:12} {case.name:28} -> {slug}   [{ranking or 'nobody ranked'}]")
+        if len(set(picks)) > 1:
+            unstable.append(f"{case.name} ({', '.join(picks)})")
     await db_manager.engine.dispose()
     total = len(CASES) * runs
     print(f"\n{tally['pass']}/{total} passed   wrong cards: {tally['wrong']}   missed cards: {tally['missed']}")
     for group in sorted({c.group for c in CASES}):
         n = sum(runs for c in CASES if c.group == group)
         print(f"  {group:12} {tally[f'{group}:pass']}/{n}  wrong {tally[f'{group}:wrong']}  missed {tally[f'{group}:missed']}")
+    print(f"unstable cases (different picks across runs): {'; '.join(unstable) or 'none'}")
+    print("Record the result in docs/matching/MATCHER_EVAL_RESULTS.md.")
     return 0 if tally["pass"] == total else 1
 
 
 def main() -> None:
     args = sys.argv[1:]
-    runs = int(args[args.index("--runs") + 1]) if "--runs" in args else 1
+    runs = int(args[args.index("--runs") + 1]) if "--runs" in args else 3
     usage_as = args[args.index("--usage-as") + 1] if "--usage-as" in args else None
     sys.exit(asyncio.run(run(runs, usage_as)))
 

@@ -284,12 +284,19 @@ def test_the_same_answer_twice_keeps_its_card_and_calls_no_model(live_db, client
 
 
 
-def test_a_real_expert_who_fits_well_always_beats_a_demo_one():
-    # Owner, 2026-12-20: demo tax expert 0.94 vs the real chartered accountant 0.82 on a tax notice.
+def test_the_real_tax_expert_beats_the_demo_one_on_the_measured_scores():
+    # Measured live 2026-12-20 on "Got a tax demand notice under section 143(1)": demo 0.91-0.94,
+    # the real chartered accountant 0.82-0.84 (three runs). Within the 0.20 margin: the real one.
     demo, real = _candidate(1, dummy=True), _candidate(2)
-    ranked = suggest._ranked({"ranked": [{"pick": 1, "fit": 0.94, "reason": "demo"},
-                                         {"pick": 2, "fit": 0.76, "reason": "real"}]}, 2)
-    assert suggest.choose(ranked, [demo, real], 0.6) == (suggest.Pick(2, "real", 0.76), False)
+    for demo_fit, real_fit in ((0.94, 0.82), (0.91, 0.84)):
+        ranked = suggest._ranked({"ranked": [{"pick": 1, "fit": demo_fit, "reason": "demo"},
+                                             {"pick": 2, "fit": real_fit, "reason": "real"}]}, 2)
+        assert suggest.choose(ranked, [demo, real], 0.6) == (suggest.Pick(2, "real", real_fit), False)
+    # A weak real fit doesn't displace a clearly better demo one (bonus investing: 0.91 vs 0.62).
     weak = suggest._ranked({"ranked": [{"pick": 1, "fit": 0.91, "reason": "demo"},
                                        {"pick": 2, "fit": 0.62, "reason": "real"}]}, 2)
-    assert suggest.choose(weak, [demo, real], 0.6) == (suggest.Pick(1, "demo", 0.91), True)   # a weak real fit
+    assert suggest.choose(weak, [demo, real], 0.6) == (suggest.Pick(1, "demo", 0.91), True)
+    # And a real 0.75 no longer beats a perfect demo fit (the dropped rule).
+    far = suggest._ranked({"ranked": [{"pick": 1, "fit": 1.0, "reason": "demo"},
+                                      {"pick": 2, "fit": 0.75, "reason": "real"}]}, 2)
+    assert suggest.choose(far, [demo, real], 0.6) == (suggest.Pick(1, "demo", 1.0), True)
