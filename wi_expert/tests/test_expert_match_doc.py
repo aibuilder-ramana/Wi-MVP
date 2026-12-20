@@ -52,25 +52,48 @@ def test_a_failed_write_keeps_the_last_good_document(live_db, match_model):  # n
 
 
 @requires_db
-def test_the_matcher_reads_the_document_and_puts_the_experts_first(live_db, client, listed, match_model, monkeypatch):  # noqa: F811
-    live_db.sql("UPDATE experts SET profile = jsonb_set(profile, '{match_doc}', CAST(:e AS jsonb)) WHERE id = :id",
-                e=json.dumps({"version": 1, "text": DOC, "fingerprint": "x"}), id=listed)
-    match_model.reply = DOC
-    seen = {}
+def test_the_matcher_uses_only_a_current_document_and_puts_the_experts_first(live_db, client, listed, match_model,  # noqa: F811
+                                                                             monkeypatch):
+    from wi_common.security.gate import EXPERT_SUGGEST_PATH
+
+    seen: list[str] = []
 
     async def answer(_client, _system, prompt, *_a, **_k):
-        seen["prompt"] = prompt
+        seen.append(prompt)
         return json.dumps({"ranked": [{"pick": 1, "fit": 0.9, "reason": "Fits."}]})
 
     monkeypatch.setattr(suggest, "_client", lambda _user_id: None)
     monkeypatch.setattr(suggest, "acomplete", answer)
     monkeypatch.setattr(suggest, "pick", REAL_PICK)                       # the real ranking, a fake model
-    from wi_common.security.gate import EXPERT_SUGGEST_PATH
-    assert client.post(EXPERT_SUGGEST_PATH, json=ASKED).json()["expert_id"] == str(listed)
-    prompt = seen["prompt"]
-    assert DOC in prompt and "About:" not in prompt                       # the document, not the raw profile
-    assert prompt.index("Experts:") < prompt.index("The user's message:")  # experts first: a cacheable prefix
-    assert match_model.calls == ["Pedro Expert"]                          # its fingerprint "x" is stale: rewritten
+    # Written from an older profile (Codex review, 2026-12-20): never matched on; rewritten.
+    live_db.sql("UPDATE experts SET profile = jsonb_set(profile, '{match_doc}', CAST(:e AS jsonb)) WHERE id = :id",
+                e=json.dumps({"version": 2, "text": "Helps with: something they no longer do.", "fingerprint": "x"}),
+                id=listed)
+    match_model.reply = DOC
+    client.post(EXPERT_SUGGEST_PATH, json=ASKED)
+    assert "no longer do" not in seen[-1] and "About:" in seen[-1]       # the current profile instead
+    assert match_model.calls == ["Pedro Expert"]                          # and the document rewritten
+    assert match_doc.stored_document(live_db.get(Expert, listed))[0] == DOC
+    # Now current: the document is what the model reads, with the experts first.
+    client.post(EXPERT_SUGGEST_PATH, json={**ASKED, "answer": "Another answer, so another card."})
+    assert DOC in seen[-1] and "About:" not in seen[-1]
+    assert seen[-1].index("Experts:") < seen[-1].index("The user's message:")
+
+
+def test_the_document_reads_only_what_the_expert_wrote():
+    from types import SimpleNamespace
+
+    from wi_expert.expert_chats.schemas import Avatar, ExpertProfileOut
+
+    profile = ExpertProfileOut(first_name="Pedro", name="Pedro Expert", headline="Vet", city=None, years_experience=10,
+                               about="Dogs.", avatar=Avatar(url=None, initials="PE"), verified=True,
+                               expertises=[], offerings=[])
+    expert = SimpleNamespace(profile={"card_ai": {"questions": ["Model-written question about cats?"]},
+                                      "starter_questions": ["Why did my dog stop eating?"]},
+                             onboarding={}, market="US")
+    data = match_doc.source(expert, profile)  # type: ignore[arg-type]
+    assert data["starter_questions"] == ["Why did my dog stop eating?"]
+    assert "cats" not in json.dumps(data)
 
 
 def test_a_burst_of_matches_starts_one_rewrite_per_expert(monkeypatch):

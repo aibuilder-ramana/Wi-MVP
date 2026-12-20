@@ -3,8 +3,9 @@ text the matcher (suggest.py) reads instead of the bare headline, topics and
 first 300 characters of About - what problems this expert solves, in a
 client's words, for whom, with what experience.
 
-Written once by the model from the expert's own data (profile, the confirmed
-topics, the starter questions of their page, the titles of their links) and
+Written once by the model (temperature 0) from what the expert themselves
+provided (profile, confirmed topics, skills, languages, the starter questions
+they wrote, the titles of their links; never model-written text) and
 kept in profile.match_doc with a fingerprint of those inputs. Whenever the
 inputs change (an edit, new topics, enrichment), the fingerprint no longer
 matches: the matcher uses the old text this once and rewrites it in the
@@ -38,7 +39,7 @@ from .schemas import ExpertProfileOut
 logger = logging.getLogger("wi_expert.expert_chats.match_doc")
 
 # Bump when the prompt or the shape changes: every document is rewritten.
-VERSION = 1
+VERSION = 2   # 2 (2026-12-20): expert-written inputs only, temperature 0, "Not for" only when stated
 KEY = "match_doc"
 MAX_CHARS = 700
 TIMEOUT_SECONDS = 20.0
@@ -51,7 +52,7 @@ Write at most 600 characters, in this shape, one line each, plain words:
 Helps with: the 3-6 concrete problems a client brings, in the client's words (e.g. "taking AI agents to production", "a tax notice").
 Best for: who (founders, enterprise teams, individuals, parents...) and which industries or situations.
 Background: seniority and the experience that backs it.
-Not for: the nearest topics this expert does NOT cover, if clear from the data (else leave the line out).
+Not for: only limits the data states outright (e.g. "doesn't handle litigation"); a topic merely missing from the data is NOT a limit - if nothing is stated, leave the line out.
 Market and languages: where they work and the languages they speak, if given.
 Reply with JSON: {"document": "..."}"""
 
@@ -63,7 +64,9 @@ FORMAT: dict[str, Any] = {"type": "json_schema", "json_schema": {"name": "match_
 def source(expert: Expert, profile: ExpertProfileOut) -> dict[str, Any]:
     """Everything the document is written from; its fingerprint decides staleness."""
     stored: dict[str, Any] = expert.profile or {}
-    questions, ask = starters.for_page(stored, profile)
+    # Only what the expert wrote: never the model-written starter questions (profile.card_ai),
+    # so one model's guess can't become another model's fact (Codex review, 2026-12-20).
+    questions, ask = starters.clean_questions(stored.get("starter_questions")), starters.clean_ask(stored.get("ask_me"))
     links = [str(item.get("title") or item.get("label") or "")[:120]
              for item in ((expert.onboarding or {}).get("links") or []) if isinstance(item, dict)]
     return {
@@ -102,7 +105,7 @@ async def _model(user_id: uuid.UUID, data: dict[str, Any]) -> str:
                               reasoning_effort=app.expert_llm_reasoning_effort or None)
     else:
         client = build_client(cfg.provider, cfg.model, cfg.api_key, cfg.base_url, usage=usage)
-    raw = await acomplete(client, SYSTEM, json.dumps(data), 350, FORMAT)
+    raw = await acomplete(client, SYSTEM, json.dumps(data), 350, FORMAT, 0.0)
     document = json.loads(raw).get("document")
     return document.strip()[:MAX_CHARS] if isinstance(document, str) else ""
 

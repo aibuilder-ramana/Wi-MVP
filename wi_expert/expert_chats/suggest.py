@@ -20,7 +20,7 @@ forwarded by the gate. Never log the question or the answer.
 import json
 import logging
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Any
 
@@ -80,6 +80,8 @@ MAX_RANKED = 3
 class Candidate:
     expert: Expert
     profile: ExpertProfileOut
+    # The expert's match document, only when it matches their current profile (match_doc.py).
+    document: str | None = None
 
 
 def _client(user_id: uuid.UUID) -> LLMClient:
@@ -94,12 +96,11 @@ def _client(user_id: uuid.UUID) -> LLMClient:
 
 
 def _describe(index: int, c: Candidate) -> str:
-    """One expert for the model: their match document (match_doc.py) when written,
-    else the headline, topics and the start of About."""
+    """One expert for the model: their match document (match_doc.py) when it is
+    current, else the headline, topics and the start of About."""
     p = c.profile
-    document, _ = match_doc.stored_document(c.expert)
-    if document:
-        return f"{index}. {p.name} - {p.headline or ''}\n{document}"
+    if c.document:
+        return f"{index}. {p.name} - {p.headline or ''}\n{c.document}"
     topics = ", ".join(x.name for x in p.expertises) or "-"
     return f"{index}. {p.name} - {p.headline or ''}. Topics: {topics}. About: {(p.about or '')[:300]}"
 
@@ -111,6 +112,8 @@ class Pick:
     index: int = 0
     reason: str = ""
     fit: float | None = None
+    # The model's whole ranking, (1-based index, fit), best first: for the test set's report.
+    ranked: tuple[tuple[int, float], ...] = field(default=(), compare=False)
 
 
 NONE = Pick()
@@ -131,11 +134,10 @@ def _ranked(data: Any, count: int) -> list[tuple[int, float, str]]:
     return sorted(out, key=lambda r: -r[1])
 
 
-# A demo expert wins over a real one only when it fits clearly better than this...
-DEMO_MARGIN = 0.15
-# ...and never over a real expert who fits well (owner, 2026-12-20: with match documents, the demo
-# tax expert's "responding to tax notices" edged out the real chartered accountant at 0.82).
-REAL_STRONG_FIT = 0.75
+# A demo expert wins over a real one only when it fits clearly better than this (owner,
+# 2026-12-20: 0.20, widened from 0.15 after the Codex review; a fixed "real at 0.75 always wins"
+# rule was dropped - it let a 0.75 real expert beat a 1.00 demo one).
+DEMO_MARGIN = 0.20
 
 
 def choose(ranked: list[tuple[int, float, str]], candidates: list[Candidate], min_fit: float) -> tuple[Pick, bool]:
@@ -151,8 +153,7 @@ def choose(ranked: list[tuple[int, float, str]], candidates: list[Candidate], mi
 
     real = [r for r in fitting if not demo(r)]
     best = fitting[0]
-    real_wins = bool(real) and (real[0][1] >= REAL_STRONG_FIT or real[0][1] >= best[1] - DEMO_MARGIN)
-    index, fit, reason = chosen = real[0] if real_wins else best
+    index, fit, reason = chosen = real[0] if real and real[0][1] >= best[1] - DEMO_MARGIN else best
     return Pick(index, reason, fit), demo(chosen)
 
 
@@ -174,6 +175,7 @@ async def pick(question: str, answer: str, candidates: list[Candidate], *, user_
         return NONE
     ranked = _ranked(data, len(candidates))
     chosen, stand_in = choose(ranked, candidates, get_settings().app.expert_match_min_fit)
+    chosen = replace(chosen, ranked=tuple((i, fit) for i, fit, _ in ranked))
     logger.info("expert match", extra={
         "user_id": str(user_id), "candidates": len(candidates),
         "ranked": [[str(candidates[i - 1].expert.id), round(fit, 2)] for i, fit, _ in ranked],
@@ -193,9 +195,16 @@ async def _candidates(session: AsyncSession, user: User) -> list[Candidate]:
         )
         .order_by(Expert.created_at, Expert.id)
     )).scalars().all()
-    listed = [Candidate(expert, await profile_of(session, expert)) for expert in experts]
-    # A profile changed since its match document was written: rewrite it in the background.
-    match_doc.refresh_stale([c.expert.id for c in listed if match_doc.is_stale(c.expert, c.profile)])
+    listed, stale = [], []
+    for expert in experts:
+        profile = await profile_of(session, expert)
+        # A document written from an older profile is never matched on (Codex review, 2026-12-20):
+        # this match uses the current profile, and the document is rewritten in the background.
+        current = not match_doc.is_stale(expert, profile)
+        listed.append(Candidate(expert, profile, match_doc.stored_document(expert)[0] if current else None))
+        if not current:
+            stale.append(expert.id)
+    match_doc.refresh_stale(stale)
     return listed
 
 
