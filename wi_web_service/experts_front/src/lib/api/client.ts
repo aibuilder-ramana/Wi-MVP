@@ -143,7 +143,7 @@ function redirectToLogin() {
   // A page anyone may open (the public page, legal, the demo inbox) stays put; the
   // expert app's layout decides the rest (lib/expert/leave.ts), once.
   const current = window.location.pathname;
-  if (current.startsWith(appPath("/@")) || current.startsWith(appPath("/legal")) || current.startsWith(appPath("/demo-inbox"))) return;
+  if (current.startsWith("/@") || current.startsWith(appPath("/legal")) || current.startsWith(appPath("/demo-inbox"))) return;
   leaveForSignIn();
 }
 

@@ -30,7 +30,7 @@ def test_reservations_are_exact_and_uuid_shaped_handles_are_skipped():
 
 
 def test_browser_paths_have_one_at_sign_and_normalize_case_on_input():
-    assert public_profile_path("ramana-satyavarapu") == "/experts/@ramana-satyavarapu"
+    assert public_profile_path("ramana-satyavarapu") == "/@ramana-satyavarapu"
     assert handle_from_route_segment("@Ramana-Satyavarapu") == "ramana-satyavarapu"
     assert handle_from_route_segment("@@ramana-satyavarapu") is None
     assert handle_from_route_segment("@admin") is None

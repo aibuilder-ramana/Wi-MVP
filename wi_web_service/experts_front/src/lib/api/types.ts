@@ -177,7 +177,7 @@ export interface ExpertOut {
   linkedin_guesses: string[];
   /** v3: the sign-up's answers; the links the expert kept are on the public page. */
   onboarding?: { links: LinkOut[]; links_found: LinkOut[] } | null;
-  /** The public page by handle: /experts/@<public_slug>. */
+  /** The public page by handle: /@<public_slug>. */
   public_slug?: string | null;
 }
 

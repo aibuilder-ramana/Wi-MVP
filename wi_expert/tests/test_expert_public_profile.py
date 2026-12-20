@@ -84,7 +84,7 @@ def test_links_are_linkedin_then_own_website_then_what_wi_found(live_db, client,
 
 @requires_db
 def test_the_page_is_found_by_the_experts_name_too(live_db, client, chats_on):
-    # The browser uses /experts/@handle; internal API lookup by id remains supported.
+    # The browser uses /@handle; internal API lookup by id remains supported.
     expert_id = _seed(live_db)
     live_db.sql("UPDATE experts SET public_slug = 'priya-sharma'")
     body = client.get("/api/public/experts/priya-sharma").json()
@@ -103,7 +103,7 @@ def test_the_card_line_starters_full_address_and_times_per_call_length(live_db, 
     body = client.get(f"/api/public/experts/{expert_id}").json()
     # Nothing saved: questions built from the expert's own expertise, no model call.
     assert body["starter_questions"] and body["ask_me"] == "anything"
-    assert body["public_url"] == "https://beta.getwi.app/experts/@priya-sharma"
+    assert body["public_url"] == "https://beta.getwi.app/@priya-sharma"
     live_db.sql("""UPDATE experts SET profile = profile || '{"ask_me": "which AI projects are worth funding",
                    "starter_questions": ["Is my idea fundable?", " ", "How do I price a pilot?"]}'::jsonb""")
     live_db.sql("""INSERT INTO expert_availability (expert_id, weekdays, start_minute, end_minute, max_per_day,

@@ -103,7 +103,7 @@ export function WhatsAppSignUp({ autoFocus = false, onSignedIn }: {
       return;
     }
     // Signed in: the chat opens again as the account (read once, with the free chat in it),
-    // or the expert's public page they came from (?next=/experts/@...).
+    // or the expert's public page they came from (?next=/@...).
     window.location.assign(nextAfterSignUp());   // a full load: the new session cookie
   };
 
@@ -194,7 +194,7 @@ export function nextAfterSignUp(): string {
 /** Closed without signing up: back to the page that sent them (an expert's public page). */
 function pageBeforeSignUp(next: string): string {
   const chat = /^\/expert-chat\?expert=([A-Za-z0-9_%.-]+)/.exec(next);
-  return chat ? `/experts/@${chat[1]}` : next.replace(/\?do=.*$/, "");
+  return chat ? `/@${chat[1]}` : next.replace(/\?do=.*$/, "");
 }
 
 /** The sign-up dialog, opened by openSignUp() or a page address with ?signup. */

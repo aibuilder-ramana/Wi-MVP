@@ -1,4 +1,4 @@
-"""Assign the bare handle used by ``/experts/@handle``, once, when sign-up
+"""Assign the bare handle used by ``/@handle``, once, when sign-up
 finishes: the first free of name, name-2, name-3... (wi_common.expert_handles).
 Kept when the name changes later, so shared links keep working."""
 

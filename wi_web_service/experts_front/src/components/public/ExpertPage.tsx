@@ -1,5 +1,5 @@
 "use client";
-// The expert's public page body, served at /experts/@<handle> and, for
+// The expert's public page body, served at /@<handle> and, for
 // the expert, their Profile (owner, 2026-12-19: the profile is the public page).
 // 1024px and wider: the Claude Design layout (DesktopProfile). Below: the phone page.
 // `embedded`: inside the expert app (no site header, actions inline, not pinned).

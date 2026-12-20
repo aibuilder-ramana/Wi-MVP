@@ -21,8 +21,8 @@ const nextConfig: NextConfig = {
     async rewrites() {
       return [
         // `@` is a Next parallel-route marker on disk, so keep p/page.tsx as
-        // the implementation and expose the real public address through a rewrite.
-        { source: "/@:handle", destination: "/p" },
+        // the implementation and expose the real public address (/@handle, at the root) through a rewrite.
+        { source: "/@:handle", destination: "/experts/p", basePath: false },
         // basePath: false - the API lives at the root, not under /experts.
         { source: "/api/:path*", destination: `${backendUrl}/api/:path*`, basePath: false },
         { source: "/auth/:path*", destination: `${backendUrl}/auth/:path*`, basePath: false },

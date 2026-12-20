@@ -126,7 +126,7 @@ class Expert(Base, UUIDMixin, TimestampMixin):
     is_dummy: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default=sql_text("false"), nullable=False,
     )
-    # The public page's bare handle: /experts/@<public_slug>, e.g.
+    # The public page's bare handle: /@<public_slug>, e.g.
     # gourav-singal, or gourav-singal9 when the name is taken. Set when sign-up
     # finishes and kept when the name changes. UUID lookup is internal API-only.
     public_slug: Mapped[str | None] = mapped_column(String(80), unique=True, nullable=True)

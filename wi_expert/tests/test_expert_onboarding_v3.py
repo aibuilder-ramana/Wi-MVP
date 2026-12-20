@@ -131,7 +131,7 @@ def test_the_steps_come_in_the_canvas_order(live_db, client, on, monkeypatch):  
 
     body = signed.post("/api/me/expert/complete").json()
     assert body["lifecycle"] == "silver" and body["next_action"] == "none"
-    assert body["public_slug"] == "priya-s"     # bare handle for /experts/@priya-s
+    assert body["public_slug"] == "priya-s"     # bare handle for /@priya-s
     statuses = {row.expertise_id: row.status for row in live_db.scalars(select(ExpertExpertise))}
     assert statuses == {"veterinarian": "confirmed", "groomer": "not_me"}    # only what they picked
     # Default prices until the expert sets their own (owner, 2026-12-19): India in rupees.
