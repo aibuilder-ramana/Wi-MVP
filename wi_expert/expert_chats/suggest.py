@@ -131,8 +131,11 @@ def _ranked(data: Any, count: int) -> list[tuple[int, float, str]]:
     return sorted(out, key=lambda r: -r[1])
 
 
-# A demo expert wins over a real one only when it fits clearly better than this.
+# A demo expert wins over a real one only when it fits clearly better than this...
 DEMO_MARGIN = 0.15
+# ...and never over a real expert who fits well (owner, 2026-12-20: with match documents, the demo
+# tax expert's "responding to tax notices" edged out the real chartered accountant at 0.82).
+REAL_STRONG_FIT = 0.75
 
 
 def choose(ranked: list[tuple[int, float, str]], candidates: list[Candidate], min_fit: float) -> tuple[Pick, bool]:
@@ -148,7 +151,8 @@ def choose(ranked: list[tuple[int, float, str]], candidates: list[Candidate], mi
 
     real = [r for r in fitting if not demo(r)]
     best = fitting[0]
-    index, fit, reason = chosen = real[0] if real and real[0][1] >= best[1] - DEMO_MARGIN else best
+    real_wins = bool(real) and (real[0][1] >= REAL_STRONG_FIT or real[0][1] >= best[1] - DEMO_MARGIN)
+    index, fit, reason = chosen = real[0] if real_wins else best
     return Pick(index, reason, fit), demo(chosen)
 
 

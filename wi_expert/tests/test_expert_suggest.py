@@ -281,3 +281,15 @@ def test_the_same_answer_twice_keeps_its_card_and_calls_no_model(live_db, client
     assert len(seen) == 1                                                   # ...but no model call happens
     row, = live_db.scalars(select(ExpertSuggestion))
     assert row.held_message_id is not None                                  # the card knows its held question
+
+
+
+def test_a_real_expert_who_fits_well_always_beats_a_demo_one():
+    # Owner, 2026-12-20: demo tax expert 0.94 vs the real chartered accountant 0.82 on a tax notice.
+    demo, real = _candidate(1, dummy=True), _candidate(2)
+    ranked = suggest._ranked({"ranked": [{"pick": 1, "fit": 0.94, "reason": "demo"},
+                                         {"pick": 2, "fit": 0.76, "reason": "real"}]}, 2)
+    assert suggest.choose(ranked, [demo, real], 0.6) == (suggest.Pick(2, "real", 0.76), False)
+    weak = suggest._ranked({"ranked": [{"pick": 1, "fit": 0.91, "reason": "demo"},
+                                       {"pick": 2, "fit": 0.62, "reason": "real"}]}, 2)
+    assert suggest.choose(weak, [demo, real], 0.6) == (suggest.Pick(1, "demo", 0.91), True)   # a weak real fit
