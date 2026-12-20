@@ -285,7 +285,8 @@ async def test_missing_details_are_asked_once_and_sent_as_they_are(world):
     world["check"] = clarify_question.parse(_raw(), "Plan a holiday for my family", PROFILE)
     text, artifact = await _get_answer()
     assert artifact == {"kind": clarify_question.CLARIFY_ARTIFACT_KIND, "text": text, "topic": "family trip",
-                        "buttons": [{"id": "oi:0123abcd:s", "title": "Just suggest"}]}   # carries its item id
+                        "buttons": [{"id": "oi:0123abcd:s", "title": "Just suggest"}],   # carries its item id
+                        "question": "Plan a holiday for my family"}                      # what the answers will answer
     assert text.startswith("To get this right for you") and world["research"] == []
     assert world["scored"] == []                          # no score before the questions: clarification comes first
 
@@ -549,3 +550,35 @@ async def test_no_second_call_when_it_is_off_or_the_stakes_are_low(monkeypatch):
     model.first = _raw()                                                                    # a holiday: low stakes
     await clarify_question.check("plan a holiday", "", {"messages": []}, user_id=USER)
     assert len(model.calls) == 2                                                            # one each, no second reading
+
+
+ACNE_QUESTIONS = ("To get this right for you, a few quick questions:\n1. How long have you been experiencing recurring "
+                  "acne? (weeks / months / years)\n2. How severe is your acne? (mild / moderate / severe)\n3. What "
+                  "treatments have you tried so far? (over-the-counter / prescription / natural remedies)")
+
+
+def test_the_answers_to_wis_questions_keep_the_question_they_answer():
+    """Live 2026-12-20: after "My acne keeps coming back..." and its three questions, the
+    agent passed only the answers, and Wi answered about headaches."""
+    asked = ToolMessage("q", tool_call_id="t", name="get_answer", artifact={
+        "kind": "clarify", "topic": "recurring acne treatment", "text": ACNE_QUESTIONS,
+        "question": "My acne keeps coming back no matter what I use"})
+    messages = [HumanMessage("My acne keeps coming back no matter what I use"), asked, AIMessage("q"),
+                HumanMessage("1. weeks\n2. moderate\n3. natural remedies")]
+    original, questions = clarify_question.previous_request(messages)
+    assert original == "My acne keeps coming back no matter what I use" and questions == ACNE_QUESTIONS
+    full = clarify_question.complete_question(original, questions, "1. weeks\n2. moderate\n3. natural remedies",
+                                              "weeks, moderate, natural remedies")
+    assert full.startswith("My acne keeps coming back") and "How severe is your acne?" in full
+    assert full.endswith("Their answers: 1. weeks\n2. moderate\n3. natural remedies")
+    # The agent already passed the whole question: kept as it is.
+    given = "My acne keeps coming back no matter what I use - weeks, moderate, natural remedies"
+    assert clarify_question.complete_question(original, questions, "x", given) == given
+
+
+def test_older_questions_without_the_kept_question_fall_back_to_the_users_message():
+    asked = ToolMessage("q", tool_call_id="t", name="get_answer",
+                        artifact={"kind": "clarify", "topic": "trip", "text": "1. Where to?"})
+    messages = [HumanMessage("plan a trip for my family"), asked, AIMessage("q"), HumanMessage("Kerala")]
+    assert clarify_question.previous_request(messages) == ("plan a trip for my family", "1. Where to?")
+    assert clarify_question.previous_request([HumanMessage("hi")]) is None
