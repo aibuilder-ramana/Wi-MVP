@@ -137,6 +137,12 @@ def test_the_steps_come_in_the_canvas_order(live_db, client, on, monkeypatch):  
     # Default prices until the expert sets their own (owner, 2026-12-19): India in rupees.
     prices = {(o["duration_minutes"], o["price_minor"], o["currency"]) for o in body["offerings"]}
     assert prices == {(30, 425_000, "INR"), (60, 850_000, "INR")}
+    # Default hours too (owner, 2026-12-20): Monday to Friday, 9-17 in their own zone.
+    from wi_common.db.models import ExpertAvailability
+    hours = live_db.get(ExpertAvailability, expert.id)
+    assert hours.windows == [[[540, 1020]]] * 5 + [[], []] and hours.weekdays == 0b0011111
+    assert hours.min_notice_minutes == 120 and hours.horizon_days == 14 and not hours.paused
+    assert hours.timezone == "Asia/Kolkata"                                   # an Indian expert, no zone of their own
 
 
 @requires_db

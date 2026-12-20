@@ -373,3 +373,13 @@ def test_finishing_keeps_prices_the_expert_set(live_db, client, enabled, starter
     rows = live_db.sql("SELECT duration_minutes, price_minor FROM expert_offerings WHERE expert_id = :id",
                        id=expert_id).all()
     assert [(r.duration_minutes, r.price_minor) for r in rows] == [(OFFERING["duration_minutes"], OFFERING["price_minor"])]
+
+
+
+def test_default_hours_use_the_experts_own_zone_else_their_markets():
+    from wi_expert.expert_calendar import default_hours
+
+    assert default_hours.zone_for("Europe/London", "IN") == "Europe/London"
+    assert default_hours.zone_for(None, "IN") == "Asia/Kolkata"
+    assert default_hours.zone_for("Not/AZone", "US") == "America/New_York"
+    assert default_hours.zone_for(None, None) == "UTC"

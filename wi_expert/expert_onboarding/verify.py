@@ -31,6 +31,7 @@ from wi_common.db.session import db_manager
 
 from ..auth import CurrentUser
 from ..config import get_settings
+from ..expert_calendar import default_hours
 from ..expert_chats import starters
 from . import default_prices, rules, slugs, state, verification
 from .router import _expert_of, _out, fail, require_enabled
@@ -64,6 +65,7 @@ async def complete_onboarding(background: BackgroundTasks, user: User = CurrentU
             expert.lifecycle, expert.registered_at, expert.silver_at, expert.updated_at = "silver", now, now, now
             await slugs.assign(session, expert)
             await default_prices.add_if_none(session, expert)
+            await default_hours.add_if_none(session, expert)
             logger.info("expert signed up (v3)", extra={"expert_id": str(expert.id), "market": expert.market})
             background.add_task(starters.write_for, expert.id)
             return await _out(session, expert)
@@ -80,6 +82,7 @@ async def complete_onboarding(background: BackgroundTasks, user: User = CurrentU
             expert.lifecycle, expert.registered_at, expert.silver_at, expert.updated_at = "silver", now, now, now
             await slugs.assign(session, expert)
             await default_prices.add_if_none(session, expert)
+            await default_hours.add_if_none(session, expert)
             logger.info("expert registered and verified (v2)",
                         extra={"expert_id": str(expert.id), "market": expert.market})
             background.add_task(starters.write_for, expert.id)
@@ -87,6 +90,7 @@ async def complete_onboarding(background: BackgroundTasks, user: User = CurrentU
         expert.lifecycle, expert.registered_at, expert.updated_at = "registered", now, now
         await slugs.assign(session, expert)
         await default_prices.add_if_none(session, expert)
+        await default_hours.add_if_none(session, expert)
         logger.info("expert registered", extra={"expert_id": str(expert.id), "market": expert.market})
         background.add_task(starters.write_for, expert.id)
         return await _out(session, expert)
