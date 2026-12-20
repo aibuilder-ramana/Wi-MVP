@@ -34,3 +34,16 @@ def test_a_job_not_dated_present_is_not_the_current_role_and_nothing_known_is_em
 def test_long_values_are_clipped():
     context = from_user(_user(linkedin_profile={"headline": "x" * 500}))  # type: ignore[arg-type]
     assert context.work is not None and len(context.work) == 120
+
+
+def test_current_jobs_are_read_in_linkedins_usual_forms_and_the_role_stays_short():
+    for dates in ("2021 - Present", "2023-now", "Current", "since 2020 (ongoing)"):
+        user = _user(linkedin_profile={"work_experience": [{"title": "Lead", "company": "Acme", "dates": dates}]})
+        assert from_user(user).current_role == "Lead at Acme", dates  # type: ignore[arg-type]
+    for dates in ("2019 - 2021", "Nowhere", None):
+        user = _user(linkedin_profile={"work_experience": [{"title": "Lead", "company": "Acme", "dates": dates}]})
+        assert from_user(user).current_role is None, dates  # type: ignore[arg-type]
+    long = _user(linkedin_profile={"work_experience": [{"title": "t" * 100, "company": "c" * 100,
+                                                        "dates": "present"}]})
+    role = from_user(long).current_role  # type: ignore[arg-type]
+    assert role is not None and len(role) == 120

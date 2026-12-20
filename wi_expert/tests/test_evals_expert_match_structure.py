@@ -30,6 +30,12 @@ def test_the_set_covers_cards_no_cards_and_demo_versus_real():
 
 def test_context_cases_ask_the_same_question_for_different_users():
     # Plan 2.3: context must be measured on pairs, the same words for different people.
+    # Each shared question has a user who requires a specific expert, so ignoring context fails.
     with_context = [c for c in evals.CASES if c.context is not None]
     questions = [c.question for c in with_context]
-    assert len(with_context) >= 5 and any(questions.count(q) >= 2 for q in questions)
+    shared = {q for q in questions if questions.count(q) >= 2}
+    assert len(shared) >= 2
+    for question in shared:
+        pair = [c for c in with_context if c.question == question]
+        assert any(evals.NONE not in c.acceptable for c in pair), question
+        assert len({c.acceptable for c in pair}) >= 2, question                 # the users differ in outcome

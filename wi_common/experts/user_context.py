@@ -5,7 +5,7 @@ see that a fitting-looking one doesn't (a founder's company tax vs a salaried
 person's return). It is deliberately small:
 
     work        LinkedIn headline, and the current title and company (only a
-                job dated "present"; the owner allows employer names)
+                job that hasn't ended; the owner allows employer names)
     lives in    city and country - never where a tax or legal matter belongs
     language    the user's reply-language preference, if they set one
 
@@ -15,6 +15,7 @@ context, and the matcher works as before. Context is supporting
 information, never evidence that an expert fits (suggest.py's prompt).
 """
 import logging
+import re
 from dataclasses import dataclass
 from typing import Any
 
@@ -27,6 +28,8 @@ logger = logging.getLogger("wi_common.experts.user_context")
 
 FIELD_CHARS = 120
 LANGUAGE_KEY = "language"
+# How LinkedIn data says a job hasn't ended: "2021 - Present", "2023-now", "current", "ongoing".
+_CURRENT = re.compile(r"\b(present|current|now|ongoing)\b", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -60,13 +63,12 @@ def _clip(value: Any) -> str | None:
 
 
 def _current_role(linkedin: dict[str, Any]) -> str | None:
-    """The first job dated "present", as "title at company"; None when unsure."""
+    """The first job that hasn't ended, as "title at company" (FIELD_CHARS in
+    all); None when unsure."""
     for job in linkedin.get("work_experience") or []:
-        if isinstance(job, dict) and "present" in str(job.get("dates") or "").lower():
+        if isinstance(job, dict) and _CURRENT.search(str(job.get("dates") or "")):
             title, company = _clip(job.get("title")), _clip(job.get("company"))
-            if title and company:
-                return f"{title} at {company}"
-            return title or company
+            return _clip(f"{title} at {company}" if title and company else title or company)
     return None
 
 

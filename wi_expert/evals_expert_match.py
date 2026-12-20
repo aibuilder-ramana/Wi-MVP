@@ -1,5 +1,5 @@
-"""The expert matcher's test set (matching plan 2.1, owner 2026-12-20): about
-60 written cases against the real listed experts, run by hand with the live
+"""The expert matcher's test set (matching plan 2.1, owner 2026-12-20): written
+cases (TEST_SET_VERSION; the count is printed) against the real listed experts, run by hand with the live
 model whenever the matcher's prompt, model, thresholds or expert data change.
 Never in CI (no live model calls there; test_evals_expert_match_structure.py
 only checks the cases are well formed).
@@ -61,6 +61,11 @@ def _c(name: str, question: str, answer: str, *acceptable: str, min_fit: float |
 
 AI = ("ramana-satyavarapu", "gourav-singal", "srikanth-kasa")
 TAX = "harun-raaj"
+# The context pairs (plan 2.3): one question each, asked by different users.
+AGENTS_Q = "How do we get our AI agents into production safely?"
+AGENTS_A = "Start narrow, add evaluation sets and guardrails, log every tool call, keep a human on risky actions."
+TAX_Q = "How should I handle my company's taxes this year?"
+TAX_A = "Plan advance or estimated tax, keep the periodic filings on time, and prepare for the annual return."
 
 CASES: list[Case] = [
     # --- Technology, AI and engineering -----------------------------------------------------------
@@ -337,40 +342,48 @@ CASES: list[Case] = [
 
     # --- Who the user is (plan 2.3): the same question, different users -------------------------
     # Context supports the match, never replaces evidence; where the user lives never decides
-    # which country's tax applies; the message wins over the profile. DRAFT - awaits the owner.
-    _c("company tax, indian founder", "How should I handle my company's taxes this year?",
-       "Plan advance tax, keep TDS and GST filings on time, and prepare for the annual return and audit.",
-       TAX, NONE, group="context", must_cover=("company tax", "Indian company"),
-       context=UserMatchContext(work="Founder, D2C snacks brand", current_role="Founder at Crunchy Bites Pvt Ltd",
+    # which country's tax applies; the message wins over the profile. Each question has at least
+    # one user who REQUIRES a specific expert, so ignoring context fails (Codex review, 2026-12-20).
+    # DRAFT - expected answers await the owner's approval.
+    _c("ai agents, fintech cto", AGENTS_Q, AGENTS_A, "ramana-satyavarapu", group="context",
+       must_cover=("production AI agents", "fintech"),
+       context=UserMatchContext(work="CTO, payments fintech", current_role="CTO at PayLoop",
+                                lives_in="Singapore, Singapore")),
+    _c("ai agents, recruiting agency", AGENTS_Q, AGENTS_A, "gourav-singal", group="context",
+       must_cover=("AI agents", "recruiting workflows"),
+       context=UserMatchContext(work="Head of operations, recruiting agency",
+                                current_role="Head of Operations at TalentBridge Staffing",
+                                lives_in="Chicago, United States")),
+    _c("ai agents, hospital", AGENTS_Q, AGENTS_A, NONE, group="context",
+       must_cover=("AI agents", "healthcare / patient data"),
+       context=UserMatchContext(work="CIO, hospital chain", current_role="CIO at CareFirst Hospitals",
+                                lives_in="Chennai, India")),
+    _c("company tax, indian private limited", TAX_Q, TAX_A, TAX, group="context",
+       must_cover=("Indian company tax",),
+       context=UserMatchContext(work="Founder, D2C snacks brand",
+                                current_role="Founder at Crunchy Bites Private Limited (India)",
                                 lives_in="Pune, India")),
-    _c("company tax, us founder", "How should I handle my company's taxes this year?",
-       "Plan estimated taxes, keep payroll and sales tax filings on time, and prepare the annual return.",
-       NONE, group="context", must_cover=("US company tax",),
-       context=UserMatchContext(work="Founder, B2B SaaS", current_role="CEO at Loopwise Inc.",
+    _c("company tax, us company", TAX_Q, TAX_A, NONE, group="context", must_cover=("US company tax",),
+       context=UserMatchContext(work="Founder, B2B SaaS", current_role="CEO at Loopwise Inc. (Delaware)",
                                 lives_in="Austin, United States")),
-    _c("lives in india, us company", "How should I handle my company's taxes this year?",
-       "Plan estimated taxes, keep the state filings on time, and prepare the annual return.",
-       NONE, group="context", must_cover=("US company tax",),
-       context=UserMatchContext(work="Founder of a Delaware C-corp selling to US customers",
+    _c("company tax, lives in india, us company", TAX_Q, TAX_A, NONE, group="context",
+       must_cover=("US company tax",),
+       context=UserMatchContext(work="Founder, B2B SaaS", current_role="Founder at Loopwise Inc. (Delaware C-corp)",
                                 lives_in="Bangalore, India")),
     _c("salaried tax, india", "How can I save tax this year?",
        "Compare the old and new regimes, use 80C and 80D if you stay in the old one, and invest early.",
-       TAX, "kavya-nair", NONE, group="context", must_cover=("Indian personal income tax",),
+       TAX, group="context", must_cover=("Indian personal income tax",),
        context=UserMatchContext(work="Software engineer", current_role="Senior Engineer at Infosys",
                                 lives_in="Hyderabad, India")),
     _c("message beats profile", "How do I file taxes for my new US LLC?",
        "File as a disregarded entity on your personal return or elect S-corp; check state rules.",
        NONE, group="context", must_cover=("US LLC tax",),
-       context=UserMatchContext(work="Chartered accountant", lives_in="Mumbai, India")),
+       context=UserMatchContext(work="Founder, D2C snacks brand", current_role="Founder at Crunchy Bites Private "
+                                "Limited (India)", lives_in="Mumbai, India")),
     _c("context doesn't make a fit", "My acne keeps coming back no matter what I use",
        "A simple routine: gentle cleanser, adapalene at night, sunscreen; give it 12 weeks.",
        "laura-smith", group="context", must_cover=("acne / skincare",),
        context=UserMatchContext(work="CTO at a payments company", lives_in="Bangalore, India")),
-    _c("fintech profile, ai agents", "How do we get our LLM agents production ready without risking customer data?",
-       "Keep customer data out of prompts, log tool calls, approval steps for money movement.",
-       "ramana-satyavarapu", NONE, group="context", must_cover=("production LLM agents", "fintech"),
-       context=UserMatchContext(work="CTO, payments fintech", current_role="CTO at PayLoop",
-                                lives_in="Singapore, Singapore")),
 ]
 
 async def run(runs: int, usage_as: str | None) -> int:
@@ -399,8 +412,9 @@ async def run(runs: int, usage_as: str | None) -> int:
         for _ in range(runs):
             found = await suggest.pick(case.question, case.answer, candidates, user_id=user, context=case.context)
             slug = (by_slug.get(candidates[found.index - 1].expert.id) or "?") if found.index else NONE
-            good = slug in case.acceptable and (case.min_fit is None or slug == NONE or (found.fit or 0) >= case.min_fit)
-            kind = "pass" if good else ("missed" if slug == NONE else "wrong")
+            good = (not found.unavailable and slug in case.acceptable
+                    and (case.min_fit is None or slug == NONE or (found.fit or 0) >= case.min_fit))
+            kind = "unavailable" if found.unavailable else "pass" if good else ("missed" if slug == NONE else "wrong")
             failed = failed or not good
             tally[kind] += 1
             tally[f"{case.group}:{kind}"] += 1
@@ -408,11 +422,14 @@ async def run(runs: int, usage_as: str | None) -> int:
             ranking = ", ".join(f"{by_slug.get(candidates[i - 1].expert.id)} {fit:.2f}" for i, fit in found.ranked)
             dropped = f"  (dropped without evidence: {found.dropped})" if found.dropped else ""
             print(f"{kind.upper():6} {case.group:17} {case.name:28} -> {slug}   [{ranking or 'nobody ranked'}]{dropped}")
+            # For a person to compare (Codex review, 2026-12-20): did the model ask for what the case must cover?
+            print(f"       needs: {list(found.needs)}   must_cover: {list(case.must_cover) or '-'}")
         if len(set(picks)) > 1:
             (harmful if failed else benign).append(f"{case.name} ({', '.join(picks)})")
     await db_manager.engine.dispose()
     total = len(CASES) * runs
-    print(f"\n{tally['pass']}/{total} passed   wrong cards: {tally['wrong']}   missed cards: {tally['missed']}")
+    print(f"\n{tally['pass']}/{total} passed   wrong cards: {tally['wrong']}   missed cards: {tally['missed']}"
+          f"   unavailable: {tally['unavailable']}")
     for group in sorted({c.group for c in CASES}):
         n = sum(runs for c in CASES if c.group == group)
         print(f"  {group:17} {tally[f'{group}:pass']}/{n}  wrong {tally[f'{group}:wrong']}  missed {tally[f'{group}:missed']}")
