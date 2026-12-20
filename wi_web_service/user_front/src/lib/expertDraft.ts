@@ -6,19 +6,30 @@ const KEY = "wi.expert_draft";
 const MAX_AGE_MS = 30 * 60 * 1000;
 const MAX_CHARS = 1000;
 
-type Draft = { expert: string; text: string; at: number };
+type Draft = { expert: string; name?: string; text: string; at: number };
+
+function fresh(): Partial<Draft> | null {
+  try {
+    const raw = JSON.parse(window.sessionStorage.getItem(KEY) ?? "null") as Partial<Draft> | null;
+    if (!raw || typeof raw.text !== "string" || !raw.text.trim() || typeof raw.at !== "number") return null;
+    return Date.now() - raw.at > MAX_AGE_MS ? null : raw;
+  } catch {
+    return null;
+  }
+}
+
+/** The question waiting for sign-in and who it is for, for the sign-in box; null if none. */
+export function draftForSignIn(): { name: string; text: string } | null {
+  const raw = fresh();
+  return raw && typeof raw.name === "string" && raw.name ? { name: raw.name, text: raw.text!.slice(0, MAX_CHARS) } : null;
+}
 
 /** The question saved for this chat: for this expert (their page name), or any fresh one
  *  when only the chat is known (after the redirect to an existing chat). */
 export function readDraft(expert?: string): string {
-  try {
-    const raw = JSON.parse(window.sessionStorage.getItem(KEY) ?? "null") as Partial<Draft> | null;
-    if (!raw || typeof raw.text !== "string" || typeof raw.at !== "number") return "";
-    if (Date.now() - raw.at > MAX_AGE_MS || (expert && raw.expert !== expert)) return "";
-    return raw.text.slice(0, MAX_CHARS);
-  } catch {
-    return "";
-  }
+  const raw = fresh();
+  if (!raw || (expert && raw.expert !== expert)) return "";
+  return raw.text!.slice(0, MAX_CHARS);
 }
 
 /** Once a message is sent: a reload never brings the question back. */

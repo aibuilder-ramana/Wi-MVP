@@ -5,12 +5,13 @@
 const KEY = "wi.expert_draft";
 const MAX_CHARS = 1000;
 
-type Draft = { expert: string; text: string; at: number };
+// `name`: the expert's name, for the sign-in box ("Send your question to Ramana").
+type Draft = { expert: string; name: string; text: string; at: number };
 
 /** Keeps the question for the chat with this expert (their page name or id). */
-export function saveDraft(expert: string, text: string): void {
+export function saveDraft(expert: string, name: string, text: string): void {
   try {
-    const draft: Draft = { expert, text: text.slice(0, MAX_CHARS), at: Date.now() };
+    const draft: Draft = { expert, name, text: text.slice(0, MAX_CHARS), at: Date.now() };
     window.sessionStorage.setItem(KEY, JSON.stringify(draft));
   } catch { /* storage off: the chat opens with an empty box */ }
 }

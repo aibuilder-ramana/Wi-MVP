@@ -7,6 +7,7 @@
 // button (openSignUp).
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { CloseIcon, Logo, Spinner, cn } from "@/components/ui";
+import { draftForSignIn } from "@/lib/expertDraft";
 import { PhoneInput, WhatsAppGlyph, primary, readable, usePhone } from "./PhoneField";
 
 const OPEN_EVENT = "wi:signup";
@@ -230,6 +231,7 @@ export function SignUpDialog() {
     return () => window.removeEventListener("keydown", onKey);
   }, [open]);
   if (!open) return null;
+  const asking = nextAfterSignUp().startsWith("/expert-chat?") ? draftForSignIn() : null;
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 backdrop-blur-[2px] sm:items-center sm:p-4"
          onClick={() => setOpen(false)}>
@@ -242,10 +244,21 @@ export function SignUpDialog() {
         <div className="flex flex-col items-center gap-3 text-center">
           <Logo size={36} />
           <div className="flex flex-col gap-1">
-            <h2 id="wi-signup-title" className="m-0 text-[20px] font-semibold leading-7 tracking-[-0.01em] text-ink">Continue to Wi</h2>
-            <p className="m-0 text-[13.5px] leading-5 text-text-secondary">Sign up or sign in with your WhatsApp number.<br />Your conversation so far is kept.</p>
+            <h2 id="wi-signup-title" className="m-0 text-[20px] font-semibold leading-7 tracking-[-0.01em] text-ink">
+              {asking ? `Send your question to ${asking.name}` : "Continue to Wi"}
+            </h2>
+            <p className="m-0 text-[13.5px] leading-5 text-text-secondary">
+              Sign up or sign in with your WhatsApp number.<br />
+              {asking ? "It's sent as soon as you're in." : "Your conversation so far is kept."}
+            </p>
           </div>
         </div>
+        {/* From Ask on an expert's page (owner, 2026-12-19): they see nothing was lost. */}
+        {asking && (
+          <blockquote className="m-0 line-clamp-4 rounded-2xl border border-border-subtle bg-surface-subtle px-4 py-3 text-[14px] leading-5 text-ink">
+            {asking.text}
+          </blockquote>
+        )}
         <WhatsAppSignUp autoFocus />
         <SignUpTerms />
       </div>

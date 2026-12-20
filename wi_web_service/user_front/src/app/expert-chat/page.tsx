@@ -104,9 +104,12 @@ function ExpertChat({ chatId, expert = "", book }: {
   const [profile, setProfile] = useState<ExpertProfile | null>(cached?.profile ?? null);
   const [messages, setMessages] = useState<ChatMessage[]>(cached?.messages ?? []);
   const [failed, setFailed] = useState<string | null>(null);
-  // The question typed on the expert's public page (lib/expertDraft.ts): the first draft, not sent.
+  // The question typed on the expert's public page (lib/expertDraft.ts). The visitor already
+  // pressed Ask, so it is sent by itself once the chat is ready (owner, 2026-12-19), once:
+  // send() clears the stored draft, so a reload or Back never sends it twice.
   // Read once, in the browser (this page renders only there: it waits for the address).
-  const [draft, setDraft] = useState(() => (typeof window === "undefined" ? "" : readDraft(expert || undefined)));
+  const [draft, setDraft] = useState("");
+  const pending = useRef<string | null>(typeof window === "undefined" ? null : readDraft(expert || undefined) || null);
   const [sending, setSending] = useState(false);
   const [view, setView] = useState<View>("chat");
   const [pick, setPick] = useState<Pick | null>(null);
@@ -253,6 +256,16 @@ function ExpertChat({ chatId, expert = "", book }: {
       setSending(false);
     }
   };
+
+  // Send the Ask question as soon as there is a chat (or an expert to open one with).
+  const ready = !!chatId || !!expertId;
+  useEffect(() => {
+    if (!ready || pending.current === null) return;
+    const text = pending.current;
+    pending.current = null;
+    void send(text);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the chat is ready
+  }, [ready]);
 
   const submit = (event?: FormEvent) => {
     event?.preventDefault();
