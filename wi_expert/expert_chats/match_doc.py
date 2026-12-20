@@ -8,8 +8,10 @@ provided (profile, confirmed topics, skills, languages, the starter questions
 they wrote, the titles of their links; never model-written text) and
 kept in profile.match_doc with a fingerprint of those inputs. Whenever the
 inputs change (an edit, new topics, enrichment), the fingerprint no longer
-matches: the matcher uses the old text this once and rewrites it in the
-background (refresh_stale). So it follows the profile without any edit
+matches: the matcher never uses the old text - it reads the expert's
+current profile instead - and the document is rewritten in the background
+(refresh_stale). The document only helps the matcher understand the expert:
+it is never evidence (match_evidence.py quotes only the expert's own words). So it follows the profile without any edit
 endpoint knowing about it. No model call on a page view; at most one per
 expert per change. A failed write keeps the last good document.
 """

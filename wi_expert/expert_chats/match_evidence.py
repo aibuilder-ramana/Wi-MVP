@@ -1,28 +1,32 @@
-"""The matcher's evidence check (matching plan step 3, owner 2026-12-20).
+"""The matcher's reply and its evidence check (matching plan step 3, owner 2026-12-20).
 
-In the same single call that ranks experts (suggest.py), the model lists what
-the user's problem needs and, for every expert it ranks, quotes that expert's
-own description for each need. This module checks the quotes mechanically:
+In the one call that ranks experts (suggest.py), the model lists what the
+user's problem needs and, for every expert it ranks, quotes that expert's own
+words for each need. This module reads that reply and checks it:
 
-    every need has a quote, the quote is at least MIN_QUOTE characters, and
-    it appears in that expert's text (the exact `match_text` the model saw)
-
-An expert with a missing or invented quote is dropped. No answer, no needs or
-an unreadable answer means no card: precision first, a wrong card is worse
-than a missed one.
+    parse()      the reply, strictly: 0-MAX_NEEDS non-empty needs (at least one
+                 when anyone is ranked), at most MAX_RANKED experts, each listed
+                 once, fit 0-1, need numbers in range. Anything else is None -
+                 a failed match (no card, no "no expert" note), never trimmed
+                 into something that looks valid.
+    supported()  every need has a quote of at least MIN_QUOTE characters found
+                 in the expert's `evidence_text`: only what the expert wrote
+                 (headline, topics, About) - never their name or the generated
+                 match document, which can't be evidence of itself.
 
 It decides nothing about relevance: no expert names, topics or word lists
 (owner, 2026-12-20: no rule-based matching). The model judges what the
-problem needs and what supports it; this only stops it from claiming
-support that isn't in the expert's own words. Never log the needs or quotes.
+problem needs and what supports it; this only stops it claiming support that
+isn't in the expert's own words. Never log the needs or quotes.
 """
 import re
 import unicodedata
-from collections.abc import Sequence
-from dataclasses import dataclass
-from typing import Any
+
+from pydantic import BaseModel, ValidationError
 
 MAX_NEEDS = 4
+MAX_RANKED = 3
+MAX_REASON_WORDS = 18
 # Long enough to be words, short enough that a real one-word quote ("fintech") still counts.
 MIN_QUOTE = 4
 
@@ -36,53 +40,48 @@ def normalize(text: str) -> str:
     return _SPACE.sub(" ", unicodedata.normalize("NFKC", text).translate(_SAME)).strip().lower()
 
 
-@dataclass(frozen=True)
-class Checked:
-    """The model's ranked items whose quotes hold, and how many experts were dropped."""
-    ranked: list[Any]
-    needs: int
-    dropped: int
+class Evidence(BaseModel):
+    need: int
+    quote: str
 
 
-def _needs(data: dict[str, Any]) -> int:
-    needs = data.get("needs")
-    if not isinstance(needs, list):
-        return 0
-    return min(sum(1 for n in needs if isinstance(n, str) and n.strip()), MAX_NEEDS)
+class Ranked(BaseModel):
+    pick: int
+    fit: float
+    reason: str
+    evidence: list[Evidence]
 
 
-def supported(item: Any, needs: int, text: str) -> bool:
-    """Whether every need 1..needs has a quote found in `text` (normalized)."""
-    evidence = item.get("evidence") if isinstance(item, dict) else None
-    if not isinstance(evidence, list):
-        return False
-    source = normalize(text)
-    met: set[int] = set()
-    for quote in evidence:
-        try:
-            need, words = int(quote["need"]), normalize(str(quote["quote"]))
-        except (KeyError, TypeError, ValueError):
-            continue
-        if 1 <= need <= needs and len(words) >= MIN_QUOTE and words in source:
-            met.add(need)
+class Reply(BaseModel):
+    needs: list[str]
+    ranked: list[Ranked]
+
+
+def parse(raw: str, candidates: int) -> Reply | None:
+    """The model's reply when it is well formed, else None (see the module doc)."""
+    try:
+        reply = Reply.model_validate_json(raw)
+    except ValidationError:
+        return None
+    needs = len(reply.needs)
+    picks = [r.pick for r in reply.ranked]
+    if (needs > MAX_NEEDS or any(not n.strip() for n in reply.needs)
+            or (reply.ranked and needs == 0) or len(reply.ranked) > MAX_RANKED
+            or len(set(picks)) != len(picks) or any(not 1 <= p <= candidates for p in picks)):
+        return None
+    for r in reply.ranked:
+        if not 0 <= r.fit <= 1 or any(not 1 <= e.need <= needs for e in r.evidence):
+            return None
+    return reply
+
+
+def supported(ranked: Ranked, needs: int, evidence_text: str) -> bool:
+    """Whether every need 1..needs has a quote found in the expert's own words."""
+    source = normalize(evidence_text)
+    met = {e.need for e in ranked.evidence if len(q := normalize(e.quote)) >= MIN_QUOTE and q in source}
     return len(met) == needs
 
 
-def check(data: Any, texts: Sequence[str]) -> Checked:
-    """Keep only the ranked experts whose evidence holds. `texts[i]` is what
-    the model saw for expert i + 1. An item with a pick out of range is left
-    for the ranking's own cleaning (suggest._ranked) to drop."""
-    if not isinstance(data, dict) or not isinstance(data.get("ranked"), list):
-        return Checked([], 0, 0)
-    ranked, needs = data["ranked"], _needs(data)
-    if needs == 0:
-        return Checked([], 0, len(ranked))
-    kept = []
-    for item in ranked:
-        try:
-            index = int(item["pick"])
-        except (KeyError, TypeError, ValueError):
-            continue
-        if 1 <= index <= len(texts) and supported(item, needs, texts[index - 1]):
-            kept.append(item)
-    return Checked(kept, needs, len(ranked) - len(kept))
+def short_reason(reason: str) -> str:
+    """The card's line, at most MAX_REASON_WORDS words whatever the model wrote."""
+    return " ".join(reason.split()[:MAX_REASON_WORDS])

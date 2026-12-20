@@ -1,40 +1,53 @@
-"""The matcher's evidence check (wi_expert/expert_chats/match_evidence.py):
-every need quoted from the expert's own text, or the expert is dropped."""
+"""The matcher's reply and evidence check (wi_expert/expert_chats/match_evidence.py):
+strict parsing that fails closed, and every need quoted from the expert's own words."""
+import json
+
 from wi_expert.expert_chats import match_evidence as evidence
 
-TEXT = "Ramana - Technology strategy\nAbout: Applied AI and enterprise platforms across capital markets."
+OWN_WORDS = "Headline: Technology strategy\nAbout: Applied AI and enterprise platforms across capital markets."
 
 
-def _item(pick, *quotes):
-    return {"pick": pick, "fit": 0.9, "reason": "r",
+def _ranked(pick, *quotes, fit=0.9):
+    return {"pick": pick, "fit": fit, "reason": "r",
             "evidence": [{"need": i, "quote": q} for i, q in enumerate(quotes, start=1)]}
+
+
+def _reply(needs, *ranked):
+    return json.dumps({"needs": needs, "ranked": list(ranked)})
 
 
 def test_quotes_are_compared_without_case_spacing_or_curly_quotes():
     assert evidence.normalize("  Capital\u00a0Markets \u2019s \u2014 ") == "capital markets 's -"
-    assert evidence.supported(_item(1, "applied  AI", "CAPITAL markets"), 2, TEXT)
+    reply = evidence.parse(_reply(["AI", "markets"], _ranked(1, "applied  AI", "CAPITAL markets")), 1)
+    assert reply is not None and evidence.supported(reply.ranked[0], 2, OWN_WORDS)
 
 
 def test_a_missing_short_or_invented_quote_fails_the_expert():
-    assert not evidence.supported(_item(1, "applied AI"), 2, TEXT)                   # need 2 has no quote
-    assert not evidence.supported(_item(1, "applied AI", "AI"), 2, TEXT)             # too short to be evidence
-    assert not evidence.supported(_item(1, "applied AI", "insurance"), 2, TEXT)      # not in their text
-    assert not evidence.supported({"pick": 1, "evidence": "junk"}, 1, TEXT)
-    assert evidence.supported(_item(1, "capital markets"), 1, TEXT)
+    def holds(*quotes):
+        reply = evidence.parse(_reply(["AI", "markets"], _ranked(1, *quotes)), 1)
+        assert reply is not None
+        return evidence.supported(reply.ranked[0], 2, OWN_WORDS)
+    assert not holds("applied AI")                         # need 2 has no quote
+    assert not holds("applied AI", "AI")                   # too short to be evidence
+    assert not holds("applied AI", "insurance")            # not in their own words
+    assert holds("applied AI", "capital markets")
 
 
-def test_check_keeps_only_supported_experts_and_counts_the_rest():
-    data = {"needs": ["AI", "capital markets"],
-            "ranked": [_item(2, "applied AI", "capital markets"), _item(1, "applied AI", "banking")]}
-    checked = evidence.check(data, ["Expert one: applied AI for banks.", TEXT])
-    assert [i["pick"] for i in checked.ranked] == [2]
-    assert (checked.needs, checked.dropped) == (2, 1)
+def test_a_well_formed_reply_parses_and_anything_else_is_none():
+    assert evidence.parse(_reply([], ), 3) is not None                                  # nobody fits
+    assert evidence.parse(_reply(["x"], _ranked(1, "q"), _ranked(2, "q")), 2) is not None
+    for bad in ("junk", json.dumps({"ranked": []}),
+                _reply(["a", "b", "c", "d", "e"]),                                       # too many needs
+                _reply([" "], _ranked(1, "q")),                                          # an empty need
+                _reply([], _ranked(1)),                                                  # ranked with no needs
+                _reply(["x"], *[_ranked(i, "q") for i in (1, 2, 3, 4)]),                 # more than three
+                _reply(["x"], _ranked(1, "q"), _ranked(1, "q")),                         # the same expert twice
+                _reply(["x"], _ranked(9, "q")),                                          # no such expert
+                _reply(["x"], _ranked(1, "q", fit=1.5)),                                 # fit out of range
+                _reply(["x"], {**_ranked(1), "evidence": [{"need": 3, "quote": "q"}]})):  # no such need
+        assert evidence.parse(bad, 4) is None, bad
 
 
-def test_no_needs_or_an_unreadable_answer_keeps_nobody():
-    assert evidence.check({"needs": [], "ranked": [_item(1, "applied AI")]}, [TEXT]).ranked == []
-    assert evidence.check("junk", [TEXT]).ranked == []
-    assert evidence.check({"needs": ["x"]}, [TEXT]).ranked == []
-    # More needs than allowed: only the first MAX_NEEDS count, so a fifth can't be required.
-    many = {"needs": ["a", "b", "c", "d", "e"], "ranked": [_item(1, *["applied AI"] * 4)]}
-    assert len(evidence.check(many, [TEXT]).ranked) == 1
+def test_the_reason_is_at_most_eighteen_words():
+    assert evidence.short_reason("  one two  ") == "one two"
+    assert len(evidence.short_reason("w " * 40).split()) == evidence.MAX_REASON_WORDS
