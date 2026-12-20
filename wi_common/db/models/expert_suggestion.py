@@ -4,7 +4,7 @@ reload. Keyed by the answer's digest (wi_common.security.gate.answer_digest),
 never its text. Removed with the user or the expert (FK cascade)."""
 import uuid
 
-from sqlalchemy import ForeignKey, Index, String, UniqueConstraint
+from sqlalchemy import Float, ForeignKey, Index, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .base import Base, TimestampMixin, UUIDMixin
@@ -18,6 +18,8 @@ class ExpertSuggestion(Base, UUIDMixin, TimestampMixin):
     answer_digest: Mapped[str] = mapped_column(String(64), nullable=False)
     # One short line, second person: why this expert fits the question.
     reason: Mapped[str] = mapped_column(String(300), nullable=False, default="")
+    # The matcher's fit (0-1) for this expert; null for cards before 2026-12-19.
+    fit_score: Mapped[float | None] = mapped_column(Float, nullable=True)
 
     __table_args__ = (
         UniqueConstraint("user_id", "answer_digest", name="uq_expert_suggestions_user_answer"),

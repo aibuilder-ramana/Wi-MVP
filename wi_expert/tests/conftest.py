@@ -79,7 +79,7 @@ def _no_expert_pick_model_calls(monkeypatch):
     from wi_expert.expert_chats import suggest
 
     async def none(*_args, **_kwargs):
-        return 0, ""
+        return suggest.NONE
 
     monkeypatch.setattr(suggest, "pick", none)
 

@@ -133,16 +133,16 @@ def cards_follow(classification: "Classification", verdict: Verdict | None) -> b
     return classification.deep if classification.deep is not None else goes_deep(verdict)
 
 
-def decided(deep: bool, question: str = "") -> None:
+def decided(deep: bool, question: str = "", expert: bool | None = None) -> None:
     """get_answer's decision for this turn (step03_score), for the cards -
-    and, with the complete question it answered, for the expert who may
-    follow (recording_decision)."""
+    and, with the complete question it answered, whether the expert may
+    follow (recording_decision; `expert` defaults to `deep`)."""
     classification = _turn.get()
     if classification is not None:
         classification.deep = deep
     holder = _decision.get()
     if holder is not None:
-        holder.append((deep, question))
+        holder.append((deep if expert is None else expert or deep, question))
 
 
 @contextlib.contextmanager
@@ -166,6 +166,14 @@ def goes_deep(verdict: Verdict | None) -> bool:
         verdict is not None and verdict.status == "ok" and verdict.score is not None
         and verdict.score >= get_settings().agent.research_threshold
     )
+
+
+def expert_follows(verdict: Verdict | None) -> bool:
+    """The Wi Expert card: a successful score at or above EXPERT_CARD_THRESHOLD
+    (capped at RESEARCH_THRESHOLD), lower than research's own line."""
+    agent = get_settings().agent
+    line = min(agent.expert_card_threshold, agent.research_threshold)
+    return verdict is not None and verdict.status == "ok" and verdict.score is not None and verdict.score >= line
 
 
 def score_note(mode: str, verdict: Verdict | None, recommending: bool, deep: bool | None = None) -> str:

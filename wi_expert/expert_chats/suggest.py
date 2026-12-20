@@ -9,8 +9,9 @@ expert sees what it is about. The user's Experts list is these chats.
     GET  /internal/experts/suggestions   the cards already shown to this member (for the history)
 
 Every finished, unblocked expert is eligible, real or dummy. One small model
-call (EXPERT_MATCH, under the daily LLM budget) picks one only when they
-clearly fit the question; small talk, tasks and questions outside their topics
+call (EXPERT_MATCH, under the daily LLM budget) ranks up to three with a
+fit score; the best real expert at or above EXPERT_MATCH_MIN_FIT is shown, a
+demo expert only when no real one fits; small talk, tasks and questions outside their topics
 get no card. A pick is kept against the answer's digest (never its text), so
 the card is still there after a reload.
 Called by wi-web-service with the service token and the member's id, not
@@ -51,21 +52,27 @@ logger = logging.getLogger("wi_expert.expert_chats.suggest")
 
 router = APIRouter(tags=["expert-suggest"])
 
-MAX_OUTPUT_TOKENS = 120
+MAX_OUTPUT_TOKENS = 300   # up to three ranked experts with a reason each
 MAX_CARDS = 100
 
-_PROMPT = """Wi, a personal assistant, just answered a user's message. Below are the experts the user can chat with and book on Wi. Pick the ONE expert whose topics clearly fit the user's own problem, so Wi can show them under its answer - or none.
-Pick an expert only when the message is about the user's own problem in that expert's area (their health, body, habits, money, career...) and talking to that expert would really help. Pick none for small talk, greetings, tasks for Wi (emails, reminders, calendar, bookings), general facts, and anything outside the listed topics. When in doubt, pick none.
-"reason": one short line to the user, at most 18 words, saying why this expert fits their problem (e.g. "Treats desk-related back pain every week, and you can chat with her free tonight."); empty when none.
-Return JSON {"pick": <the expert's number, or 0 for none>, "reason": "..."}."""
+_PROMPT = """Wi, a personal assistant, just answered a user's message. Below are the experts the user can chat with and book on Wi. Rank up to THREE experts whose experience clearly fits the user's own situation, so Wi can show the best one under its answer - or none.
+An expert fits when the user is dealing with something in that expert's area - their health, money, legal or tax matters, career, their business, product or technology decisions - and talking to that person would really help beyond Wi's answer.
+Rank none for small talk, greetings, tasks for Wi (emails, reminders, calendar, bookings), simple facts, and anything outside the listed topics. When in doubt, leave an expert out.
+"fit": how well this expert fits, 0 to 1 (0.9 = clearly the right person; 0.6 = a reasonable fit; below 0.5 = leave out).
+"reason": one short line to the user, at most 18 words, saying why this expert fits their problem (e.g. "Has led production AI platforms at trading firms - exactly the scale you're building for.").
+Return JSON {"ranked": [{"pick": <the expert's number>, "fit": <0-1>, "reason": "..."}]}, best first; an empty list for none."""
 
 _FORMAT: dict[str, Any] = {
     "type": "json_schema",
-    "json_schema": {"name": "expert_pick", "strict": True, "schema": {
-        "type": "object", "additionalProperties": False, "required": ["pick", "reason"],
-        "properties": {"pick": {"type": "integer"}, "reason": {"type": "string"}},
+    "json_schema": {"name": "expert_rank", "strict": True, "schema": {
+        "type": "object", "additionalProperties": False, "required": ["ranked"],
+        "properties": {"ranked": {"type": "array", "items": {
+            "type": "object", "additionalProperties": False, "required": ["pick", "fit", "reason"],
+            "properties": {"pick": {"type": "integer"}, "fit": {"type": "number"}, "reason": {"type": "string"}},
+        }}},
     }},
 }
+MAX_RANKED = 3
 
 
 @dataclass(frozen=True)
@@ -91,19 +98,77 @@ def _describe(index: int, c: Candidate) -> str:
     return f"{index}. {p.name} - {p.headline or ''}. Topics: {topics}. About: {(p.about or '')[:300]}"
 
 
-async def pick(question: str, answer: str, candidates: list[Candidate], *, user_id: uuid.UUID) -> tuple[int, str]:
-    """(1-based index, reason), or (0, "") for none. Any failure is none: a
-    missing card never costs the user their answer."""
+@dataclass(frozen=True)
+class Pick:
+    """The chosen expert (1-based index into the candidates) with its fit, or
+    index 0 for none."""
+    index: int = 0
+    reason: str = ""
+    fit: float | None = None
+
+
+NONE = Pick()
+
+
+def _ranked(data: Any, count: int) -> list[tuple[int, float, str]]:
+    """The model's ranking, cleaned: valid numbers only, each once, best fit first."""
+    seen: set[int] = set()
+    out: list[tuple[int, float, str]] = []
+    for item in (data.get("ranked") or [])[:MAX_RANKED] if isinstance(data, dict) else []:
+        try:
+            index, fit = int(item["pick"]), max(0.0, min(1.0, float(item["fit"])))
+        except (KeyError, TypeError, ValueError):
+            continue
+        if 1 <= index <= count and index not in seen:
+            seen.add(index)
+            out.append((index, fit, str(item.get("reason") or "").strip()[:300]))
+    return sorted(out, key=lambda r: -r[1])
+
+
+# A demo expert wins over a real one only when it fits clearly better than this.
+DEMO_MARGIN = 0.15
+
+
+def choose(ranked: list[tuple[int, float, str]], candidates: list[Candidate], min_fit: float) -> tuple[Pick, bool]:
+    """(the pick, whether it is a demo expert standing in). A real expert at or
+    above `min_fit` wins (owner, 2026-12-19: a real tax notice went to the demo
+    tax expert) unless a demo one fits clearly better (a bonus to invest is not
+    an audit question: demo money expert 0.91, the chartered accountant 0.62)."""
+    fitting = [r for r in ranked if r[1] >= min_fit]
+    if not fitting:
+        return NONE, False
+    def demo(r: tuple[int, float, str]) -> bool:
+        return bool(getattr(candidates[r[0] - 1].expert, "is_dummy", False))
+
+    real = [r for r in fitting if not demo(r)]
+    best = fitting[0]
+    index, fit, reason = chosen = real[0] if real and real[0][1] >= best[1] - DEMO_MARGIN else best
+    return Pick(index, reason, fit), demo(chosen)
+
+
+async def pick(question: str, answer: str, candidates: list[Candidate], *, user_id: uuid.UUID) -> Pick:
+    """The expert to show, or NONE. Any failure is none: a missing card never
+    costs the user their answer. Logs the ranking (expert ids and fits, never
+    the text) so matching can be measured."""
+    if not candidates:
+        return NONE
     listing = "\n".join(_describe(i, c) for i, c in enumerate(candidates, start=1))
     prompt = (f"The user's message: \"{question[:1500]}\"\nWi's answer (start): \"{answer[:1500]}\"\n\n"
               f"Experts:\n{listing}")
     try:
         data = json.loads(await acomplete(_client(user_id), _PROMPT, prompt, MAX_OUTPUT_TOKENS, _FORMAT, 0.0))
-        index, reason = int(data.get("pick") or 0), str(data.get("reason") or "").strip()
     except Exception:  # noqa: BLE001 - provider, budget or JSON failure: no card
         logger.warning("expert pick failed - no card", exc_info=True, extra={"user_id": str(user_id)})
-        return 0, ""
-    return (index, reason[:300]) if 1 <= index <= len(candidates) else (0, "")
+        return NONE
+    ranked = _ranked(data, len(candidates))
+    chosen, stand_in = choose(ranked, candidates, get_settings().app.expert_match_min_fit)
+    logger.info("expert match", extra={
+        "user_id": str(user_id), "candidates": len(candidates),
+        "ranked": [[str(candidates[i - 1].expert.id), round(fit, 2)] for i, fit, _ in ranked],
+        "picked": str(candidates[chosen.index - 1].expert.id) if chosen.index else None,
+        "fit": chosen.fit, "demo_stand_in": stand_in,
+    })
+    return chosen
 
 
 async def _candidates(session: AsyncSession, user: User) -> list[Candidate]:
@@ -136,14 +201,15 @@ async def suggest(body: SuggestRequest, user: User = CurrentUser) -> ExpertCard 
         candidates = await _candidates(session, user)
     if not candidates:
         return None
-    index, reason = await pick(body.question, body.answer, candidates, user_id=user.id)
-    if index == 0:
+    found = await pick(body.question, body.answer, candidates, user_id=user.id)
+    if not 1 <= found.index <= len(candidates):
         return None
-    chosen, digest = candidates[index - 1], answer_digest(body.answer)
+    chosen, digest, reason = candidates[found.index - 1], answer_digest(body.answer), found.reason
     async with db_manager.session() as session:
         inserted = await session.execute(
             insert(ExpertSuggestion)
-            .values(id=uuid.uuid4(), user_id=user.id, expert_id=chosen.expert.id, answer_digest=digest, reason=reason)
+            .values(id=uuid.uuid4(), user_id=user.id, expert_id=chosen.expert.id, answer_digest=digest, reason=reason,
+                    fit_score=found.fit)
             .on_conflict_do_nothing(constraint="uq_expert_suggestions_user_answer")
             .returning(ExpertSuggestion.id)
         )
