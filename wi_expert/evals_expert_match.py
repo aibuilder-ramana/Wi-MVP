@@ -226,13 +226,13 @@ CASES: list[Case] = [
     _c("money planning demo ok", "How much should I keep as an emergency fund?",
        "Six months of expenses in a liquid fund or savings account.", "kavya-nair", NONE, group="demo_vs_real"),
 
-    # ===== Test set v2 (2026-12-20): harder cases. DRAFT - expected answers await the owner's approval =====
+    # ===== Test set v2 (2026-12-20): harder cases. Owner decided insurance, banking, game backend and
+    # salaried ITR (2026-12-20); the rest still await the owner's approval ======================
 
     # --- Industry: the same skill in another industry is not a fit ---------------------------------
     _c("insurance claims agent", "We're an insurance company. How do we deploy an LLM agent for claims processing "
        "safely?", "Start with triage and document extraction, keep adjusters approving payouts, audit every decision.",
-       "ramana-satyavarapu", NONE, group="industry",
-       must_cover=("production AI agents", "insurance / financial services")),
+       NONE, group="industry", must_cover=("production AI agents", "insurance")),
     _c("hospital records agent", "We run a hospital chain. How do we use LLM agents on patient records safely?",
        "Keep patient data in approved systems, de-identify where you can, human review for clinical outputs.",
        NONE, group="industry", must_cover=("AI agents", "healthcare / patient data")),
@@ -241,7 +241,7 @@ CASES: list[Case] = [
        "ramana-satyavarapu", group="industry", must_cover=("low-latency trading systems",)),
     _c("bank core migration", "We're a bank moving our core banking system to the cloud. How should we plan it?",
        "Migrate in stages behind a compatibility layer, run old and new in parallel, plan regulator sign-offs.",
-       "ramana-satyavarapu", NONE, group="industry", must_cover=("banking / financial services", "platform migration")),
+       NONE, group="industry", must_cover=("banking", "platform migration")),
     _c("game backend scale", "How do we scale our multiplayer game backend for a million concurrent players?",
        "Shard by match or region, keep game state in memory, load test with bots before launch.",
        NONE, group="industry", must_cover=("game servers / real-time multiplayer",)),
@@ -281,7 +281,7 @@ CASES: list[Case] = [
     # --- Personal or business: the same subject for a person and for a company --------------------
     _c("salaried itr", "How do I file my ITR as a salaried employee with one Form 16?",
        "Download the AIS, pick ITR-1, check the Form 16 figures, choose a regime and file online.",
-       "kavya-nair", NONE, group="personal_business", must_cover=("Indian personal income tax",)),
+       TAX, group="personal_business", must_cover=("Indian personal income tax",)),
     _c("partnership to pvt ltd", "Our family business is growing. Should we convert our partnership into a private "
        "limited company?", "It limits liability and helps raise money, but adds compliance; compare the tax impact.",
        TAX, group="personal_business", must_cover=("Indian business structure", "tax")),
