@@ -32,7 +32,7 @@ def listed(live_db, client, monkeypatch):
 def _picks(monkeypatch, index, reason="Small-animal vet: knows why dogs go off food."):
     seen = []
 
-    async def fake(question, answer, candidates, *, user_id):
+    async def fake(question, answer, candidates, *, user_id, context=None):
         seen.append((question, [c.profile.name for c in candidates]))
         return suggest.Pick(index, reason, 0.9 if index else None)
 
@@ -333,3 +333,38 @@ def test_the_real_tax_expert_beats_the_demo_one_on_the_measured_scores():
     far = suggest._ranked({"ranked": [{"pick": 1, "fit": 1.0, "reason": "demo"},
                                       {"pick": 2, "fit": 0.75, "reason": "real"}]}, 2)
     assert suggest.choose(far, [demo, real], 0.6) == (suggest.Pick(1, "demo", 1.0), True)
+
+
+@requires_db
+def test_the_signed_in_users_context_reaches_the_matcher(live_db, client, listed, monkeypatch):
+    # Matching plan 2.3 (owner, 2026-12-20): work, city and country, reply language - read only.
+    from wi_common.db.models import UserPreference
+    from wi_common.experts.user_context import UserMatchContext
+
+    consumer = _consumer(live_db)
+    live_db.sql("UPDATE users SET linkedin_profile = CAST(:p AS jsonb), location_city = 'Pune', "
+                "location_country = 'India' WHERE id = :id", id=consumer.id, p='{"headline": "Founder, bakery chain", '
+                '"work_experience": [{"title": "Founder", "company": "Crumbs Pvt Ltd", "dates": "2021 - Present"}]}')
+    live_db.add(UserPreference(user_id=consumer.id, key="language", text="Reply in Hindi"))
+    seen = []
+
+    async def fake(question, answer, candidates, *, user_id, context=None):
+        seen.append(context)
+        return suggest.NONE
+    monkeypatch.setattr(suggest, "pick", fake)
+    client.post(EXPERT_SUGGEST_PATH, json=ASKED)
+    assert seen == [UserMatchContext(work="Founder, bakery chain", current_role="Founder at Crumbs Pvt Ltd",
+                                     lives_in="Pune, India", language="Reply in Hindi")]
+
+
+async def test_the_users_context_sits_between_the_experts_and_the_message(monkeypatch):
+    from wi_common.experts.user_context import UserMatchContext
+
+    prompts = _model_says(monkeypatch, {"needs": ["x"], "ranked": []})
+    await REAL_PICK("my question", "a", [_candidate(1)], user_id=uuid.uuid4(),
+                    context=UserMatchContext(work="CTO at a payments company", lives_in="Austin, United States"))
+    prompt = prompts[0]
+    assert prompt.index("Experts:") < prompt.index("About the user:") < prompt.index("The user's message:")
+    assert "Work (LinkedIn headline): CTO at a payments company" in prompt and "Austin, United States" in prompt
+    await REAL_PICK("my question", "a", [_candidate(1)], user_id=uuid.uuid4(), context=UserMatchContext())
+    assert "About the user" not in prompts[1]                       # nothing known: no block at all

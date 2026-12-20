@@ -22,7 +22,14 @@ def test_every_case_is_well_formed_and_named_once():
 def test_the_set_covers_cards_no_cards_and_demo_versus_real():
     groups = {c.group for c in evals.CASES}
     assert {"tech", "business", "money", "personal", "none", "tasks", "demo_vs_real", "adjacent",
-            "industry", "jurisdiction", "personal_business", "broad_word", "clarified"} <= groups
+            "industry", "jurisdiction", "personal_business", "broad_word", "clarified", "context"} <= groups
     assert sum(c.acceptable == (evals.NONE,) for c in evals.CASES) >= 10  # where any card would be wrong
     assert sum(evals.NONE not in c.acceptable for c in evals.CASES) >= 30  # where a card is expected
     assert any("\n" in c.question for c in evals.CASES)                    # a question after Wi's clarifying ones
+
+
+def test_context_cases_ask_the_same_question_for_different_users():
+    # Plan 2.3: context must be measured on pairs, the same words for different people.
+    with_context = [c for c in evals.CASES if c.context is not None]
+    questions = [c.question for c in with_context]
+    assert len(with_context) >= 5 and any(questions.count(q) >= 2 for q in questions)

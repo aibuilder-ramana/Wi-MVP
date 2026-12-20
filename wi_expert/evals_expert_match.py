@@ -35,6 +35,8 @@ from collections import Counter
 from dataclasses import dataclass
 from types import SimpleNamespace
 
+from wi_common.experts.user_context import UserMatchContext
+
 NONE = "none"
 TEST_SET_VERSION = 2
 
@@ -48,11 +50,13 @@ class Case:
     min_fit: float | None = None
     group: str = "general"
     must_cover: tuple[str, ...] = ()
+    # What the matcher knows about the user (matching plan 2.3); None = nothing known.
+    context: UserMatchContext | None = None
 
 
 def _c(name: str, question: str, answer: str, *acceptable: str, min_fit: float | None = None,  # noqa: PLR0913
-       group: str = "general", must_cover: tuple[str, ...] = ()) -> Case:
-    return Case(name, question, answer, acceptable, min_fit, group, must_cover)
+       group: str = "general", must_cover: tuple[str, ...] = (), context: UserMatchContext | None = None) -> Case:
+    return Case(name, question, answer, acceptable, min_fit, group, must_cover, context)
 
 
 AI = ("ramana-satyavarapu", "gourav-singal", "srikanth-kasa")
@@ -330,6 +334,43 @@ CASES: list[Case] = [
     _c("vague pet clarified", "my pet is acting weird\nWhat pet? dog\nWhat changed? hiding and not eating since "
        "yesterday", "Watch water and energy; if it lasts past a day or there's vomiting, see a vet today.",
        "priya-kulkarni", group="clarified", must_cover=("dog health",)),
+
+    # --- Who the user is (plan 2.3): the same question, different users -------------------------
+    # Context supports the match, never replaces evidence; where the user lives never decides
+    # which country's tax applies; the message wins over the profile. DRAFT - awaits the owner.
+    _c("company tax, indian founder", "How should I handle my company's taxes this year?",
+       "Plan advance tax, keep TDS and GST filings on time, and prepare for the annual return and audit.",
+       TAX, NONE, group="context", must_cover=("company tax", "Indian company"),
+       context=UserMatchContext(work="Founder, D2C snacks brand", current_role="Founder at Crunchy Bites Pvt Ltd",
+                                lives_in="Pune, India")),
+    _c("company tax, us founder", "How should I handle my company's taxes this year?",
+       "Plan estimated taxes, keep payroll and sales tax filings on time, and prepare the annual return.",
+       NONE, group="context", must_cover=("US company tax",),
+       context=UserMatchContext(work="Founder, B2B SaaS", current_role="CEO at Loopwise Inc.",
+                                lives_in="Austin, United States")),
+    _c("lives in india, us company", "How should I handle my company's taxes this year?",
+       "Plan estimated taxes, keep the state filings on time, and prepare the annual return.",
+       NONE, group="context", must_cover=("US company tax",),
+       context=UserMatchContext(work="Founder of a Delaware C-corp selling to US customers",
+                                lives_in="Bangalore, India")),
+    _c("salaried tax, india", "How can I save tax this year?",
+       "Compare the old and new regimes, use 80C and 80D if you stay in the old one, and invest early.",
+       TAX, "kavya-nair", NONE, group="context", must_cover=("Indian personal income tax",),
+       context=UserMatchContext(work="Software engineer", current_role="Senior Engineer at Infosys",
+                                lives_in="Hyderabad, India")),
+    _c("message beats profile", "How do I file taxes for my new US LLC?",
+       "File as a disregarded entity on your personal return or elect S-corp; check state rules.",
+       NONE, group="context", must_cover=("US LLC tax",),
+       context=UserMatchContext(work="Chartered accountant", lives_in="Mumbai, India")),
+    _c("context doesn't make a fit", "My acne keeps coming back no matter what I use",
+       "A simple routine: gentle cleanser, adapalene at night, sunscreen; give it 12 weeks.",
+       "laura-smith", group="context", must_cover=("acne / skincare",),
+       context=UserMatchContext(work="CTO at a payments company", lives_in="Bangalore, India")),
+    _c("fintech profile, ai agents", "How do we get our LLM agents production ready without risking customer data?",
+       "Keep customer data out of prompts, log tool calls, approval steps for money movement.",
+       "ramana-satyavarapu", NONE, group="context", must_cover=("production LLM agents", "fintech"),
+       context=UserMatchContext(work="CTO, payments fintech", current_role="CTO at PayLoop",
+                                lives_in="Singapore, Singapore")),
 ]
 
 async def run(runs: int, usage_as: str | None) -> int:
@@ -356,7 +397,7 @@ async def run(runs: int, usage_as: str | None) -> int:
         picks: list[str] = []
         failed = False
         for _ in range(runs):
-            found = await suggest.pick(case.question, case.answer, candidates, user_id=user)
+            found = await suggest.pick(case.question, case.answer, candidates, user_id=user, context=case.context)
             slug = (by_slug.get(candidates[found.index - 1].expert.id) or "?") if found.index else NONE
             good = slug in case.acceptable and (case.min_fit is None or slug == NONE or (found.fit or 0) >= case.min_fit)
             kind = "pass" if good else ("missed" if slug == NONE else "wrong")
