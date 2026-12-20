@@ -125,16 +125,25 @@ def _ranked(data: Any, count: int) -> list[tuple[int, float, str]]:
     return sorted(out, key=lambda r: -r[1])
 
 
+# A demo expert wins over a real one only when it fits clearly better than this.
+DEMO_MARGIN = 0.15
+
+
 def choose(ranked: list[tuple[int, float, str]], candidates: list[Candidate], min_fit: float) -> tuple[Pick, bool]:
     """(the pick, whether it is a demo expert standing in). A real expert at or
-    above `min_fit` always wins; a demo expert only when no real one does
-    (owner, 2026-12-19: a real tax notice went to the demo tax expert)."""
+    above `min_fit` wins (owner, 2026-12-19: a real tax notice went to the demo
+    tax expert) unless a demo one fits clearly better (a bonus to invest is not
+    an audit question: demo money expert 0.91, the chartered accountant 0.62)."""
     fitting = [r for r in ranked if r[1] >= min_fit]
-    real = [r for r in fitting if not getattr(candidates[r[0] - 1].expert, "is_dummy", False)]
     if not fitting:
         return NONE, False
-    index, fit, reason = (real or fitting)[0]
-    return Pick(index, reason, fit), not real
+    def demo(r: tuple[int, float, str]) -> bool:
+        return bool(getattr(candidates[r[0] - 1].expert, "is_dummy", False))
+
+    real = [r for r in fitting if not demo(r)]
+    best = fitting[0]
+    index, fit, reason = chosen = real[0] if real and real[0][1] >= best[1] - DEMO_MARGIN else best
+    return Pick(index, reason, fit), demo(chosen)
 
 
 async def pick(question: str, answer: str, candidates: list[Candidate], *, user_id: uuid.UUID) -> Pick:

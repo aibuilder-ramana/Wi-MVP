@@ -239,7 +239,11 @@ def test_the_ranking_is_cleaned_and_a_real_expert_beats_a_demo_one():
         {"pick": 9, "fit": 1.0, "reason": "out of range"}, {"pick": 2, "fit": 0.1, "reason": "again"},
     ]}, 3)
     assert [r[0] for r in ranked] == [1, 2]
-    assert suggest.choose(ranked, [demo, real, other], 0.6) == (suggest.Pick(2, "real", 0.7), False)
+    # The demo one fits clearly better (0.95 vs 0.7): it stands in.
+    assert suggest.choose(ranked, [demo, real, other], 0.6) == (suggest.Pick(1, "demo", 0.95), True)
+    close = suggest._ranked({"ranked": [{"pick": 1, "fit": 0.9, "reason": "demo"},
+                                        {"pick": 2, "fit": 0.8, "reason": "real"}]}, 3)
+    assert suggest.choose(close, [demo, real, other], 0.6) == (suggest.Pick(2, "real", 0.8), False)
     # No real expert fits enough: the demo one stands in.
     assert suggest.choose(ranked, [demo, real, other], 0.8) == (suggest.Pick(1, "demo", 0.95), True)
     # Nobody at the line: none.
