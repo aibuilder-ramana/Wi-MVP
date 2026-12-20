@@ -316,7 +316,7 @@ def test_merging_a_new_slug_moves_its_experts(live_db, client, enabled, staff):
 
 
 @requires_db
-def test_finishing_onboarding_writes_the_starter_questions_once(live_db, client, enabled, starter_model):
+def test_finishing_onboarding_writes_the_starter_questions_once(live_db, client, enabled, starter_model, match_model):
     # Owner, 2026-12-19: written once when the expert finishes onboarding, never on a page view.
     starter_model.reply = (["Which AI projects should we fund first?"], "which AI projects are worth funding")
     signed, expert_id = _registered(live_db, client)
@@ -325,6 +325,7 @@ def test_finishing_onboarding_writes_the_starter_questions_once(live_db, client,
     assert profile["card_ai"]["questions"] == ["Which AI projects should we fund first?"]
     signed.post("/api/me/expert/complete")   # already finished: nothing written again
     assert len(starter_model.calls) == 1
+    assert match_model.calls                  # the match document follows the starter questions (plan 2.2)
 
 
 # --- The page's photo (owner, 2026-12-19) ------------------------------------
