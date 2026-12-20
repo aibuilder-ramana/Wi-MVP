@@ -39,8 +39,7 @@ SELECT
         SELECT count(*) FROM expert_chat_messages m WHERE m.chat_id = cards.chat_id
         AND m.created_at > cards.created_at AND m.sender = 'user') > 1) AS wrote,
     count(*) FILTER (WHERE EXISTS (
-        SELECT 1 FROM expert_consultations x WHERE x.chat_id = cards.chat_id
-        AND x.created_at >= cards.created_at)) AS booked,
+        SELECT 1 FROM expert_consultations x WHERE x.suggestion_id = cards.id)) AS booked,
     round(avg(fit_score)::numeric, 2) AS avg_fit
 FROM cards GROUP BY 1 ORDER BY 1 DESC
 """)

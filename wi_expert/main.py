@@ -37,6 +37,7 @@ from .expert_calendar import jobs as booking_jobs
 from .expert_calendar.google_routes import router as expert_calendar_google_router
 from .expert_calendar.router import router as expert_calendar_router
 from .expert_calendar.setup import router as expert_availability_router
+from .expert_chats.booking import router as expert_booking_router
 from .expert_chats.directory import router as expert_directory_router
 from .expert_chats.internal import router as expert_chats_internal_router
 from .expert_chats.public_profile import router as expert_public_router
@@ -121,6 +122,7 @@ app.include_router(expert_calendar_router)
 app.include_router(expert_availability_router)
 app.include_router(calendar_alerts.router)
 app.include_router(expert_suggest_router)  # /internal/experts/suggest(ions): the web chat's expert card
+app.include_router(expert_booking_router)  # POST /api/experts/{id}/book: the booking sheet on Wi's card
 app.include_router(expert_directory_router)  # /api/experts: the user app's experts, then the real chats
 app.include_router(expert_public_router)  # /api/public/experts/{id}: the expert's public page, no sign-in
 app.include_router(expert_calendar_google_router)

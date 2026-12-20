@@ -163,6 +163,9 @@ _ROWS: tuple[tuple[str, str, str, Auth, tuple[Mark, ...]], ...] = (
     ("GET", "/api/experts", "expert_chats", Auth.USER, ()),
     ("GET", "/api/experts/{expert_id}/chat", "expert_chats", Auth.USER, ()),
     ("POST", "/api/experts/{expert_id}/chats", "expert_chats", Auth.USER, ()),
+    # The booking sheet on Wi's expert card (expert_chats/booking.py).
+    ("GET", "/api/experts/{expert_id}/booking-options", "expert_chats", Auth.USER, ()),
+    ("POST", "/api/experts/{expert_id}/book", "expert_chats", Auth.USER, ()),
     # The expert's public page (expert_chats/public_profile.py): anyone with the link.
     ("GET", "/api/public/experts/{expert_id}", "expert_chats", Auth.OPTIONAL_USER, ()),
     ("GET", "/api/public/experts/{expert_id}/photo", "expert_chats", Auth.OPTIONAL_USER, ()),

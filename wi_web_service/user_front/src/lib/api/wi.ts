@@ -16,6 +16,8 @@ export type ExpertCard = {
   price: string | null;
   duration_minutes: number | null;
   chat_id: string | null;   // the user's chat with this expert, opened by the recommendation
+  booked_starts_at?: string | null;
+  suggestion_id?: string | null;   // this card's id: the booking sheet books from it   // a call booked from this card (the booking sheet): it still says Booked after a reload
 };
 /** no_expert: an important question no listed expert fits yet ("stay tuned"). */
 export type WiReplyMessage = { text: string; buttons: WiButton[]; expert?: ExpertCard; no_expert?: string };
