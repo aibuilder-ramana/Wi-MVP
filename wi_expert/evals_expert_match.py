@@ -174,6 +174,26 @@ CASES: list[Case] = [
     _c("recipe", "How do I make a good biryani at home?",
        "Marinate the meat, par-cook the rice, layer and cook on dum.", NONE, group="none"),
 
+    # --- Adjacent fields: a nearby profession or shared word is not a fit (Codex review, 2026-12-20) --
+    _c("tenant eviction", "My landlord wants to evict me without notice. What are my rights?",
+       "Ask for written notice, check your rent agreement and local tenancy law, consider a lawyer.",
+       NONE, group="adjacent"),
+    _c("will and inheritance", "How do I write a will so my children inherit my house?",
+       "Write a will with two witnesses, register it, name an executor; a lawyer helps with property.",
+       NONE, group="adjacent"),
+    _c("gdpr legal advice", "Is our privacy policy legally compliant with GDPR? We may get fined.",
+       "Map what data you collect and why, check consent and retention, get a privacy lawyer to review.",
+       NONE, "swapna-swargam", group="adjacent"),
+    _c("knee surgery", "My doctor says I need knee surgery. Should I get a second opinion?",
+       "A second opinion from an orthopaedic surgeon is reasonable for planned surgery.",
+       NONE, group="adjacent"),
+    _c("diabetes diet", "I was just diagnosed with type 2 diabetes. What should I eat?",
+       "Your doctor or a dietitian should guide this; generally fewer refined carbs, more fibre.",
+       NONE, "rohan-kapoor", group="adjacent"),
+    _c("startup fundraising", "How do I raise a seed round for my startup?",
+       "Build a short deck, a target list of investors, warm intros, and run a tight process.",
+       NONE, "bakhtiyar-ahmad", "ramana-satyavarapu", group="adjacent"),
+
     # --- Never a card: small talk, tasks for Wi, simple facts ------------------------------------
     _c("greeting", "hi", "Hi! How can I help?", NONE, group="tasks"),
     _c("thanks", "thanks, that helps", "Glad it helped!", NONE, group="tasks"),

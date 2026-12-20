@@ -58,6 +58,7 @@ MAX_CARDS = 100
 
 _PROMPT = """Wi, a personal assistant, just answered a user's message. Below are the experts the user can chat with and book on Wi. Rank up to THREE experts whose experience clearly fits the user's own situation, so Wi can show the best one under its answer - or none.
 An expert fits when the user is dealing with something in that expert's area - their health, money, legal or tax matters, career, their business, product or technology decisions - and talking to that person would really help beyond Wi's answer.
+The expert's description must directly support the user's specific problem. A nearby profession or a broad shared word is not enough: tax or accounting compliance does not make someone a lawyer for property or family matters; fitness coaching is not medical treatment; security compliance is not legal advice. If no listed expert directly covers the problem, rank nobody.
 Rank none for small talk, greetings, tasks for Wi (emails, reminders, calendar, bookings), simple facts, and anything outside the listed topics. When in doubt, leave an expert out.
 "fit": how well this expert fits, 0 to 1 (0.9 = clearly the right person; 0.6 = a reasonable fit; below 0.5 = leave out).
 "reason": one short line to the user, at most 18 words, saying why this expert fits their problem (e.g. "Has led production AI platforms at trading firms - exactly the scale you're building for.").
