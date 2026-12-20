@@ -30,6 +30,7 @@ import { buttonPrimary, buttonSecondary } from "@/components/wi/parts";
 import { useWaiting } from "@/components/wi/WaitingContext";
 import { ApiError } from "@/lib/api/client";
 import { getWiHistory, replayAfterConnect, sendToWi, type ChatMe, type ExpertCard, type WiButton } from "@/lib/api/wi";
+import { BookingSheet } from "@/components/wi/BookingSheet";
 import { SIGN_UP_BUTTON_ID, SignUpTerms, WhatsAppSignUp, openSignUp } from "@/components/wi/WhatsAppSignUp";
 import { EXPERT_CHATS_CHANGED, expertChatHref } from "@/lib/api/experts";
 import { isMember, useChatter } from "@/components/wi/ChatterContext";
@@ -341,6 +342,19 @@ export default function WiChat() {
     );
   };
 
+  /** What the user asked before this answer: their message, with their answers to Wi's
+   *  clarifying questions (the note the booking sheet starts from). */
+  const questionBefore = (key: string): string => {
+    const at = messages.findIndex((x) => x.key === key);
+    const asked: string[] = [];
+    for (let i = at - 1; i >= 0; i--) {
+      const x = messages[i];
+      if (x.role === "user") asked.unshift(x.text);
+      else if (!parseQuestions(x.text)) break;
+    }
+    return asked.join("\n").trim();
+  };
+
   const renderBody = (m: ChatMessage, pin: boolean) =>
     m.reveal && messages[firstRevealing]?.key !== m.key ? null : m.reveal ? (
       <div key={m.key} className="group flex min-w-0 flex-col gap-3">
@@ -397,7 +411,7 @@ export default function WiChat() {
             ))}
           </div>
         )}
-        {m.expert && <ExpertMatch card={m.expert} member={member} />}
+        {m.expert && <ExpertMatch card={m.expert} member={member} question={questionBefore(m.key)} />}
         {m.noExpert && !m.expert && (
           <p className="caption m-0 max-w-[560px] rounded-xl border border-border-subtle bg-surface-card px-4 py-3 text-text-secondary">
             {m.noExpert}
@@ -710,9 +724,13 @@ function CopyButton({ text }: { text: string }) {
   );
 }
 
-/** The listed expert who fits this question, under Wi's answer (the mockup's "Best match"). */
-function ExpertMatch({ card, member }: { card: ExpertCard; member: boolean }) {
+/** The listed expert who fits this question, under Wi's answer (the mockup's "Best match").
+ *  Book a call opens the booking sheet over the chat (owner, 2026-12-19); Chat opens
+ *  the chat with the expert. */
+function ExpertMatch({ card, member, question }: { card: ExpertCard; member: boolean; question: string }) {
   const href = card.chat_id ? expertChatHref(card.chat_id) : "/";
+  const [booking, setBooking] = useState(false);
+  const [booked, setBooked] = useState<{ chatId: string; label: string } | null>(null);
   // A visitor signs up first (WhatsApp); the card and its chat stay with them.
   const ask = member ? undefined : (event: React.MouseEvent) => { event.preventDefault(); openSignUp(); };
   return (
@@ -732,21 +750,37 @@ function ExpertMatch({ card, member }: { card: ExpertCard; member: boolean }) {
           <span className="text-text-muted">Why for you:</span> {card.reason}
         </p>
       )}
-      {card.price && (
+      {card.price && !booked && (
         <div className="flex items-center gap-1.5 text-[13px] text-text-secondary">
           <span className="font-medium text-ink">{card.price}</span>
           {card.duration_minutes && <span>{card.duration_minutes} min</span>}
         </div>
       )}
-      <div className="flex gap-2 pt-0.5">
-        {/* Same app: client navigation, no reload (owner, 2026-12-17). */}
-        <Link href={href} onClick={ask} className="inline-flex h-10 items-center rounded-md border border-border-control bg-surface-card px-3.5 text-sm font-medium text-ink no-underline hover:bg-surface-subtle hover:text-ink sm:h-9">
-          Chat
-        </Link>
-        <Link href={card.chat_id ? `${href}&book=1` : href} onClick={ask} className="inline-flex h-10 items-center rounded-pill bg-brand-blue px-4 text-sm font-medium text-white no-underline hover:bg-brand-blue-hover hover:text-white sm:h-9">
-          Book a call
-        </Link>
-      </div>
+      {booked ? (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 pt-0.5">
+          <span className="inline-flex items-center gap-1.5 text-[14px] font-medium text-success">
+            <CheckIcon size={15} />Booked {booked.label}
+          </span>
+          <Link href={expertChatHref(booked.chatId)} className="text-sm font-medium text-brand-blue">Message {card.first_name}</Link>
+        </div>
+      ) : (
+        <div className="flex gap-2 pt-0.5">
+          {/* Same app: client navigation, no reload (owner, 2026-12-17). */}
+          <Link href={href} onClick={ask} className="inline-flex h-10 items-center rounded-md border border-border-control bg-surface-card px-3.5 text-sm font-medium text-ink no-underline hover:bg-surface-subtle hover:text-ink sm:h-9">
+            Chat
+          </Link>
+          <button type="button" onClick={member ? () => setBooking(true) : openSignUp}
+                  className="inline-flex h-10 items-center rounded-pill bg-brand-blue px-4 text-sm font-medium text-white hover:bg-brand-blue-hover sm:h-9">
+            Book a call
+          </button>
+        </div>
+      )}
+      {booking && (
+        <BookingSheet expertId={card.expert_id} name={card.name} question={question}
+                      fallbackHref={card.chat_id ? `${href}&book=1` : href}
+                      onBooked={(done, label) => setBooked({ chatId: done.chat_id, label })}
+                      onClose={() => setBooking(false)} />
+      )}
     </div>
   );
 }

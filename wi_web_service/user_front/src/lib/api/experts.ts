@@ -124,3 +124,27 @@ export function pickSlot(chatId: string, messageId: string, optionId: string): P
 /** The expert chat page (experts app, basePath /experts): a signed-in user goes straight there, no /c/ link. */
 // The user's side of an expert chat is this app's page (owner, 2026-12-17: never the expert app).
 export const expertChatHref = (chatId: string) => `/expert-chat?chat=${encodeURIComponent(chatId)}`;
+
+// --- Booking straight from Wi's expert card (owner, 2026-12-19) ---------------------
+// The sheet reads the expert's public page data (prices, next open times) and books
+// in one step (wi-expert expert_chats/booking.py): the note is the user's message the
+// expert sees; no twin reply.
+
+export type OpenTime = { starts_at: string; label: string };
+
+export type BookableExpert = {
+  id: string;
+  profile: ExpertProfile;
+  open_times_by_length: Record<string, OpenTime[]>;
+};
+
+export async function getBookableExpert(expertId: string): Promise<BookableExpert> {
+  return apiFetch<BookableExpert>(`/api/public/experts/${encodeURIComponent(expertId)}`);
+}
+
+export type Booked = { chat_id: string; consultation_id: string | null; starts_at: string; duration_minutes: number };
+
+export async function bookFromCard(expertId: string, minutes: number, startsAt: string, note: string): Promise<Booked> {
+  return apiJson<Booked>(`/api/experts/${encodeURIComponent(expertId)}/book`, "POST",
+    { duration_minutes: minutes, starts_at: startsAt, note });
+}
