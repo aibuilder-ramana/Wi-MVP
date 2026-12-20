@@ -129,3 +129,23 @@ def test_get_answers_decision_and_its_question_are_recorded_for_the_turn():
         gate.decided(False, "first")
         gate.decided(True, "my lower back hurts after sitting; 3 weeks; better when I walk")
     assert decisions == [(False, "first"), (True, "my lower back hurts after sitting; 3 weeks; better when I walk")]
+
+
+def test_the_expert_card_has_its_own_lower_line_than_research(monkeypatch):
+    # Owner, 2026-12-19: "advice on applied AI agents" scored 0.52 - no research, but an expert.
+    from wi_super_root.agent.answers.criticality import gate
+    from wi_super_root.agent.answers.criticality.client import Verdict
+    from wi_super_root.config import get_settings
+
+    agent = get_settings().agent
+    monkeypatch.setattr(agent, "research_threshold", 0.60)
+    monkeypatch.setattr(agent, "expert_card_threshold", 0.45)
+    verdict = lambda score: Verdict("r", "ok", score=score)  # noqa: E731
+    assert gate.expert_follows(verdict(0.52)) and not gate.goes_deep(verdict(0.52))
+    assert not gate.expert_follows(verdict(0.30)) and not gate.expert_follows(Verdict("r", "error"))
+    monkeypatch.setattr(agent, "expert_card_threshold", 0.90)          # never above research's line
+    assert gate.expert_follows(verdict(0.65))
+    with gate.recording_decision() as decisions:
+        gate.decided(False, "advice on applied AI agents", expert=True)
+        gate.decided(True, "a plan")                                     # research always brings the expert
+    assert decisions == [(True, "advice on applied AI agents"), (True, "a plan")]

@@ -34,7 +34,7 @@ def _picks(monkeypatch, index, reason="Small-animal vet: knows why dogs go off f
 
     async def fake(question, answer, candidates, *, user_id):
         seen.append((question, [c.profile.name for c in candidates]))
-        return index, reason
+        return suggest.Pick(index, reason, 0.9 if index else None)
 
     monkeypatch.setattr(suggest, "pick", fake)
     return seen
@@ -64,7 +64,7 @@ def test_no_fit_no_card_and_nothing_kept(live_db, client, listed, monkeypatch):
 @requires_db
 def test_an_out_of_range_pick_is_no_card(live_db, client, listed, monkeypatch):
     async def bad(*_a, **_k):
-        return 0, ""
+        return suggest.Pick(7, "out of range", 0.9)
     monkeypatch.setattr(suggest, "pick", bad)
     assert client.post(EXPERT_SUGGEST_PATH, json=ASKED).json() is None
 
@@ -104,7 +104,7 @@ async def test_a_failing_model_is_no_card(monkeypatch):
     def broken(_user_id):
         raise RuntimeError("no key")
     monkeypatch.setattr(suggest, "_client", broken)
-    assert await REAL_PICK("q", "a", [], user_id=uuid.uuid4()) == (0, "")
+    assert await REAL_PICK("q", "a", [_candidate(1)], user_id=uuid.uuid4()) == suggest.NONE
 
 
 def test_the_digest_ignores_spacing_and_the_tail():
@@ -219,3 +219,48 @@ def test_a_new_card_in_a_chat_already_going_waits_too_then_is_answered(live_db, 
     assert live_db.get(ExpertChatMessage, newest.id).status == "done"
     [chat] = live_db.scalars(select(ExpertChat))
     assert started == [chat.id]                     # answered like any message once the person is there
+
+
+def _candidate(n, dummy=False):
+    from types import SimpleNamespace
+
+    from wi_expert.expert_chats.schemas import Avatar, ExpertProfileOut
+    profile = ExpertProfileOut(first_name=f"E{n}", name=f"Expert {n}", headline=None, city=None, years_experience=None,
+                               about=None, avatar=Avatar(url=None, initials="E"),
+                               verified=False, expertises=[], offerings=[])
+    return suggest.Candidate(SimpleNamespace(id=uuid.UUID(int=n), is_dummy=dummy), profile)  # type: ignore[arg-type]
+
+
+def test_the_ranking_is_cleaned_and_a_real_expert_beats_a_demo_one():
+    # Owner, 2026-12-19: a real tax notice went to the demo tax expert.
+    demo, real, other = _candidate(1, dummy=True), _candidate(2), _candidate(3)
+    ranked = suggest._ranked({"ranked": [
+        {"pick": 1, "fit": 0.95, "reason": "demo"}, {"pick": 2, "fit": 0.7, "reason": "real"},
+        {"pick": 9, "fit": 1.0, "reason": "out of range"}, {"pick": 2, "fit": 0.1, "reason": "again"},
+    ]}, 3)
+    assert [r[0] for r in ranked] == [1, 2]
+    assert suggest.choose(ranked, [demo, real, other], 0.6) == (suggest.Pick(2, "real", 0.7), False)
+    # No real expert fits enough: the demo one stands in.
+    assert suggest.choose(ranked, [demo, real, other], 0.8) == (suggest.Pick(1, "demo", 0.95), True)
+    # Nobody at the line: none.
+    assert suggest.choose(ranked, [demo, real, other], 0.99) == (suggest.NONE, False)
+    assert suggest._ranked({"ranked": [{"pick": "x"}]}, 3) == [] and suggest._ranked("junk", 3) == []
+
+
+async def test_the_model_ranking_becomes_the_pick(monkeypatch):
+    import json as json_
+
+    async def answer(*_a, **_k):
+        return json_.dumps({"ranked": [{"pick": 2, "fit": 0.82, "reason": "Fits."}]})
+    monkeypatch.setattr(suggest, "_client", lambda _user_id: None)
+    monkeypatch.setattr(suggest, "acomplete", answer)
+    found = await REAL_PICK("q", "a", [_candidate(1), _candidate(2)], user_id=uuid.uuid4())
+    assert found == suggest.Pick(2, "Fits.", 0.82)
+
+
+@requires_db
+def test_the_fit_is_kept_with_the_card(live_db, client, listed, monkeypatch):
+    _picks(monkeypatch, 1)
+    client.post(EXPERT_SUGGEST_PATH, json=ASKED)
+    row, = live_db.scalars(select(ExpertSuggestion))
+    assert row.fit_score == 0.9

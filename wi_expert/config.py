@@ -49,6 +49,9 @@ class AppConfig(BaseSettings):
     # setup. Empty effort = the model's default reasoning.
     expert_llm_model: str = Field(default="gpt-6-luna", alias="EXPERT_LLM_MODEL")
     expert_llm_reasoning_effort: str = Field(default="none", alias="EXPERT_LLM_REASONING_EFFORT")
+    # The expert card (expert_chats/suggest.py): the lowest fit (0-1) the matcher's
+    # ranking must give an expert to be shown (owner, 2026-12-19).
+    expert_match_min_fit: float = Field(default=0.6, ge=0, le=1, alias="EXPERT_MATCH_MIN_FIT")
     # Voice notes in "Tell us about you" (OpenAI only). Compared in the demo
     # (2026-11-29): same accuracy as larger models on English, twice as fast.
     expert_transcribe_model: str = Field(default="gpt-4o-mini-transcribe", alias="EXPERT_TRANSCRIBE_MODEL")

@@ -57,7 +57,7 @@ CASES = [
 
 
 async def run() -> list[tuple[Case, int]]:
-    return [(c, (await suggest.pick(c.question, c.answer, CANDIDATES, user_id=USER))[0]) for c in CASES]
+    return [(c, (await suggest.pick(c.question, c.answer, CANDIDATES, user_id=USER)).index) for c in CASES]
 
 
 def main() -> None:

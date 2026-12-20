@@ -117,6 +117,10 @@ class AgentConfig(BaseSettings):
     # score at or above this gets Exa research and the expert cards; below
     # it, the quick web answer. 0.85 is the service's own "critical" line.
     research_threshold: float = Field(default=0.85, ge=0, le=1, alias="RESEARCH_THRESHOLD")
+    # The Wi Expert card has its own, lower line (owner, 2026-12-19): a short
+    # question like "advice on applied AI agents" scores ~0.5 and still deserves
+    # an expert, without paying for research. Never above research_threshold.
+    expert_card_threshold: float = Field(default=0.45, ge=0, le=1, alias="EXPERT_CARD_THRESHOLD")
     research_queries: int = Field(default=2, ge=1, le=4)
     research_results_per_query: int = Field(default=6, ge=1, le=10)
     research_sources: int = Field(default=8, ge=1, le=15)
