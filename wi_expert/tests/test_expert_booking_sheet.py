@@ -1,6 +1,7 @@
 """Booking straight from Wi's expert card (expert_chats/booking.py, owner
 2026-12-19): one step books the time, the note is the user's message the
 expert sees, a held card question is replaced, and no twin reply starts."""
+import uuid
 from datetime import UTC, datetime
 
 import pytest
@@ -57,10 +58,11 @@ def test_booking_from_the_card_books_shares_the_note_and_starts_no_twin(live_db,
 def test_the_note_replaces_the_question_a_card_held(live_db, client, bookable, monkeypatch):  # noqa: F811
     expert_id, _ = bookable
     _picks(monkeypatch, 1)
-    client.post(EXPERT_SUGGEST_PATH, json=ASKED)                            # the card holds the question
+    card = client.post(EXPERT_SUGGEST_PATH, json=ASKED).json()              # the card holds the question
     assert [m.status for m in live_db.scalars(select(ExpertChatMessage))] == ["held"]
     response = client.post(f"/api/experts/{expert_id}/book",
-                           json={"duration_minutes": 30, "starts_at": _first_free(client, expert_id), "note": NOTE})
+                           json={"duration_minutes": 30, "starts_at": _first_free(client, expert_id), "note": NOTE,
+                                 "suggestion_id": card["suggestion_id"]})
     assert response.status_code == 200, response.text
     mine = live_db.scalars(select(ExpertChatMessage).where(ExpertChatMessage.sender == "user"))
     assert [(m.body, m.status) for m in mine] == [(NOTE, "done")]
@@ -87,9 +89,88 @@ def test_the_card_still_says_booked_after_a_reload(live_db, client, bookable, mo
     card, = client.get(EXPERT_SUGGESTIONS_PATH).json()["cards"]
     assert card["booked_starts_at"] is None
     starts_at = _first_free(client, expert_id)
-    client.post(f"/api/experts/{expert_id}/book", json={"duration_minutes": 30, "starts_at": starts_at, "note": NOTE})
+    client.post(f"/api/experts/{expert_id}/book", json={"duration_minutes": 30, "starts_at": starts_at, "note": NOTE,
+                                                         "suggestion_id": card["suggestion_id"]})
     card, = client.get(EXPERT_SUGGESTIONS_PATH).json()["cards"]
     assert datetime.fromisoformat(card["booked_starts_at"]) == datetime.fromisoformat(starts_at)
     live_db.sql("UPDATE expert_consultations SET status = 'canceled'")       # canceled: Book again
     card, = client.get(EXPERT_SUGGESTIONS_PATH).json()["cards"]
     assert card["booked_starts_at"] is None
+
+
+OTHER = {"question": "Should my dog get the lepto vaccine?", "answer": "Lepto is worth it when your dog swims..."}
+
+
+def _book(client, expert_id, **extra):  # noqa: F811
+    body = {"duration_minutes": 30, "starts_at": _first_free(client, expert_id), "note": NOTE} | extra
+    return client.post(f"/api/experts/{expert_id}/book", json=body)
+
+
+@requires_db
+def test_two_cards_for_one_expert_booking_one_touches_only_that_card(live_db, client, bookable, monkeypatch):  # noqa: F811
+    # Codex review, 2026-12-20: one chat per user and expert, so a booking must name its card.
+    expert_id, _ = bookable
+    _picks(monkeypatch, 1)
+    first = client.post(EXPERT_SUGGEST_PATH, json=ASKED).json()
+    second = client.post(EXPERT_SUGGEST_PATH, json=OTHER).json()
+    assert first["chat_id"] == second["chat_id"] and first["suggestion_id"] != second["suggestion_id"]
+    assert _book(client, expert_id, suggestion_id=second["suggestion_id"]).status_code == 200
+    held = [m.body for m in live_db.scalars(select(ExpertChatMessage).where(ExpertChatMessage.status == "held"))]
+    assert held == [ASKED["question"]]                                      # the other card's question stays held
+    cards = {c["suggestion_id"]: c for c in client.get(EXPERT_SUGGESTIONS_PATH).json()["cards"]}
+    assert cards[second["suggestion_id"]]["booked_starts_at"] is not None
+    assert cards[first["suggestion_id"]]["booked_starts_at"] is None       # only the card it was booked from
+    consultation, = live_db.scalars(select(ExpertConsultation))
+    assert str(consultation.suggestion_id) == second["suggestion_id"]
+
+
+@requires_db
+def test_a_retried_booking_returns_the_same_booking(live_db, client, bookable):  # noqa: F811
+    expert_id, _ = bookable
+    first = _book(client, expert_id, booking_key="sheet-key-0001")
+    again = _book(client, expert_id, booking_key="sheet-key-0001")
+    assert first.status_code == again.status_code == 200 and first.json() == again.json()
+    assert len(live_db.scalars(select(ExpertConsultation))) == 1
+
+
+@requires_db
+def test_a_bare_time_and_too_many_upcoming_calls_are_refused(live_db, client, bookable, monkeypatch):  # noqa: F811
+    from wi_expert.expert_chats import booking
+
+    expert_id, _ = bookable
+    bare = _first_free(client, expert_id)[:19]                              # no offset: never guessed as UTC
+    assert _book(client, expert_id, starts_at=bare).status_code == 422
+    monkeypatch.setattr(booking, "MAX_UPCOMING", 1)
+    assert _book(client, expert_id).status_code == 200
+    refused = _book(client, expert_id)
+    assert refused.status_code == 409 and refused.json()["detail"]["code"] == "too_many_bookings"
+
+
+@requires_db
+def test_another_users_card_cannot_be_booked_from(live_db, client, bookable):  # noqa: F811
+    expert_id, _ = bookable
+    assert _book(client, expert_id, suggestion_id=str(uuid.uuid4())).status_code == 404
+
+
+@requires_db
+def test_the_sheet_offers_only_times_free_in_the_experts_google_calendar(live_db, client, bookable, monkeypatch):  # noqa: F811
+    # Found in the 2026-12-20 browser check: the public page ignores Google, so the sheet
+    # offered a time Book then refused ("taken") again and again.
+    from datetime import timedelta
+
+    from wi_expert.expert_calendar import google as google_calendar
+    from wi_expert.expert_calendar.slots import Interval
+
+    expert_id, _ = bookable
+    blocked = datetime.fromisoformat(_first_free(client, expert_id))
+
+    async def busy(*_a, **_k):
+        return [Interval(starts_at=blocked, ends_at=blocked + timedelta(minutes=30))]
+    monkeypatch.setattr(google_calendar, "busy_for_booking", busy)
+    options = client.get(f"/api/experts/{expert_id}/booking-options").json()
+    offered = [datetime.fromisoformat(t["starts_at"]) for t in options["open_times_by_length"]["30"]]
+    assert offered and blocked not in offered
+    assert [o["duration_minutes"] for o in options["offerings"]] == [30, 60]
+    book = client.post(f"/api/experts/{expert_id}/book", json={
+        "duration_minutes": 30, "starts_at": options["open_times_by_length"]["30"][0]["starts_at"], "note": NOTE})
+    assert book.status_code == 200, book.text

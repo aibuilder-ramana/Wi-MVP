@@ -20,6 +20,10 @@ class ExpertSuggestion(Base, UUIDMixin, TimestampMixin):
     reason: Mapped[str] = mapped_column(String(300), nullable=False, default="")
     # The matcher's fit (0-1) for this expert; null for cards before 2026-12-19.
     fit_score: Mapped[float | None] = mapped_column(Float, nullable=True)
+    # The question this card holds in the expert chat (status "held"), so booking
+    # from this card replaces only it (owner, 2026-12-20); null for older cards.
+    held_message_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("expert_chat_messages.id", ondelete="SET NULL"), nullable=True)
 
     __table_args__ = (
         UniqueConstraint("user_id", "answer_digest", name="uq_expert_suggestions_user_answer"),

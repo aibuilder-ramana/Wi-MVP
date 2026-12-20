@@ -130,21 +130,23 @@ export const expertChatHref = (chatId: string) => `/expert-chat?chat=${encodeURI
 // in one step (wi-expert expert_chats/booking.py): the note is the user's message the
 // expert sees; no twin reply.
 
-export type OpenTime = { starts_at: string; label: string };
-
-export type BookableExpert = {
-  id: string;
-  profile: ExpertProfile;
-  open_times_by_length: Record<string, OpenTime[]>;
+/** Signed in: the expert's lengths and next free times, with their Google Calendar
+ *  taken into account (the public page's times don't), so a time shown can be booked. */
+export type BookingOptions = {
+  offerings: ExpertOffering[];
+  open_times_by_length: Record<string, { starts_at: string }[]>;
 };
 
-export async function getBookableExpert(expertId: string): Promise<BookableExpert> {
-  return apiFetch<BookableExpert>(`/api/public/experts/${encodeURIComponent(expertId)}`);
+export async function getBookingOptions(expertId: string): Promise<BookingOptions> {
+  return apiFetch<BookingOptions>(`/api/experts/${encodeURIComponent(expertId)}/booking-options`);
 }
 
 export type Booked = { chat_id: string; consultation_id: string | null; starts_at: string; duration_minutes: number };
 
-export async function bookFromCard(expertId: string, minutes: number, startsAt: string, note: string): Promise<Booked> {
+/** `suggestionId`: the card it is booked from; `bookingKey`: one per sheet, so a retried
+ *  request returns the booking already made (owner, 2026-12-20). */
+export async function bookFromCard(expertId: string, minutes: number, startsAt: string, note: string,
+                                   suggestionId: string | null, bookingKey: string): Promise<Booked> {
   return apiJson<Booked>(`/api/experts/${encodeURIComponent(expertId)}/book`, "POST",
-    { duration_minutes: minutes, starts_at: startsAt, note });
+    { duration_minutes: minutes, starts_at: startsAt, note, suggestion_id: suggestionId, booking_key: bookingKey });
 }

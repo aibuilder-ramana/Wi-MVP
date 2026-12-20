@@ -247,6 +247,13 @@ class ExpertConsultation(Base, UUIDMixin, TimestampMixin):
     client_google_event_id: Mapped[str | None] = mapped_column(String(1024), nullable=True)
     # Its Google Meet link (D37), from the same event; NULL without Google.
     meet_url: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    # Booked from Wi's expert card (the booking sheet): which card, so "Booked" and
+    # the outcome report count it exactly once (owner, 2026-12-20).
+    suggestion_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("expert_suggestions.id", ondelete="SET NULL"), nullable=True)
+    # The sheet's key for one booking attempt: a retried request returns this
+    # booking instead of making another (unique per user).
+    booking_key: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
     __table_args__ = (
         CheckConstraint(_one_of("status", CONSULTATION_STATUSES), name="ck_expert_consultations_status"),
@@ -258,6 +265,8 @@ class ExpertConsultation(Base, UUIDMixin, TimestampMixin):
             "ends_at = starts_at + (duration_minutes * interval '1 minute')",
             name="ck_expert_consultations_window",
         ),
+        Index("uq_expert_consultations_user_booking_key", "user_id", "booking_key", unique=True,
+              postgresql_where=sql_text("booking_key IS NOT NULL")),
         CheckConstraint("duration_minutes BETWEEN 10 AND 240", name="ck_expert_consultations_duration"),
         CheckConstraint("price_minor > 0", name="ck_expert_consultations_price"),
         CheckConstraint(_one_of("currency", CURRENCIES), name="ck_expert_consultations_currency"),

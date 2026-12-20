@@ -93,6 +93,8 @@ class ExpertCard(BaseModel):
     # A call booked from this card (the booking sheet, owner 2026-12-19): its start,
     # so the card still says "Booked" after a reload. None: not booked (or canceled).
     booked_starts_at: datetime | None = None
+    # This card's own id: the booking sheet books "from this card" (owner, 2026-12-20).
+    suggestion_id: uuid.UUID | None = None
 
 
 class ExpertCards(BaseModel):

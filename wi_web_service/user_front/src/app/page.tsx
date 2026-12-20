@@ -771,14 +771,16 @@ function ExpertMatch({ card, member, question }: { card: ExpertCard; member: boo
           <Link href={href} onClick={ask} className="inline-flex h-10 items-center rounded-md border border-border-control bg-surface-card px-3.5 text-sm font-medium text-ink no-underline hover:bg-surface-subtle hover:text-ink sm:h-9">
             Chat
           </Link>
-          <button type="button" onClick={member ? () => setBooking(true) : openSignUp}
+          {/* No prices means nothing to book: Chat only. */}
+          {card.price && <button type="button" onClick={member ? () => setBooking(true) : openSignUp}
                   className="inline-flex h-10 items-center rounded-pill bg-brand-blue px-4 text-sm font-medium text-white hover:bg-brand-blue-hover sm:h-9">
             Book a call
-          </button>
+          </button>}
         </div>
       )}
       {booking && (
-        <BookingSheet expertId={card.expert_id} name={card.name} question={question}
+        <BookingSheet expertId={card.expert_id} suggestionId={card.suggestion_id ?? null} firstName={card.first_name}
+                      headline={card.headline} question={question}
                       fallbackHref={card.chat_id ? `${href}&book=1` : href}
                       onBooked={(done, label) => setBooked({ chatId: done.chat_id, label })}
                       onClose={() => setBooking(false)} />

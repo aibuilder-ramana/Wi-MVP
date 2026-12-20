@@ -268,3 +268,16 @@ def test_the_fit_is_kept_with_the_card(live_db, client, listed, monkeypatch):
     client.post(EXPERT_SUGGEST_PATH, json=ASKED)
     row, = live_db.scalars(select(ExpertSuggestion))
     assert row.fit_score == 0.9
+
+
+@requires_db
+def test_the_same_answer_twice_keeps_its_card_and_calls_no_model(live_db, client, listed, monkeypatch):
+    # Codex review, 2026-12-20: a retry must not pay again or show a different expert.
+    seen = _picks(monkeypatch, 1)
+    first = client.post(EXPERT_SUGGEST_PATH, json=ASKED).json()
+    _picks(monkeypatch, 0, "")                                              # a second pick would say none...
+    again = client.post(EXPERT_SUGGEST_PATH, json=ASKED).json()
+    assert again["suggestion_id"] == first["suggestion_id"] and again["expert_id"] == first["expert_id"]
+    assert len(seen) == 1                                                   # ...but no model call happens
+    row, = live_db.scalars(select(ExpertSuggestion))
+    assert row.held_message_id is not None                                  # the card knows its held question
