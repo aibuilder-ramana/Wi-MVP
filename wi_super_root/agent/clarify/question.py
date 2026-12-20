@@ -267,6 +267,32 @@ def previous_questions(messages: Sequence[BaseMessage]) -> tuple[str, str] | Non
     return None
 
 
+def previous_request(messages: Sequence[BaseMessage]) -> tuple[str, str] | None:
+    """(the question Wi's recent clarifying questions were about, those
+    questions' text): what the user's reply answers. The question is the one
+    get_answer was given then (kept in the questions' artifact since
+    2026-12-20), else the user's own message that started that turn."""
+    starts = memory_context.turn_starts(messages)
+    for back in range(2, min(LOOK_BACK_TURNS + 1, len(starts)) + 1):
+        turn = messages[starts[-back]:starts[-back + 1]]
+        for message in turn:
+            artifact = getattr(message, "artifact", None) if isinstance(message, ToolMessage) else None
+            if isinstance(artifact, dict) and artifact.get("kind") == CLARIFY_ARTIFACT_KIND and artifact.get("topic"):
+                asked = str(artifact.get("question") or "").strip() or memory_context.user_text(turn[0].content).strip()
+                return (asked, str(artifact.get("text") or "")) if asked else None
+    return None
+
+
+def complete_question(original: str, questions: str, reply: str, given: str) -> str:
+    """The full question after the user answered Wi's questions (owner,
+    2026-12-20): live, the agent passed only "weeks, moderate, natural
+    remedies" for an acne question, and Wi answered about headaches. Kept as
+    given when it already carries the original question."""
+    if not original or original.lower() in given.lower():
+        return given
+    return f"{original}\n{questions}\nTheir answers: {reply or given}".strip()
+
+
 def previous_clarify_topic(messages: Sequence[BaseMessage]) -> str | None:
     asked = previous_questions(messages)
     return asked[0] if asked else None

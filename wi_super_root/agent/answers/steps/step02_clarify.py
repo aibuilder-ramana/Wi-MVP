@@ -30,6 +30,11 @@ class Clarify(Step[AnswerContext]):
         if check.ask and ctx.answered:
             # They answered (or tapped Just suggest on) these questions: never ask again, assume the rest.
             ctx.check = check = clarify_question.answered(check)
+        # Their reply answers Wi's questions: the question is the one those questions were
+        # about plus their answers, from the conversation, not from what the agent passed.
+        if (check.asked_before or ctx.answered) and (
+                asked := clarify_question.previous_request(ctx.state.get("messages") or [])):
+            ctx.question = clarify_question.complete_question(asked[0], asked[1], _latest_words(ctx), ctx.question)
         if check.ask and not ctx.make_plan:
             text = check.questions_message()
             logger.info("get_answer", extra={"route": "clarify", "topic": check.topic})
@@ -46,7 +51,7 @@ class Clarify(Step[AnswerContext]):
                 buttons = [*({"id": b["id"], "title": b["title"]} for b in open_items.option_buttons(ref, options)),
                            {"id": tap["id"], "title": tap["title"]}]
             ctx.reply = (text, {"kind": clarify_question.CLARIFY_ARTIFACT_KIND, "text": text, "topic": check.topic,
-                                "buttons": buttons})
+                                "buttons": buttons, "question": ctx.question[:1500]})
             return
         ctx.urgent = check.urgent
         if note := check.details_note():
