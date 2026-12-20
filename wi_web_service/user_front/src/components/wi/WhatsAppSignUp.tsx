@@ -8,6 +8,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { CloseIcon, Logo, Spinner, cn } from "@/components/ui";
 import { draftForSignIn } from "@/lib/expertDraft";
+import { useDialog } from "@/lib/useDialog";
 import { PhoneInput, WhatsAppGlyph, primary, readable, usePhone } from "./PhoneField";
 
 const OPEN_EVENT = "wi:signup";
@@ -200,6 +201,9 @@ function pageBeforeSignUp(next: string): string {
 /** The sign-up dialog, opened by openSignUp() or a page address with ?signup. */
 export function SignUpDialog() {
   const [open, setOpenState] = useState(false);
+  const dialog = useRef<HTMLDivElement>(null);
+  // Focus on the number field; Tab stays in the box; focus back afterwards (owner, 2026-12-20).
+  useDialog(dialog, open, () => dialog.current?.querySelector<HTMLElement>("input:not([type=hidden])") ?? null);
   // Closed without signing up while an expert's page sent them here: back to that page.
   const setOpen = (value: boolean) => {
     const next = value ? "/" : nextAfterSignUp();
@@ -235,7 +239,7 @@ export function SignUpDialog() {
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 backdrop-blur-[2px] sm:items-center sm:p-4"
          onClick={() => setOpen(false)}>
-      <div role="dialog" aria-modal="true" aria-labelledby="wi-signup-title" onClick={(e) => e.stopPropagation()}
+      <div ref={dialog} role="dialog" aria-modal="true" aria-labelledby="wi-signup-title" onClick={(e) => e.stopPropagation()}
            className="relative flex w-full max-w-[400px] flex-col gap-5 rounded-t-3xl bg-surface-card px-6 pb-6 pt-7 shadow-card sm:rounded-3xl sm:px-7">
         <button type="button" aria-label="Close" onClick={() => setOpen(false)}
                 className="absolute right-3.5 top-3.5 flex size-8 items-center justify-center rounded-full text-text-muted hover:bg-surface-subtle hover:text-ink">

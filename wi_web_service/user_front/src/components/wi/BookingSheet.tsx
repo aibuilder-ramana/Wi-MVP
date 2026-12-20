@@ -8,6 +8,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CheckIcon, CloseIcon, Spinner, cn } from "@/components/ui";
 import { ApiError } from "@/lib/api/client";
+import { useDialog } from "@/lib/useDialog";
 import {
   type BookingOptions,
   type Booked,
@@ -42,6 +43,8 @@ export function BookingSheet({ expertId, suggestionId, firstName, headline, ques
   const [booked, setBooked] = useState<Booked | null>(null);
   // One key for this sheet: a retried request returns the booking already made.
   const [bookingKey] = useState(() => crypto.randomUUID());
+  const dialog = useRef<HTMLDivElement>(null);
+  useDialog(dialog, true);
   // Only the latest load counts; a closed sheet ignores a late answer.
   const loadSeq = useRef(0);
   const first = firstName;
@@ -112,7 +115,7 @@ export function BookingSheet({ expertId, suggestionId, firstName, headline, ques
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 backdrop-blur-[2px] sm:items-center sm:p-4"
          onClick={() => !busy && onClose()}>
-      <div role="dialog" aria-modal="true" aria-labelledby="wi-book-title" onClick={(e) => e.stopPropagation()}
+      <div ref={dialog} role="dialog" aria-modal="true" aria-labelledby="wi-book-title" onClick={(e) => e.stopPropagation()}
            className="relative flex max-h-[92dvh] w-full max-w-[460px] flex-col gap-5 overflow-y-auto rounded-t-3xl bg-surface-card px-6 pb-6 pt-6 shadow-card sm:rounded-3xl">
         <button type="button" aria-label="Close" onClick={onClose} disabled={busy}
                 className="absolute right-3.5 top-3.5 flex size-8 items-center justify-center rounded-full text-text-muted hover:bg-surface-subtle hover:text-ink">
