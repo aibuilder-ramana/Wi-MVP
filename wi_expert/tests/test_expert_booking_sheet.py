@@ -148,8 +148,14 @@ def test_a_bare_time_and_too_many_upcoming_calls_are_refused(live_db, client, bo
 
 @requires_db
 def test_another_users_card_cannot_be_booked_from(live_db, client, bookable):  # noqa: F811
+    from wi_common.db.models import ExpertSuggestion
+
     expert_id, _ = bookable
+    other = live_db.user(name="Someone Else", phone_number="+15550190777")
+    theirs = live_db.add(ExpertSuggestion(user_id=other.id, expert_id=expert_id, answer_digest="d" * 64, reason="r"))
+    assert _book(client, expert_id, suggestion_id=str(theirs.id)).status_code == 404
     assert _book(client, expert_id, suggestion_id=str(uuid.uuid4())).status_code == 404
+    assert live_db.scalars(select(ExpertConsultation)) == []
 
 
 @requires_db
@@ -174,3 +180,58 @@ def test_the_sheet_offers_only_times_free_in_the_experts_google_calendar(live_db
     book = client.post(f"/api/experts/{expert_id}/book", json={
         "duration_minutes": 30, "starts_at": options["open_times_by_length"]["30"][0]["starts_at"], "note": NOTE})
     assert book.status_code == 200, book.text
+
+
+def _parallel(client, calls):  # noqa: F811
+    """Send the requests at the same time (one thread each), like a double click."""
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(len(calls)) as pool:
+        return list(pool.map(lambda body: client.post(body[0], json=body[1]), calls))
+
+
+@requires_db
+def test_parallel_bookings_never_pass_the_limit(live_db, client, bookable, monkeypatch):  # noqa: F811
+    # Codex review, 2026-12-20: the limit was counted before any lock.
+    from wi_expert.expert_chats import booking
+
+    expert_id, _ = bookable
+    monkeypatch.setattr(booking, "MAX_UPCOMING", 1)
+    times = client.get(f"/api/experts/{expert_id}/booking-options").json()["open_times_by_length"]["30"]
+    url = f"/api/experts/{expert_id}/book"
+    results = _parallel(client, [(url, {"duration_minutes": 30, "starts_at": t["starts_at"], "note": NOTE})
+                                 for t in times[:3]])
+    assert sorted(r.status_code for r in results) == [200, 409, 409]
+    assert len(live_db.scalars(select(ExpertConsultation))) == 1
+
+
+@requires_db
+def test_the_same_request_twice_at_once_books_once(live_db, client, bookable):  # noqa: F811
+    expert_id, _ = bookable
+    body = {"duration_minutes": 30, "starts_at": _first_free(client, expert_id), "note": NOTE,
+            "booking_key": "double-click-0001"}
+    first, second = _parallel(client, [(f"/api/experts/{expert_id}/book", body)] * 2)
+    assert first.status_code == second.status_code == 200 and first.json() == second.json()
+    assert len(live_db.scalars(select(ExpertConsultation))) == 1
+
+
+@requires_db
+def test_booking_from_the_same_card_again_returns_its_call(live_db, client, bookable, monkeypatch):  # noqa: F811
+    # The sheet closed and reopened (a new key) after a lost response: still one call per card.
+    expert_id, _ = bookable
+    _picks(monkeypatch, 1)
+    card = client.post(EXPERT_SUGGEST_PATH, json=ASKED).json()
+    first = _book(client, expert_id, suggestion_id=card["suggestion_id"], booking_key="sheet-one-0001")
+    again = _book(client, expert_id, suggestion_id=card["suggestion_id"], booking_key="sheet-two-0002")
+    assert first.status_code == again.status_code == 200 and first.json() == again.json()
+    assert len(live_db.scalars(select(ExpertConsultation))) == 1
+
+
+@requires_db
+def test_card_history_returns_only_the_answers_asked_for(live_db, client, bookable, monkeypatch):  # noqa: F811
+    from wi_common.security.gate import answer_digest
+
+    _picks(monkeypatch, 1)
+    client.post(EXPERT_SUGGEST_PATH, json=ASKED)
+    client.post(EXPERT_SUGGEST_PATH, json=OTHER)
+    shown = client.get(EXPERT_SUGGESTIONS_PATH, params={"digest": answer_digest(OTHER["answer"])}).json()["cards"]
+    assert [c["answer_digest"] for c in shown] == [answer_digest(OTHER["answer"])]

@@ -176,7 +176,10 @@ export function BookingSheet({ expertId, suggestionId, firstName, headline, ques
                   </div>
                 )}
 
-                {times.length ? (
+                {loading ? (
+                  // Fresh times on their way: the old ones are gone, nothing to tap.
+                  <div className="flex justify-center py-5"><Spinner size={18} className="text-text-muted" /></div>
+                ) : times.length ? (
                   <div className="flex flex-col gap-2">
                     <span className="text-[13px] font-medium text-text-secondary">Next open times, your time ({zoneName()})</span>
                     <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Time">
