@@ -95,8 +95,8 @@ def test_an_experts_public_page_is_the_one_exported_page_for_every_handle(front)
         "city": "New York", "verified": True, "avatar": {"url": None},
     }})
     try:
-        response = front.get("/experts/@ramana-satyavarapu")
-        uppercase = front.get("/experts/%40Ramana-Satyavarapu")
+        response = front.get("/@ramana-satyavarapu")
+        uppercase = front.get("/%40Ramana-Satyavarapu")
     finally:
         use_client(previous)
     assert response.status_code == 200 and "PUBLIC" in response.text
@@ -107,11 +107,12 @@ def test_an_experts_public_page_is_the_one_exported_page_for_every_handle(front)
     "/experts/p",
     "/experts/p/ramana-satyavarapu",
     "/experts/p/0b6f5a8e-1d2c-4f3a-9a7e-3c1d2b4a5f60",
-    "/experts/@admin",
-    "/experts/@ramana-satyavarapu//",
-    "/experts/@0b6f5a8e-1d2c-4f3a-9a7e-3c1d2b4a5f60",
-    "/experts/@ramana-satyavarapu/extra",
-    "/experts/@" + "a" * 81,
+    "/experts/@ramana-satyavarapu",
+    "/@admin",
+    "/@ramana-satyavarapu//",
+    "/@0b6f5a8e-1d2c-4f3a-9a7e-3c1d2b4a5f60",
+    "/@ramana-satyavarapu/extra",
+    "/@" + "a" * 81,
 ])
 def test_old_or_invalid_public_addresses_are_not_routes(front, path):
     assert front.get(path).status_code == 404
@@ -158,14 +159,14 @@ def test_a_public_page_carries_the_experts_own_link_preview(front, tmp_path):
         "name": 'Dr <script>alert(1)</script> Rao', "first_name": "Ananya", "headline": "Paediatrician",
         "city": "Bengaluru", "verified": True, "avatar": {"url": "https://lh3.example/photo.jpg"}}})
     try:
-        html = front.get(f"/experts/@{handle}").text
+        html = front.get(f"/@{handle}").text
     finally:
         use_client(previous)
     assert "<script>alert(1)</script>" not in html and "&lt;script&gt;" in html
     assert 'property="og:title"' in html and "Paediatrician" in html
     assert 'content="Verified by Wi · Bengaluru. Chat with Ananya or book a call on Wi."' in html
     assert 'property="og:image" content="https://lh3.example/photo.jpg"' in html
-    assert f'rel="canonical" href="https://beta.getwi.app/experts/@{handle}"' in html
+    assert f'rel="canonical" href="https://beta.getwi.app/@{handle}"' in html
     assert '<meta name="robots" content="index, follow"/>' in html and "noindex" not in html
 
 
@@ -174,7 +175,7 @@ def test_without_a_profile_the_public_page_is_404(front):
 
     previous = _fake_expert(404, {"detail": {"code": "expert_not_found"}})
     try:
-        response = front.get("/experts/@missing-expert")
+        response = front.get("/@missing-expert")
     finally:
         use_client(previous)
     assert response.status_code == 404 and "NOTFOUND" in response.text
@@ -205,7 +206,7 @@ def test_when_wi_expert_cannot_answer_the_page_is_served_without_the_card(front,
         "bad_json": lambda: _failing_expert(status=200, text="not json"),
     }[kind]()
     try:
-        response = front.get("/experts/@ramana-satyavarapu")
+        response = front.get("/@ramana-satyavarapu")
     finally:
         use_client(previous)
     assert response.status_code == 200 and "PUBLIC" in response.text and "og:title" not in response.text
@@ -217,8 +218,8 @@ def test_one_trailing_slash_is_the_same_page_with_the_canonical_address(front, t
     (tmp_path / "p.html").write_text("<!doctype html><html><head><title>Wi Experts</title></head><body>PUBLIC</body></html>")
     previous = _fake_expert(200, {"slug": "ramana-satyavarapu", "profile": {"name": "Ramana Satyavarapu"}})
     try:
-        response = front.get("/experts/@ramana-satyavarapu/")
+        response = front.get("/@ramana-satyavarapu/")
     finally:
         use_client(previous)
     assert response.status_code == 200
-    assert 'rel="canonical" href="https://beta.getwi.app/experts/@ramana-satyavarapu"' in response.text
+    assert 'rel="canonical" href="https://beta.getwi.app/@ramana-satyavarapu"' in response.text

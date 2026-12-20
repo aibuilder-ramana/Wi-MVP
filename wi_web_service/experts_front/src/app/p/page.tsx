@@ -1,5 +1,5 @@
 "use client";
-// An expert's public page: /experts/@<handle>, e.g. /experts/@gourav-singal.
+// An expert's public page: /@<handle> at the site root, e.g. /@gourav-singal.
 // Anyone with the link can read it without signing in. The server maps every
 // valid handle to this static export; the bare handle comes from the address.
 //
@@ -18,9 +18,9 @@ import { type PublicExpert } from "@/components/public/DesktopProfile";
 import { ExpertPage } from "@/components/public/ExpertPage";
 
 
-/** The lowercase bare handle in /experts/@<handle> (one trailing slash accepted). */
+/** The lowercase bare handle in /@<handle> (one trailing slash accepted). */
 function handleFromAddress(): string {
-  const match = window.location.pathname.match(/^\/experts\/@([^/]+)\/?$/);
+  const match = window.location.pathname.match(/^\/@([^/]+)\/?$/);
   if (!match) return "";
   try {
     const handle = decodeURIComponent(match[1]).toLowerCase();

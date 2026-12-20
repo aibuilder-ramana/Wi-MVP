@@ -1,4 +1,4 @@
-"""The expert's public page: beta.getwi.app/experts/@<handle>,
+"""The expert's public page: beta.getwi.app/@<handle>,
 open to anyone with the link, no sign-in.
 
     GET /api/public/experts/{expert_id}   the public profile, the links the expert

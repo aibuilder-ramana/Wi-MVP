@@ -1,7 +1,7 @@
 """An expert's public page as a link preview (experts share
 their Wi profile to market themselves).
 
-/experts/@<handle> is one exported page for every expert; the page itself loads
+/@<handle> is one exported page for every expert; the page itself loads
 the profile in the browser, so a link pasted into WhatsApp, LinkedIn or X would
 only show "Wi Experts". Here the server puts the expert's own card into the
 page's head as it serves it: the title, a one-line description, the photo, the

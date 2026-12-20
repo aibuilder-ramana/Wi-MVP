@@ -129,23 +129,29 @@ async def expert_front_root() -> Response:
     return RedirectResponse("/experts/chats", status_code=302)
 
 
+@router.api_route("/@{rest:path}", methods=["GET", "HEAD"], include_in_schema=False)
+async def public_page(rest: str) -> Response:
+    """An expert's public page: beta.getwi.app/@handle (owner, 2026-12-19), one
+    trailing slash accepted. The experts front's one exported page, with the
+    expert's own link-preview card in its head (expert_share.py)."""
+    handle = handle_from_route_segment(f"@{rest}")
+    file = _resolve("p") if handle is not None else None
+    if handle is None or file is None:
+        return _not_found()
+    from wi_web_service.fronts.expert_share import public_page as with_preview
+
+    html = await with_preview(file, handle)
+    return HTMLResponse(html, headers=_headers(file)) if html is not None else _not_found()
+
+
 @router.api_route("/experts/{path:path}", methods=["GET", "HEAD"], include_in_schema=False)
 async def expert_front_path(path: str, request: Request) -> Response:
     moved = _moved(path, request)
     if moved is not None:
         return RedirectResponse(moved, status_code=302)
-    # The public page: /experts/@handle (one trailing slash accepted).
-    if path.startswith("@"):
-        handle = handle_from_route_segment(path)
-        file = _resolve("p") if handle is not None else None
-        if handle is None or file is None:
-            return _not_found()
-        from wi_web_service.fronts.expert_share import public_page
-
-        html = await public_page(file, handle)
-        return HTMLResponse(html, headers=_headers(file)) if html is not None else _not_found()
-    # The old /experts/p/... addresses are gone, no redirect (owner, 2026-12-19).
-    if path == "p" or path == "p.html" or path.startswith("p/"):
+    # The public page lives at the site root, /@handle (public_page below). The
+    # old /experts/p/... and /experts/@... addresses are gone, no redirect (owner, 2026-12-19).
+    if path.startswith("@") or path == "p" or path == "p.html" or path.startswith("p/"):
         return _not_found()
 
     # /experts/chats/<chat id> remains one exported page for every chat.

@@ -97,7 +97,7 @@ export function ExpertDashboard({ expert, verified }: {
 
 type Step = { icon: ReactNode; title: string; detail: string; href: string; done: boolean };
 
-/** "Your public page": the link anyone can open (/experts/@<handle>), the chat
+/** "Your public page": the link anyone can open (/@<handle>), the chat
  *  link that opens the question box (?do=chat), and one-tap
  *  sharing. A shared link shows the expert's card in WhatsApp, LinkedIn and X (expert_share.py). */
 function PublicPage({ handle }: { handle: string; first?: string }) {
@@ -111,7 +111,7 @@ function PublicPage({ handle }: { handle: string; first?: string }) {
     }, 0);
     return () => window.clearTimeout(later);
   }, []);
-  const page = `${origin}/experts/@${handle}`;
+  const page = `${origin}/@${handle}`;
   const chat = `${page}?do=chat`;
   const pitch = "Have a question? Chat with me or book a call on Wi:";
   const copy = async (what: "page" | "chat") => {

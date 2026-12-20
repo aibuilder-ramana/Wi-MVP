@@ -1,7 +1,7 @@
 """Public expert handles and their one browser URL convention.
 
 The database stores the bare handle (``ramana-satyavarapu``).  ``@`` belongs
-only to the browser route (``/experts/@ramana-satyavarapu``).  Every writer,
+only to the browser route (``/@ramana-satyavarapu``, at the site root).  Every writer,
 uses this module so reserved names, UUID
 ambiguity and collision suffixes cannot drift apart.
 """
@@ -89,7 +89,7 @@ def public_profile_path(handle: str) -> str:
     normalized = handle.lower()
     if not is_valid_handle(normalized):
         raise ValueError(f"invalid public expert handle: {handle!r}")
-    return f"/experts/@{normalized}"
+    return f"/@{normalized}"
 
 
 def handle_from_route_segment(segment: str) -> str | None:

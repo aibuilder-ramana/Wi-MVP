@@ -11,7 +11,7 @@ export type Avatar = { url: string | null; initials: string };
 export type ExpertOffering = { duration_minutes: number; price: string; price_minor: number; currency: string };
 
 export type ExpertProfile = {
-  /** The bare handle in the public page's address (/experts/@<handle>); null before sign-up finished. */
+  /** The bare handle in the public page's address (/@<handle>); null before sign-up finished. */
   slug: string | null;
   first_name: string;
   name: string;
@@ -80,7 +80,7 @@ export async function getExpertForChat(address: string): Promise<DirectoryExpert
 }
 
 /** The expert's public page (the experts app, outside this app: a plain link). */
-export const expertProfileHref = (slug: string) => `/experts/@${encodeURIComponent(slug)}`;
+export const expertProfileHref = (slug: string) => `/@${encodeURIComponent(slug)}`;
 
 /** The first question opens the chat (or joins the user's chat with this expert). */
 export async function startExpertChat(expertId: string, question: string): Promise<string> {
