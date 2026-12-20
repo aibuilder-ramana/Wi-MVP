@@ -108,3 +108,29 @@ def starter_model(monkeypatch):
     monkeypatch.setattr(starters, "_model", fake)
     monkeypatch.setattr(starters, "RETRY_SECONDS", (0.0, 0.0))
     return model
+
+
+@pytest.fixture(autouse=True)
+def match_model(monkeypatch):
+    """The model that writes an expert's match document (expert_chats/match_doc.py)
+    never runs in tests: onboarding and the matcher start it in the background. By
+    default it returns "" (nothing saved) and retries don't wait; a test sets
+    `match_model.reply` and reads `match_model.calls` (the names written for)."""
+    from wi_expert.expert_chats import match_doc
+
+    class Model:
+        reply: object = ""
+        calls: list[str] = []
+
+    model = Model()
+    model.calls = []
+
+    async def fake(user_id, data):
+        model.calls.append(data["name"])
+        if isinstance(model.reply, Exception):
+            raise model.reply
+        return model.reply
+
+    monkeypatch.setattr(match_doc, "_model", fake)
+    monkeypatch.setattr(match_doc, "RETRY_SECONDS", (0.0, 0.0))
+    return model

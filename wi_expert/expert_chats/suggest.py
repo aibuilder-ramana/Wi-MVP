@@ -45,7 +45,7 @@ from wi_common.security.gate import (
 from wi_expert.config import get_settings
 
 from ..auth import CurrentUser
-from . import service
+from . import match_doc, service
 from .expert_profile import profile_of
 from .schemas import ExpertProfileOut
 
@@ -94,7 +94,12 @@ def _client(user_id: uuid.UUID) -> LLMClient:
 
 
 def _describe(index: int, c: Candidate) -> str:
+    """One expert for the model: their match document (match_doc.py) when written,
+    else the headline, topics and the start of About."""
     p = c.profile
+    document, _ = match_doc.stored_document(c.expert)
+    if document:
+        return f"{index}. {p.name} - {p.headline or ''}\n{document}"
     topics = ", ".join(x.name for x in p.expertises) or "-"
     return f"{index}. {p.name} - {p.headline or ''}. Topics: {topics}. About: {(p.about or '')[:300]}"
 
@@ -153,9 +158,11 @@ async def pick(question: str, answer: str, candidates: list[Candidate], *, user_
     the text) so matching can be measured."""
     if not candidates:
         return NONE
-    listing = "\n".join(_describe(i, c) for i, c in enumerate(candidates, start=1))
-    prompt = (f"The user's message: \"{question[:1500]}\"\nWi's answer (start): \"{answer[:1500]}\"\n\n"
-              f"Experts:\n{listing}")
+    listing = "\n\n".join(_describe(i, c) for i, c in enumerate(candidates, start=1))
+    # The experts first, the same for every user and question, so the provider can cache that part
+    # (owner, 2026-12-20); the question and answer last.
+    prompt = (f"Experts:\n{listing}\n\n"
+              f"The user's message: \"{question[:1500]}\"\nWi's answer (start): \"{answer[:1500]}\"")
     try:
         data = json.loads(await acomplete(_client(user_id), _PROMPT, prompt, MAX_OUTPUT_TOKENS, _FORMAT, 0.0))
     except Exception:  # noqa: BLE001 - provider, budget or JSON failure: no card
@@ -182,7 +189,10 @@ async def _candidates(session: AsyncSession, user: User) -> list[Candidate]:
         )
         .order_by(Expert.created_at, Expert.id)
     )).scalars().all()
-    return [Candidate(expert, await profile_of(session, expert)) for expert in experts]
+    listed = [Candidate(expert, await profile_of(session, expert)) for expert in experts]
+    # A profile changed since its match document was written: rewrite it in the background.
+    match_doc.refresh_stale([c.expert.id for c in listed if match_doc.is_stale(c.expert, c.profile)])
+    return listed
 
 
 def _card(c: Candidate, reason: str, digest: str, chat_id: uuid.UUID | None = None,  # noqa: PLR0913 - one per card field

@@ -11,6 +11,7 @@ verified, credential verified or not) for the matching engine (decision log
 D10). The ID photo is read and dropped, never stored or logged.
 """
 import logging
+import uuid
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Form, UploadFile
@@ -32,7 +33,7 @@ from wi_common.db.session import db_manager
 from ..auth import CurrentUser
 from ..config import get_settings
 from ..expert_calendar import default_hours
-from ..expert_chats import starters
+from ..expert_chats import match_doc, starters
 from . import default_prices, rules, slugs, state, verification
 from .router import _expert_of, _out, fail, require_enabled
 from .schemas import CredentialIn, ExpertOut
@@ -40,6 +41,13 @@ from .schemas import CredentialIn, ExpertOut
 logger = logging.getLogger("wi_expert.expert_onboarding.verify")
 
 router = APIRouter(prefix="/api/me/expert", tags=["expert-onboarding"], dependencies=[Depends(require_enabled)])
+
+
+async def _write_page_and_match(expert_id: uuid.UUID) -> None:
+    """After sign-up, in the background: the page's starter questions, then the match
+    document, which reads them (owner, 2026-12-20)."""
+    await starters.write_for(expert_id)
+    await match_doc.write_for(expert_id)
 
 
 @router.post("/complete", response_model=ExpertOut)
@@ -67,7 +75,7 @@ async def complete_onboarding(background: BackgroundTasks, user: User = CurrentU
             await default_prices.add_if_none(session, expert)
             await default_hours.add_if_none(session, expert)
             logger.info("expert signed up (v3)", extra={"expert_id": str(expert.id), "market": expert.market})
-            background.add_task(starters.write_for, expert.id)
+            background.add_task(_write_page_and_match, expert.id)
             return await _out(session, expert)
         missing = verification.missing_to_complete(bundle)
         if missing:
@@ -85,14 +93,14 @@ async def complete_onboarding(background: BackgroundTasks, user: User = CurrentU
             await default_hours.add_if_none(session, expert)
             logger.info("expert registered and verified (v2)",
                         extra={"expert_id": str(expert.id), "market": expert.market})
-            background.add_task(starters.write_for, expert.id)
+            background.add_task(_write_page_and_match, expert.id)
             return await _out(session, expert)
         expert.lifecycle, expert.registered_at, expert.updated_at = "registered", now, now
         await slugs.assign(session, expert)
         await default_prices.add_if_none(session, expert)
         await default_hours.add_if_none(session, expert)
         logger.info("expert registered", extra={"expert_id": str(expert.id), "market": expert.market})
-        background.add_task(starters.write_for, expert.id)
+        background.add_task(_write_page_and_match, expert.id)
         return await _out(session, expert)
 
 
