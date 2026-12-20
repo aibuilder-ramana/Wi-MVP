@@ -182,6 +182,17 @@ class Settings(BaseSettings):
             )
         return self
 
+    @model_validator(mode="after")
+    def _require_the_expert_model_outside_dev(self) -> "Settings":
+        """Fails startup rather than silently matching on the main chat model
+        (owner, 2026-12-20: two matches fell back to gpt-4o at ~70x the cost)."""
+        if self.app.env != "development" and not self.app.expert_llm_model.strip():
+            raise RuntimeError(
+                "EXPERT_LLM_MODEL must not be empty when APP_ENV is not 'development' - without it the expert "
+                "features (matching, twin, onboarding) fall back to the main chat model at many times the cost."
+            )
+        return self
+
 
 @lru_cache
 def get_settings() -> Settings:

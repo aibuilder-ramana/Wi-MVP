@@ -24,6 +24,7 @@ from llm_gateway.api_docs import api_docs_kwargs
 from llm_gateway.build_info import build_commit
 from llm_gateway.observability import init_error_tracking
 from llm_gateway.telemetry import init_telemetry, instrument_app
+from wi_common.config import get_settings as get_data_access_settings
 from wi_common.db.schema_guard import ensure_code_matches_database
 from wi_common.db.session import db_manager
 from wi_common.security.gate import REQUEST_ID_HEADER
@@ -60,6 +61,13 @@ init_error_tracking("wi-expert")  # Sentry - off until SENTRY_DSN is set
 init_telemetry("wi-expert")  # OpenTelemetry - export off until OTEL_EXPORTER_OTLP_ENDPOINT is set
 logger = logging.getLogger("wi_expert")
 get_settings()  # validated now: outside development the service does not start without EXPERT_SIGNING_KEY
+# or with an empty EXPERT_LLM_MODEL. Which model the expert features use, once, in the logs:
+_llm = get_data_access_settings().llm
+logger.info("expert model", extra={
+    "provider": _llm.provider,
+    "model": get_settings().app.expert_llm_model if _llm.provider == "openai" else _llm.model,
+    "fallback_to_main_model": _llm.provider != "openai",
+})
 
 OPEN_PATHS = frozenset({"/health"})
 
