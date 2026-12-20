@@ -60,7 +60,8 @@ def test_the_matcher_uses_only_a_current_document_and_puts_the_experts_first(liv
 
     async def answer(_client, _system, prompt, *_a, **_k):
         seen.append(prompt)
-        return json.dumps({"ranked": [{"pick": 1, "fit": 0.9, "reason": "Fits."}]})
+        return json.dumps({"needs": ["the problem"], "ranked": [{"pick": 1, "fit": 0.9, "reason": "Fits.", "evidence": [
+            {"need": 1, "quote": "small-animal practice"}]}]})              # from the expert's own About
 
     monkeypatch.setattr(suggest, "_client", lambda _user_id: None)
     monkeypatch.setattr(suggest, "acomplete", answer)
@@ -74,9 +75,10 @@ def test_the_matcher_uses_only_a_current_document_and_puts_the_experts_first(liv
     assert "no longer do" not in seen[-1] and "About:" in seen[-1]       # the current profile instead
     assert match_model.calls == ["Pedro Expert"]                          # and the document rewritten
     assert match_doc.stored_document(live_db.get(Expert, listed))[0] == DOC
-    # Now current: the document is what the model reads, with the experts first.
+    # Now current: the model reads the document as a summary and the expert's own words, which are
+    # the only quotable part (match_evidence.py), with the experts first.
     client.post(EXPERT_SUGGEST_PATH, json={**ASKED, "answer": "Another answer, so another card."})
-    assert DOC in seen[-1] and "About:" not in seen[-1]
+    assert f"Summary: {DOC}" in seen[-1] and "Own words:" in seen[-1] and "About:" in seen[-1]
     assert seen[-1].index("Experts:") < seen[-1].index("The user's message:")
 
 
