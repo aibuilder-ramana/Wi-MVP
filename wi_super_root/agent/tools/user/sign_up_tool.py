@@ -33,7 +33,7 @@ def sign_up_prompt(needs: str = "") -> tuple[str, dict[str, Any]]:
     text = (f"To {what}, sign up with your WhatsApp number first - it's free and takes a minute. "
             "Your chat so far stays with you.")
     return text, {"kind": CONNECT_ARTIFACT_KIND, "text": text,
-                  "buttons": [{"id": SIGN_UP_BUTTON_ID, "title": "Sign up with WhatsApp", "url": SIGN_UP_PATH}]}
+                  "buttons": [{"id": SIGN_UP_BUTTON_ID, "title": "Sign up", "url": SIGN_UP_PATH}]}
 
 
 @tool(response_format="content_and_artifact")

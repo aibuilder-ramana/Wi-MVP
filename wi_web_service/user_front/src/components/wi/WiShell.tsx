@@ -307,11 +307,11 @@ function SignInBox({ collapsed, freeLeft }: { collapsed: boolean; freeLeft: numb
     <div className="flex flex-col gap-2.5 rounded-xl border border-border-subtle bg-surface-card p-3">
       <p className="caption m-0 text-text-secondary">
         {freeLeft ? `${freeLeft} free ${freeLeft === 1 ? "message" : "messages"} left. ` : ""}
-        Sign up with WhatsApp to keep chatting, get reminders, connect Gmail and Calendar and talk to experts.
+        Sign up to keep chatting, get reminders, connect Gmail and Calendar and talk to experts.
       </p>
       <button type="button" onClick={openSignUp}
          className="inline-flex h-9 items-center justify-center gap-2 rounded-md bg-brand-blue px-4 text-sm font-medium text-white hover:bg-brand-blue-hover">
-        Sign up with WhatsApp
+        Sign up
       </button>
     </div>
   );
