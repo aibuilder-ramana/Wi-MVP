@@ -9,6 +9,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { CloseIcon, Logo, Spinner, cn } from "@/components/ui";
 import { draftForSignIn } from "@/lib/expertDraft";
 import { useDialog } from "@/lib/useDialog";
+import { useChatter } from "./ChatterContext";
 import { PhoneInput, WhatsAppGlyph, primary, readable, usePhone } from "./PhoneField";
 
 const OPEN_EVENT = "wi:signup";
@@ -51,6 +52,7 @@ export function WhatsAppSignUp({ autoFocus = false, onSignedIn }: {
   autoFocus?: boolean;
   onSignedIn?: (phone: string) => void;
 }) {
+  const { refresh } = useChatter();
   const phoneField = usePhone();
   const { dial, phone, number } = phoneField;
   const [code, setCode] = useState("");
@@ -100,6 +102,9 @@ export function WhatsAppSignUp({ autoFocus = false, onSignedIn }: {
     }
     if (onSignedIn) {
       setBusy(false);
+      // No page load here, so the menu and header learn they are signed in now (owner, 2026-12-20:
+      // the "free messages left - Sign up" box stayed after an expert verified their number).
+      refresh();
       onSignedIn(readable(phone, dial));
       return;
     }

@@ -443,7 +443,7 @@ export default function WiChat() {
       hint={quickPromptSelected ? null : (
         guest ? (
           signInNeeded ? (
-            "Sign up with WhatsApp to keep chatting with Wi"
+            "Sign up to keep chatting with Wi"
           ) : (
             <>
               Try Wi for free · No sign-up required

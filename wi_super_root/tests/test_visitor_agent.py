@@ -36,7 +36,7 @@ async def test_sign_up_first_is_a_sign_up_button_kept_verbatim(needs, words):
     artifact = message.artifact
     assert words in artifact["text"] and "WhatsApp" in artifact["text"]
     assert artifact["kind"] in graph_module._VERBATIM_ARTIFACT_KINDS
-    assert artifact["buttons"] == [{"id": SIGN_UP_BUTTON_ID, "title": "Sign up with WhatsApp", "url": SIGN_UP_PATH}]
+    assert artifact["buttons"] == [{"id": SIGN_UP_BUTTON_ID, "title": "Sign up", "url": SIGN_UP_PATH}]
 
 
 def test_the_visitor_agent_is_built_once_and_apart_from_the_others(monkeypatch):
