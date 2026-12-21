@@ -24,7 +24,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Any
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, HTTPException, Query
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -285,18 +285,19 @@ async def suggest(body: SuggestRequest, user: User = CurrentUser) -> ExpertCard 
         # The chat, with the question that led here, prepared but HELD: the expert
         # sees nothing until the person opens it (service.release_held). Owner,
         # 2026-12-15: a card must never share the question with an expert by itself.
-        opened = None
         try:
             opened = await service.open_chat_with_message(session, user.id, chosen.expert.id, body.question,
                                                           held=True)
         except service.OpenChatError as error:
+            # Codex review, 2026-12-20: a card whose Chat can't open is never kept or shown. Raising
+            # rolls the suggestion back; a 503 makes the caller show no card - not "no expert".
             logger.warning("expert chat not opened", extra={"code": error.code, "expert_id": str(chosen.expert.id)})
-        if opened is not None:
-            row = await session.get(ExpertSuggestion, suggestion_id)
-            if row is not None:
-                row.held_message_id = opened.message.id
+            raise HTTPException(status_code=503, detail="expert_chat_unavailable") from None
+        row = await session.get(ExpertSuggestion, suggestion_id)
+        if row is not None:
+            row.held_message_id = opened.message.id
     logger.info("expert suggested", extra={"user_id": str(user.id), "expert_id": str(chosen.expert.id)})
-    return _card(chosen, reason, digest, opened.chat.id if opened else None, suggestion_id=suggestion_id)
+    return _card(chosen, reason, digest, opened.chat.id, suggestion_id=suggestion_id)
 
 
 @router.get(EXPERT_SUGGESTIONS_PATH, response_model=ExpertCards)
