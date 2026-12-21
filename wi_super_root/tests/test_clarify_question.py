@@ -18,6 +18,7 @@ from wi_super_root.agent.answers.write import research as answer_research
 from wi_super_root.agent.answers.write import web_search as answer_web_search
 from wi_super_root.agent.clarify import question as clarify_question
 from wi_super_root.agent.tools.answers import get_answer_tool as tool_module
+from wi_super_root.agent.waiting import open_items
 from wi_super_root.config import get_settings
 
 USER = uuid.uuid4()
@@ -289,6 +290,20 @@ async def test_missing_details_are_asked_once_and_sent_as_they_are(world):
                         "question": "Plan a holiday for my family"}                      # what the answers will answer
     assert text.startswith("To get this right for you") and world["research"] == []
     assert world["scored"] == []                          # no score before the questions: clarification comes first
+
+
+async def test_the_waiting_item_keeps_the_question_its_answers_will_answer(world, monkeypatch):
+    saved = []
+
+    async def open_item(user_id, kind, payload):
+        saved.append(payload)
+        return "0123abcd"
+
+    monkeypatch.setattr(open_items, "open_item", open_item)
+    monkeypatch.setattr(get_settings().agent, "open_items_enabled", True)
+    world["check"] = clarify_question.parse(_raw(), "Plan a holiday for my family", PROFILE)
+    await _get_answer()
+    assert saved[0]["original"] == "Plan a holiday for my family"
 
 
 async def test_after_the_answers_research_gets_what_to_assume(world):

@@ -34,6 +34,7 @@ from wi_common.db.session import db_manager
 from wi_meta import ReplyButton
 from wi_super_root import telemetry
 from wi_super_root.agent import clarify
+from wi_super_root.agent.clarify import question as clarify_question
 from wi_super_root.agent.reply import router, second_look
 from wi_super_root.agent.reply.router import Decision, which_one
 from wi_super_root.agent.waiting import drafts, open_items, undo_send
@@ -112,6 +113,26 @@ def _option(payload: dict[str, Any], code: str) -> str:
     return str(options[index]) if index < len(options) else ""
 
 
+def _original(payload: dict[str, Any]) -> str:
+    """The question Wi's clarifying questions were about (items from before
+    2026-12-20 have only the user's message then)."""
+    return str(payload.get("original") or payload.get("request") or "").strip()
+
+
+def complete_answer(payload: dict[str, Any], message: str, request: str) -> str:
+    """The full question once the user answered Wi's clarifying questions:
+    the saved question, Wi's questions and the user's own words - built
+    here, the same on every channel and chat. The router's one-sentence
+    rewrite (request) is used only when nothing was saved: live 2026-12-20
+    it turned "What should my child major in?" plus "arts, animals and
+    wildlife" into a hobby question."""
+    original = _original(payload)
+    if not original:
+        return request or message
+    words = message.strip() or request
+    return clarify_question.complete_question(original, str(payload.get("question") or ""), words, words)
+
+
 async def _clarify_answer(user_id: uuid.UUID, item: PendingAgentAction, code: str, request: str,  # noqa: PLR0913 - one shape for every kind
                           config: RunnableConfig, message: str) -> Plan:
     ref, payload = pending.ref(item), item.payload or {}
@@ -119,11 +140,12 @@ async def _clarify_answer(user_id: uuid.UUID, item: PendingAgentAction, code: st
         # [Under 5]: the request with that answer in, as if typed.
         await open_items.close(user_id, ref)
         asked = str(payload.get("ask") or "")
-        return Plan(answer=f"{payload.get('request', '')} ({asked} {option})".strip(), words=option)
+        return Plan(answer=f"{_original(payload)} ({asked} {option})".strip(), words=option)
     if code in (pending.DETAILS_ANSWER, pending.JUST_SUGGEST_ANSWER):
         await open_items.close(user_id, ref)
-        details = JUST_SUGGEST_DETAILS if code == pending.JUST_SUGGEST_ANSWER else ""
-        return Plan(answer=request or str(payload.get("request") or ""), details=details)
+        if code == pending.JUST_SUGGEST_ANSWER:
+            return Plan(answer=_original(payload) or request, details=JUST_SUGGEST_DETAILS)
+        return Plan(answer=complete_answer(payload, message, request))
     await open_items.close(user_id, ref, PendingActionStatus.CANCELLED)
     return Plan(reply=_text(open_items.DROPPED), tool="drop")
 
