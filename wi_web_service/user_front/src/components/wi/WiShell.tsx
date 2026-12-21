@@ -201,6 +201,9 @@ function Menu({
   const member = isMember(me);
   const experts = useExpertChats(member);
   const demoInbox = useDemoInboxOwner(member);
+  // The expert sign-up page is itself the sign-up: no second "Sign up" box beside it.
+  const pathname = usePathname();
+  const signingUpAsExpert = pathname === "/expert" || pathname.startsWith("/expert/");
   const shownExperts = experts;
   return (
     <nav aria-label="Main" className={cn("flex h-full flex-col gap-5 py-3", collapsed ? "items-center px-2" : "px-3")}>
@@ -282,7 +285,7 @@ function Menu({
 
       {/* The bottom of the menu, the same in the expert app (Account.tsx): User | Expert, then the account. */}
       {me && !member ? (
-        <SignInBox collapsed={collapsed} freeLeft={me.free_left} />
+        signingUpAsExpert ? null : <SignInBox collapsed={collapsed} freeLeft={me.free_left} />
       ) : (
         <AccountChip person={me} collapsed={collapsed} onSignOut={async () => {
           await signOut();
@@ -306,13 +309,24 @@ function SignInBox({ collapsed, freeLeft }: { collapsed: boolean; freeLeft: numb
   return (
     <div className="flex flex-col gap-2.5 rounded-xl border border-border-subtle bg-surface-card p-3">
       <p className="caption m-0 text-text-secondary">
-        {freeLeft ? `${freeLeft} free ${freeLeft === 1 ? "message" : "messages"} left. ` : ""}
-        Sign up to keep chatting, get reminders, connect Gmail and Calendar and talk to experts.
+        <span className="font-medium text-ink">
+          {freeLeft ? `${freeLeft} free ${freeLeft === 1 ? "message" : "messages"} left. ` : ""}
+          Please sign in or sign up.
+        </span>{" "}
+        With Wi, experience AI that understands you and connects you with real experts to navigate life&apos;s
+        important decisions.
       </p>
-      <button type="button" onClick={openSignUp}
-         className="inline-flex h-9 items-center justify-center gap-2 rounded-md bg-brand-blue px-4 text-sm font-medium text-white hover:bg-brand-blue-hover">
-        Sign up
-      </button>
+      {/* One WhatsApp code does both: an existing number signs in, a new one signs up. */}
+      <div className="flex gap-2">
+        <button type="button" onClick={openSignUp}
+           className="inline-flex h-9 flex-1 items-center justify-center rounded-md border border-border-control px-3 text-sm font-medium text-ink hover:bg-surface-subtle">
+          Sign in
+        </button>
+        <button type="button" onClick={openSignUp}
+           className="inline-flex h-9 flex-1 items-center justify-center rounded-md bg-brand-blue px-3 text-sm font-medium text-white hover:bg-brand-blue-hover">
+          Sign up
+        </button>
+      </div>
     </div>
   );
 }
