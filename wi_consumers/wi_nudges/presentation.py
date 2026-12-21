@@ -197,5 +197,5 @@ def list_text(items: list[ListItem], total: int) -> str:
         text += f"\n...and {total - len(items)} more."
     if total == 1:
         # With one reminder a number is noise - the commands act on the one shown (see list_nudges).
-        return text + "\n\nReply \"done\", \"cancel\" or \"move to 5pm\"."
-    return text + "\n\nReply \"done 1\", \"cancel 2\" or \"move 1 to 5pm\"."
+        return text + "\n\nReply \"done\" or \"cancel\"."
+    return text + "\n\nReply \"done 1\" or \"cancel 2\"."
