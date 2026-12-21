@@ -42,8 +42,9 @@ PET = [_m("what_since", "flips", "high", "What's happening right now, and since 
 
 
 def _raw(kind="family trip", complexity="multi_step", urgent=False, known=(), missing=TRIP, answers=False,
-         stakes=False):
-    return json.dumps({"kind": kind, "complexity": complexity, "urgent": urgent, "high_stakes": stakes,
+         stakes=False, canonical="", relation="new", intent="other"):
+    return json.dumps({"canonical_question": canonical, "relation": relation, "intent": intent,
+                       "kind": kind, "complexity": complexity, "urgent": urgent, "high_stakes": stakes,
                        "answers_wis_questions": answers, "known": list(known), "missing": list(missing)})
 
 
@@ -150,6 +151,41 @@ def test_the_model_sees_wis_previous_questions_and_no_fixed_topic_list(monkeypat
     assert "cost_if_wrong" in seen["system"] and "never ask" in seen["system"] and "Topics" not in seen["system"]
 
 
+async def test_context_has_up_to_ten_complete_turns_without_topic_rules(monkeypatch):
+    seen = {}
+
+    class Model:
+        def complete(self, system, user, *args, **kwargs):
+            seen["prompt"] = user
+            return _raw("college major", "multi_step", canonical="Should the user's daughter choose economics?",
+                        relation="follow_up", intent="decision_support")
+
+    monkeypatch.setattr(clarify_question, "fast_client", lambda usage: Model())
+    messages = [
+        HumanMessage("Should my daughter major in economics?"), AIMessage("We can assess fit and career paths."),
+        HumanMessage("What should I make for dinner?"), AIMessage("Try a vegetable curry."),
+        HumanMessage("Will it rain tomorrow?"), AIMessage("I can check the forecast."),
+        HumanMessage("Remind me to call Sam."), AIMessage("What time should I remind you?"),
+        HumanMessage("What are the career prospects?"),
+    ]
+    state = {"messages": messages, "profile": PROFILE, "about_user": f"{PROFILE}\nWork: Product manager"}
+    check = await clarify_question.check("economics career prospects", "", state, user_id=USER)
+
+    prompt = seen["prompt"]
+    assert "Current user's exact words:\nWhat are the career prospects?" in prompt
+    assert "User: Remind me to call Sam.\nWi: What time should I remind you?" in prompt
+    assert "User: Should my daughter major in economics?\nWi: We can assess fit and career paths." in prompt
+    assert prompt.count(PROFILE) == 1
+    assert check.canonical_question == "Should the user's daughter choose economics?"
+    assert check.relation == "follow_up" and check.intent == "decision_support"
+
+
+def test_history_is_limited_to_the_previous_ten_complete_turns():
+    messages = [message for i in range(12) for message in (HumanMessage(f"User {i}"), AIMessage(f"Wi {i}"))]
+    history = clarify_question._prior_dialogue([*messages, HumanMessage("Current")])
+    assert [exchange.text for exchange in history if exchange.role == "user"] == [f"User {i}" for i in range(2, 12)]
+
+
 def test_a_possible_emergency_is_answered_first_and_asked_after():
     raw = _raw("pet swallowed something", "simple", urgent=True, known=[_known("pet", "My dog")], missing=PET)
     check = clarify_question.parse(raw, "My dog grabbed a handful of grapes from the counter", "")
@@ -161,7 +197,8 @@ def test_a_possible_emergency_is_answered_first_and_asked_after():
 
 def test_the_log_has_a_generic_label_and_counts_never_words():
     record = clarify_question.parse(_raw(known=[_known("destination", "Kerala")]), "Kerala trip", "").record()
-    assert record == {"kind": "family trip", "complexity": "multi_step", "urgent": False, "asked": 1, "assumed": 2,
+    assert record == {"kind": "family trip", "complexity": "multi_step", "urgent": False,
+                      "relation": "new", "intent": "other", "asked": 1, "assumed": 2,
                       "known": 1, "asked_before": False, "second_reading": "not_run",
                       "asked_from_second_reading": 0, "priorities": [6, 2, 2]}
 
@@ -330,6 +367,38 @@ async def test_clarification_runs_whatever_the_score_a_low_score_still_asks(worl
     world["check"] = clarify_question.parse(_raw(), "Plan a holiday for my family", PROFILE)
     text, artifact = await _get_answer()
     assert artifact["kind"] == clarify_question.CLARIFY_ARTIFACT_KIND and world["checked"] == ["Plan a holiday for my family"]
+
+
+async def test_downstream_steps_receive_the_canonical_question(world):
+    world["check"] = clarify_question.parse(
+        _raw("college major", "simple", missing=(), canonical="Should the user's daughter choose economics?",
+             relation="follow_up", intent="decision_support"),
+        "What about economics?", PROFILE,
+    )
+    await _get_answer("What about economics?")
+    assert world["scored"] == ["Should the user's daughter choose economics?"]
+
+
+async def test_clarification_answer_keeps_the_question_built_in_code(world):
+    original = "What should my child major in?"
+    questions = ("1. What are your child's main interests?\n"
+                 "2. What subjects does your child excel in?\n"
+                 "3. How important are job prospects?")
+    answers = "1. arts\n2. animals and wildlife\n3. somewhat important"
+    asked = ToolMessage("q", tool_call_id="t", name="get_answer", artifact={
+        "kind": clarify_question.CLARIFY_ARTIFACT_KIND, "topic": "college major", "text": questions,
+        "question": original,
+    })
+    state = {"profile": PROFILE, "messages": [HumanMessage(original), asked, AIMessage(questions), HumanMessage(answers)]}
+    world["check"] = clarify_question.parse(
+        _raw("college major", "multi_step", missing=(), canonical="Explore nature journaling as a hobby",
+             relation="clarification_answer", intent="decision_support"),
+        answers, PROFILE,
+    )
+
+    await answers_run.answer("Explore nature journaling as a hobby", "", CONFIG, state, answered=True)
+
+    assert world["scored"] == [f"{original}\n{questions}\nTheir answers: {answers}"]
 
 
 async def test_a_simple_fact_asks_nothing_and_gets_no_plan_offer(world):

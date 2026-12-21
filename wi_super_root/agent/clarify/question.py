@@ -10,6 +10,9 @@ complete question afterwards).
 
 One fast-model call UNDERSTANDS this question (no fixed list of questions
 per topic - each question decides its own) and returns:
+    canonical_question  the complete standalone question for later steps
+    relation            new | follow_up | clarification_answer
+    intent              the result needed (fact, decision, plan, and so on)
     kind        a short generic label ("tax on investments") - for logs
     complexity  instant | simple | multi_step | goal
     urgent      a possible emergency
@@ -75,7 +78,9 @@ from wi_super_root.config import get_settings
 logger = logging.getLogger("wi_super_root.agent.clarify.question")
 
 CLARIFY_ARTIFACT_KIND = "clarify"
-USER_TURNS = 3
+HISTORY_TURNS = 10
+CONTEXT_MESSAGE_CHARS = 500
+HISTORY_CONTEXT_CHARS = 5000
 MAX_OUTPUT_TOKENS = 900
 URGENT_FOLLOW_UPS = 2
 MAX_MISSING = 6
@@ -83,6 +88,8 @@ MAX_MISSING = 6
 # How big the request is -> at most how many questions, in the one message.
 MAX_QUESTIONS = {"instant": 0, "simple": 1, "multi_step": 3, "goal": 3}
 COMPLEXITIES = tuple(MAX_QUESTIONS)
+RELATIONS = ("new", "follow_up", "clarification_answer")
+INTENTS = ("factual", "explanation", "how_to", "comparison", "decision_support", "planning", "other")
 # Priority = CHANGES x COST: does the answer change with it, and what does a
 # wrong guess cost. Asked from ASK_FROM: "flips" with a wrong guess costing
 # at least "medium" (3 x 2). A "detail" never is (at most 1 x 3).
@@ -98,7 +105,12 @@ _PROMPT = """You help a personal assistant, Wi, decide what to ask before answer
 
 First understand what they are actually asking - the decision or result they need. Then work out which facts would change THAT answer. Think like a good human expert: ask only what you really need, and never ask what you can see or reasonably infer.
 
+The prompt distinguishes the user's exact words, the agent's interpretation, recent dialogue and stored user context. The user's current words have the highest priority. Use Wi's earlier words only to resolve references such as "that" or "the second option"; never treat something Wi said as a fact the user supplied. Stored context is background and loses to anything the user says now.
+
 Return JSON:
+- "canonical_question": the complete standalone question downstream steps should answer. Resolve references using the dialogue and incorporate facts the user supplied, but never invent a fact. Preserve the requested result: a follow-up such as "What about economics?" must still say what decision about economics is being considered.
+- "relation": "new" for a new request, "follow_up" when it continues a prior request or decision, or "clarification_answer" when it answers questions Wi asked.
+- "intent": "factual", "explanation", "how_to", "comparison", "decision_support", "planning" or "other" - the result the user needs, not merely the topic.
 - "kind": a short generic name for the kind of question ("tax on investments", "family trip", "child's fever") - never names, places, amounts or personal details.
 - "complexity":
   "instant" - a simple fact or quick tip;
@@ -121,6 +133,7 @@ Return JSON:
     "options": 2-3 likely answers, short (under 20 characters), the most likely first,
     "assume": what to assume if they skip it - from what is known where you can}}
   Leave out anything already known or inferable.
+  Ask only for facts the user is expected to know. Do not ask the user for current facts Wi can research, such as current rules, prices, deadlines, admissions requirements or market conditions.
   A symptom the person has ("itchy scalp", "my knee hurts", "I keep getting headaches"): how long it has lasted, how bad it is and what else comes with it decide whether it needs a doctor - they flip the answer and a wrong guess costs "high"; list the ones not given. Such a question is never "instant".
 - "answers_wis_questions": true if Wi asked the user questions recently (shown below) and their latest message replies to them - gives any of the facts asked for, or says to go ahead without them ("just suggest", "skip", "you decide"). false if Wi asked nothing, or the message is a new request, or repeats or rephrases the request without answering."""
 
@@ -141,8 +154,12 @@ RESPONSE_FORMAT: dict[str, Any] = {
         "schema": {
             "type": "object",
             "additionalProperties": False,
-            "required": ["kind", "complexity", "urgent", "high_stakes", "answers_wis_questions", "known", "missing"],
+            "required": ["canonical_question", "relation", "intent", "kind", "complexity", "urgent", "high_stakes",
+                         "answers_wis_questions", "known", "missing"],
             "properties": {
+                "canonical_question": {"type": "string"},
+                "relation": {"type": "string", "enum": list(RELATIONS)},
+                "intent": {"type": "string", "enum": list(INTENTS)},
                 "kind": {"type": "string"},
                 "complexity": {"type": "string", "enum": list(COMPLEXITIES)},
                 "urgent": {"type": "boolean"},
@@ -188,6 +205,9 @@ class Check:
     high_stakes: bool = False                        # the first reading says a misread is costly
     second_reading: str = ""                         # "" not run; added, nothing or failed
     added: tuple[str, ...] = ()                      # facts the second reading added
+    canonical_question: str = ""                    # complete question for the downstream steps
+    relation: str = "new"                           # new | follow_up | clarification_answer
+    intent: str = "other"                           # the result the user needs
 
     def questions_message(self) -> str:
         lines = [f"{i}. {q.text}" for i, q in enumerate(self.ask, 1)] if len(self.ask) > 1 else [self.ask[0].text]
@@ -215,6 +235,7 @@ class Check:
         """Log fields: a generic label and counts only, never the user's words."""
         return {
             "kind": self.topic, "complexity": self.complexity, "urgent": self.urgent,
+            "relation": self.relation, "intent": self.intent,
             "asked": len(self.ask), "assumed": len(self.assumed), "known": len(self.known),
             "asked_before": self.asked_before,
             "second_reading": self.second_reading or "not_run",
@@ -332,13 +353,19 @@ def _question(item: dict[str, Any], key: str, ask: str, changes: int) -> Questio
     return Question(key, ask, str(item.get("assume") or "something sensible").strip(), changes * COST[cost], options, cost)
 
 
-def parse(raw: str, user_text: str, profile_text: str, asked_topic: str | None = None) -> Check:
+def parse(
+    raw: str, user_text: str, profile_text: str, asked_topic: str | None = None, *, fallback_question: str = "",
+) -> Check:
     """The model's reading, with code deciding what to ask. `asked_topic`:
     Wi asked questions recently (their label), so a reply ends the asking."""
     data = json.loads(raw)
     kind = re.sub(r"\s+", " ", str(data.get("kind") or "")).strip()[:40] or "question"
     complexity = data.get("complexity") if data.get("complexity") in MAX_QUESTIONS else "multi_step"
     urgent = data.get("urgent") is True
+    canonical = re.sub(r"\s+", " ", str(data.get("canonical_question") or "")).strip()[:1500]
+    canonical = canonical or fallback_question.strip()[:1500]
+    relation = data.get("relation") if data.get("relation") in RELATIONS else "new"
+    intent = data.get("intent") if data.get("intent") in INTENTS else "other"
 
     known: dict[str, str] = {}
     for item in data.get("known") or []:
@@ -353,7 +380,8 @@ def parse(raw: str, user_text: str, profile_text: str, asked_topic: str | None =
     # Only an actual reply to Wi's questions ends the asking (see the module docstring).
     asked_before = asked_topic is not None and data.get("answers_wis_questions") is True
     base = Check(kind, complexity, urgent, tuple(known.items()), asked_before=asked_before,
-                 high_stakes=data.get("high_stakes") is True)
+                 high_stakes=data.get("high_stakes") is True, canonical_question=canonical,
+                 relation=relation, intent=intent)
     return _decide(base, missing)
 
 
@@ -465,25 +493,72 @@ def _judged_here(asked: tuple[str, str] | None) -> str | None:
     return asked[0]
 
 
+def _prior_dialogue(messages: Sequence[BaseMessage]) -> list[memory_context.Exchange]:
+    """Up to ten complete turns before the current user turn, oldest first."""
+    starts = memory_context.turn_starts(messages)
+    if len(starts) < 2:
+        return []
+    prior_starts = starts[:-1]
+    first = prior_starts[-HISTORY_TURNS] if len(prior_starts) >= HISTORY_TURNS else prior_starts[0]
+    return memory_context.exchanges(messages[first:starts[-1]])
+
+
+def _latest_user_words(messages: Sequence[BaseMessage]) -> str:
+    for exchange in reversed(memory_context.exchanges(messages)):
+        if exchange.role == "user":
+            return exchange.text
+    return ""
+
+
+def _dialogue_text(
+    exchanges: Sequence[memory_context.Exchange], total_chars: int, *, keep_latest: bool,
+) -> str:
+    """Role-labelled dialogue with both per-message and total bounds."""
+    lines = [f"{'User' if exchange.role == 'user' else 'Wi'}: {exchange.text[:CONTEXT_MESSAGE_CHARS]}"
+             for exchange in exchanges]
+    ordered = reversed(lines) if keep_latest else iter(lines)
+    selected: list[str] = []
+    used = 0
+    for line in ordered:
+        remaining = total_chars - used
+        if remaining <= 0:
+            break
+        selected.append(line[:remaining])
+        used += min(len(line), remaining) + 1
+    if keep_latest:
+        selected.reverse()
+    return "\n".join(selected)
+
+
 async def check(question: str, details: str, state: dict[str, Any], *, user_id: uuid.UUID) -> Check | None:
     """None on any failure: then nothing is asked."""
     messages = state.get("messages") or []
-    users = memory_context.recent_exchanges(messages, USER_TURNS, users_only=True)
-    user_text = "\n".join(e.text for e in users)
-    profile_text = "\n".join(str(state.get(key) or "") for key in ("profile", "about_user"))
+    current_words = _latest_user_words(messages) or question
+    history = _prior_dialogue(messages)
+    profile_text = str(state.get("about_user") or state.get("profile") or "").strip()
     asked = previous_questions(messages)
+    pending = previous_request(messages) if asked else None
+    user_evidence = [current_words]
+    user_evidence += [exchange.text for exchange in history if exchange.role == "user"]
+    if pending:
+        user_evidence.append(pending[0])
+    user_text = "\n".join(dict.fromkeys(text for text in user_evidence if text))
+    history_text = _dialogue_text(history, HISTORY_CONTEXT_CHARS, keep_latest=True) or "(none)"
+    pending_text = (f"Original request: {pending[0]}\nQuestions Wi asked: {pending[1]}" if pending else "(none)")
     prompt = (
-        f"What Wi knows about the user: {profile_text.strip() or 'nothing'}\n"
-        f"The user's recent messages, oldest first:\n{user_text or '(none)'}\n"
+        f"Current user's exact words:\n{current_words}\n"
+        f"Agent's interpretation of the question (a hint, not user evidence):\n{question}\n"
+        f"Pending clarification, if any:\n{pending_text}\n"
+        f"Previous {HISTORY_TURNS} complete user-Wi turns, oldest first, within a fixed size limit:\n{history_text}\n"
+        f"What Wi knows about the user (background, overridden by their words):\n{profile_text or 'nothing'}\n"
         f"Questions Wi asked recently: {asked[1] if asked else '(none)'}\n"
-        f"The question to answer: {question}\n"
-        f"Details the assistant passed: {details or 'none'}"
+        f"Details the assistant passed (a hint, not user evidence): {details or 'none'}"
     )
     try:
-        client = fast_client(LLMUsage(Feature.AGENT_RESEARCH, user_id))
+        client = fast_client(LLMUsage(Feature.AGENT_CLARIFY, user_id))
         raw = await acomplete(client, _PROMPT.format(), prompt, MAX_OUTPUT_TOKENS,
                               RESPONSE_FORMAT, 0.0)
-        result = parse(raw, user_text, profile_text, _judged_here(asked))
+        result = parse(raw, user_text, profile_text, _judged_here(asked), fallback_question=question)
     except Exception:
         logger.warning("clarify in answer failed, answering without questions", exc_info=True)
         return None

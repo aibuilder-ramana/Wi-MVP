@@ -32,9 +32,15 @@ class Clarify(Step[AnswerContext]):
             ctx.check = check = clarify_question.answered(check)
         # Their reply answers Wi's questions: the question is the one those questions were
         # about plus their answers, from the conversation, not from what the agent passed.
-        if (check.asked_before or ctx.answered) and (
+        answering_clarification = check.asked_before or ctx.answered
+        if answering_clarification and (
                 asked := clarify_question.previous_request(ctx.state.get("messages") or [])):
             ctx.question = clarify_question.complete_question(asked[0], asked[1], _latest_words(ctx), ctx.question)
+        # Answers to Wi's questions keep the deterministic original + questions
+        # + exact reply assembled above. The model's standalone rewrite is useful
+        # only for new questions and ordinary follow-ups.
+        if check.canonical_question and not answering_clarification:
+            ctx.question = check.canonical_question
         if check.ask and not ctx.make_plan:
             text = check.questions_message()
             logger.info("get_answer", extra={"route": "clarify", "topic": check.topic})
