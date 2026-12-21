@@ -46,6 +46,10 @@ class Clarify(Step[AnswerContext]):
                 options = list(single.options[:OPTION_BUTTONS]) if single else []
                 ref = await open_items.open_item(ctx.user_id, CLARIFY_KIND, {
                     "topic": check.topic, "question": text, "request": _latest_words(ctx)[:300],
+                    # The question these questions are about, so the answer is rebuilt from it on any
+                    # channel or chat - never from a rewrite of the reply (live 2026-12-20, web: "What
+                    # should my child major in?" was answered as a hobby).
+                    "original": ctx.question[:1500],
                     "ask": single.ask if single else "", "options": options})
                 tap = open_items.button(ref, JUST_SUGGEST_ANSWER, "Just suggest")
                 buttons = [*({"id": b["id"], "title": b["title"]} for b in open_items.option_buttons(ref, options)),

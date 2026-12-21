@@ -314,7 +314,7 @@ async def _route(graph: Any, user_id: uuid.UUID, question: str) -> tuple[router.
             # Retention keeps this to a few dozen; more means something keeps opening items.
             logger.warning("more waiting items than the router sees", extra={"waiting": len(items)})
             items = items[:MAX_WAITING_IN_PROMPT]
-        thread = await memory_context.load_thread(graph, str(user_id))
+        thread = await memory_context.load_thread(graph, thread_id_for(user_id))   # this chat's words (web or WhatsApp)
         recent = memory_context.recent_exchanges(thread, memory_context.CONFIRM_TURNS)
     except Exception:
         logger.warning("could not read what is waiting", exc_info=True)
@@ -476,7 +476,7 @@ async def _answer_in_code(graph: Any, config: RunnableConfig, said: str, plan: r
     agent would have (a get_answer call and its result), so the next turn -
     and the cards after it (whatsapp/turns.py) - see it."""
     question = plan.answer or said
-    thread = await memory_context.load_thread(graph, str(config["configurable"]["user_id"]))
+    thread = await memory_context.load_thread(graph, str(config["configurable"]["thread_id"]))   # this chat's thread
     said_now = [thread_messages.user_message(said)] if said else []
     state = {**await _turn_inputs(config, question), "messages": [*thread, *said_now]}
     text, artifact = await answers.answer(question, plan.details, config, state, make_plan=plan.make_plan,

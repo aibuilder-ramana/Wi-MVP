@@ -19,6 +19,7 @@ from wi_common.db.models import PendingActionStatus
 from wi_super_root.agent import graph as graph_module
 from wi_super_root.agent.clarify import missing_details
 from wi_super_root.agent.clarify import question as clarify_question
+from wi_super_root.agent.memory.chat import threads
 from wi_super_root.agent.reply import handle as reply_handle
 from wi_super_root.agent.reply import router as confirm
 from wi_super_root.agent.waiting import open_items
@@ -310,8 +311,55 @@ async def test_typed_answers_to_the_questions_close_them_and_use_the_complete_re
 
     monkeypatch.setattr(graph_module, "_route", route)
     await graph_module.ainvoke_agent(USER, "910000000000", "backend role, in two weeks")
-    assert agent.answered == [("Prepare for an LLD interview for a backend role in two weeks", "", False, True)]
+    # Built in code from the saved question and the user's own words - not the router's rewrite.
+    complete = "i want to prepare for lld\n1. Which role?\n2. When?\nTheir answers: backend role, in two weeks"
+    assert agent.answered == [(complete, "", False, True)]
     assert agent.graph.seen == [] and item.status == PendingActionStatus.EXECUTED
+
+
+MAJOR = "What should my child major in?"
+MAJOR_QUESTIONS = "1. Main interests?\n2. Subjects they excel in?\n3. How important are job prospects?"
+MAJOR_ANSWERS = "1. arts\n2. animals and wildlife\n3. somewhat important"
+
+
+@pytest.mark.parametrize("channel", ["whatsapp", "web"])
+async def test_answers_to_wis_questions_keep_the_question_on_every_channel(agent, store, monkeypatch, channel):
+    """Live 2026-12-20, web: the answers were read against the WhatsApp
+    thread and the router's rewrite, and "What should my child major in?"
+    was answered as a hobby. The same question and answers must reach the
+    answer the same way on WhatsApp and in a web chat."""
+    item = store.add(pending.CLARIFY_KIND, {"topic": "choosing_major", "question": MAJOR_QUESTIONS,
+                                            "request": MAJOR, "original": MAJOR})
+    chat = uuid.uuid4()
+    threads_read = []
+
+    async def route(graph_, user_id, question):
+        return confirm.Decision("answer", item=pending.ref(item), answer=pending.DETAILS_ANSWER,
+                                request="Explore a hobby combining arts and wildlife"), []
+
+    async def thread(graph_, thread_id):
+        threads_read.append(thread_id)
+        return []
+
+    monkeypatch.setattr(graph_module, "_route", route)
+    monkeypatch.setattr(graph_module.memory_context, "load_thread", thread)
+    with threads.on_channel(threads.WEB if channel == "web" else threads.WHATSAPP, chat if channel == "web" else None):
+        await graph_module.ainvoke_agent(USER, "910000000000", MAJOR_ANSWERS)
+    assert agent.answered == [(f"{MAJOR}\n{MAJOR_QUESTIONS}\nTheir answers: {MAJOR_ANSWERS}", "", False, True)]
+    assert threads_read == [threads.web_thread(chat) if channel == "web" else str(USER)]   # this chat's words
+
+
+async def test_just_suggest_answers_the_saved_question(store):
+    item = store.add(pending.CLARIFY_KIND, {"question": MAJOR_QUESTIONS, "request": "my kid", "original": MAJOR})
+    plan = await reply_handle.for_tap(USER, pending.ref(item), pending.JUST_SUGGEST_ANSWER, CONFIG)
+    assert plan.answer == MAJOR and plan.details == reply_handle.JUST_SUGGEST_DETAILS
+
+
+def test_a_reply_that_already_restates_the_question_is_kept_as_typed():
+    payload = {"question": MAJOR_QUESTIONS, "original": MAJOR}
+    typed = f"{MAJOR} She loves arts and animals"
+    assert reply_handle.complete_answer(payload, typed, "") == typed
+    assert reply_handle.complete_answer({}, "", "the router's request") == "the router's request"   # nothing saved
 
 
 async def test_an_answer_with_a_new_request_runs_the_agent_on_the_rest(agent, store, monkeypatch):
@@ -453,6 +501,29 @@ async def test_the_router_sees_at_most_the_newest_waiting_items(monkeypatch):
     monkeypatch.setattr(graph_module.router, "decide", decide)
     _, items = await graph_module._route(None, USER, "yes")
     assert len(items) == graph_module.MAX_WAITING_IN_PROMPT and items[0].ref == many[0].ref
+
+
+async def test_the_router_reads_the_web_chats_own_words(monkeypatch):
+    read = []
+
+    async def waiting(user_id):
+        return []
+
+    async def thread(graph_, thread_id):
+        read.append(thread_id)
+        return []
+
+    async def decide(message, recent, items, *, user_id):
+        return confirm.NEW
+
+    monkeypatch.setattr(graph_module.pending, "candidates", waiting)
+    monkeypatch.setattr(graph_module.memory_context, "load_thread", thread)
+    monkeypatch.setattr(graph_module.router, "decide", decide)
+    chat = uuid.uuid4()
+    with threads.on_channel(threads.WEB, chat):
+        await graph_module._route(None, USER, "1. arts")
+    await graph_module._route(None, USER, "1. arts")
+    assert read == [threads.web_thread(chat), str(USER)]
 
 
 async def test_changing_a_draft_closes_the_old_one_after_the_agent_drafts_again(agent, monkeypatch):
