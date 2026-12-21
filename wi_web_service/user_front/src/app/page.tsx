@@ -217,7 +217,10 @@ export default function WiChat() {
         const reply = await sendToWi(text);
         const next = [...messagesRef.current, ...reply.messages.map((r) => ({
           key: nextKey(), role: "wi" as const, text: r.text, buttons: r.buttons, expert: r.expert, noExpert: r.no_expert,
-          reveal: !reducedMotion(),
+          // A clarification is one interactive form. Revealing its raw text
+          // first made the choices appear to load later, even though the API
+          // returned both together.
+          reveal: !reducedMotion() && !parseQuestions(r.text),
         }))];
         setMessages(next);
         // A recommendation opens a chat with that expert: the menu's Experts shows it now.
@@ -266,7 +269,8 @@ export default function WiChat() {
             ...m,
             { key: nextKey(), role: "user" as const, text: reply.question ?? "" },
             ...reply.messages.map((r) => ({ key: nextKey(), role: "wi" as const, text: r.text, buttons: r.buttons,
-                                            expert: r.expert, noExpert: r.no_expert, reveal: !reducedMotion() })),
+                                            expert: r.expert, noExpert: r.no_expert,
+                                            reveal: !reducedMotion() && !parseQuestions(r.text) })),
           ].filter((x) => x.text));
         })
         .catch(() => {})
@@ -372,19 +376,21 @@ export default function WiChat() {
       <div key={m.key} className="group flex min-w-0 flex-col gap-3">
         {(() => {
           const questions = parseQuestions(m.text);
+          const skip = questions ? m.buttons?.find(isClarifySkipButton) : undefined;
           return questions ? (
             <ClarifyForm questions={questions} disabled={!!m.used || sending || m.key !== lastWiKey}
                          onSubmit={(text) => {
                            setMessages((ms) => ms.map((x) => (x.key === m.key ? { ...x, used: true } : x)));
                            void send(text);
-                         }} />
+                         }}
+                         onSkip={skip ? () => tap(m, skip) : undefined} />
           ) : (
             <ChatMarkdown text={m.text} className={cn("answer text-ink", m.error && "text-danger-text")} />
           );
         })()}
         {!!m.buttons?.length && (
           <div className={cn("flex gap-2", m.buttons.some((b) => b.description) ? "max-w-[420px] flex-col" : "flex-wrap")}>
-            {m.buttons.filter((b) => !parseQuestions(m.text) || !isOptionButton(b)).map((b) => b.id === SIGN_UP_BUTTON_ID ? (
+            {m.buttons.filter((b) => !parseQuestions(m.text) || (!isOptionButton(b) && !isClarifySkipButton(b))).map((b) => b.id === SIGN_UP_BUTTON_ID ? (
               <button key={b.id} type="button" onClick={openSignUp} className={cn(buttonPrimary, "min-h-10 self-start sm:min-h-8")}>
                 {b.title}
               </button>
@@ -669,8 +675,9 @@ function SignInCard() {
 }
 
 
-/** A reply appearing letter by letter, as in ChatGPT: about 2-4 seconds
- * whatever its length. Its buttons, card and note follow once it is whole. */
+/** A non-interactive reply appearing letter by letter, as in ChatGPT: about
+ * 2-4 seconds whatever its length. Interactive clarification forms bypass
+ * this so their questions and controls appear atomically. */
 function Reveal({ text, onDone }: { text: string; onDone: () => void }) {
   const [shown, setShown] = useState(0);
   const done = useRef(onDone);
@@ -814,9 +821,10 @@ function parseQuestions(text: string): Question[] | null {
 
 /** A likely-answer button (the open item's option buttons): the form's chips stand in for them. */
 const isOptionButton = (b: WiButton) => /^oi:[^:]+:o[a-c]$/.test(b.id);
+const isClarifySkipButton = (b: WiButton) => /^oi:[^:]+:s$/.test(b.id) && b.title === "Just suggest";
 
-function ClarifyForm({ questions, disabled, onSubmit }: {
-  questions: Question[]; disabled: boolean; onSubmit: (text: string) => void;
+function ClarifyForm({ questions, disabled, onSubmit, onSkip }: {
+  questions: Question[]; disabled: boolean; onSubmit: (text: string) => void; onSkip?: () => void;
 }) {
   const [picked, setPicked] = useState<string[]>(() => questions.map(() => ""));
   const [other, setOther] = useState<string[]>(() => questions.map(() => ""));
@@ -830,7 +838,10 @@ function ClarifyForm({ questions, disabled, onSubmit }: {
   };
   return (
     <div className="flex max-w-[560px] flex-col gap-4">
-      <p className="m-0 text-[15px] leading-6 text-ink">{QUESTIONS_INTRO}</p>
+      <div className="flex flex-col gap-1">
+        <p className="m-0 text-[15px] leading-6 text-ink">A few quick questions will help me tailor the answer.</p>
+        <p className="caption m-0 text-text-muted">Answer whatever you can.</p>
+      </div>
       {questions.map((q, i) => (
         <fieldset key={q.ask} disabled={disabled} className="m-0 flex flex-col gap-2 border-0 p-0">
           <legend className="mb-2 p-0 text-[15px] font-medium leading-6 text-ink">
@@ -856,11 +867,16 @@ function ClarifyForm({ questions, disabled, onSubmit }: {
         </fieldset>
       ))}
       {!disabled && (
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          {onSkip && (
+            <button type="button" onClick={onSkip} className={cn(buttonSecondary, "min-h-9 self-start")}>
+              Just suggest
+            </button>
+          )}
           <button type="button" disabled={!ready} onClick={submit} className={cn(buttonPrimary, "min-h-9 self-start")}>
-            Submit
+            Continue
           </button>
-          <span className="caption text-text-muted">Skip any you like - Wi assumes the rest.</span>
+          <span className="caption basis-full text-text-muted">Skip any question you like — Wi will make a reasonable assumption.</span>
         </div>
       )}
     </div>
