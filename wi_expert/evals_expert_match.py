@@ -1,5 +1,5 @@
-"""The expert matcher's test set (matching plan 2.1, owner 2026-12-20): about
-60 written cases against the real listed experts, run by hand with the live
+"""The expert matcher's test set (matching plan 2.1, owner 2026-12-20): written
+cases (TEST_SET_VERSION; the count is printed) against the real listed experts, run by hand with the live
 model whenever the matcher's prompt, model, thresholds or expert data change.
 Never in CI (no live model calls there; test_evals_expert_match_structure.py
 only checks the cases are well formed).
@@ -17,7 +17,8 @@ and, when set, at least `min_fit`. It reports wrong cards (a card for an
 expert not in `acceptable`) apart from missed cards (no card where NONE isn't
 acceptable): a wrong card costs the user's trust, a missed one costs a
 booking. Precision first (owner, 2026-12-20): the target is zero wrong cards.
-Each case prints the model's whole ranking. Cases whose pick changes between
+Each case prints the ranking left after the evidence check
+(match_evidence.py) and how many experts that check dropped. Cases whose pick changes between
 runs are listed as harmful (a run was wrong or missed) or benign (every pick
 was acceptable). Prints only case names, picks and scores; questions stay in
 this file. Record each run in docs/matching/MATCHER_EVAL_RESULTS.md.
@@ -357,19 +358,24 @@ async def run(runs: int, usage_as: str | None) -> int:
         for _ in range(runs):
             found = await suggest.pick(case.question, case.answer, candidates, user_id=user)
             slug = (by_slug.get(candidates[found.index - 1].expert.id) or "?") if found.index else NONE
-            good = slug in case.acceptable and (case.min_fit is None or slug == NONE or (found.fit or 0) >= case.min_fit)
-            kind = "pass" if good else ("missed" if slug == NONE else "wrong")
+            good = (not found.unavailable and slug in case.acceptable
+                    and (case.min_fit is None or slug == NONE or (found.fit or 0) >= case.min_fit))
+            kind = "unavailable" if found.unavailable else "pass" if good else ("missed" if slug == NONE else "wrong")
             failed = failed or not good
             tally[kind] += 1
             tally[f"{case.group}:{kind}"] += 1
             picks.append(slug)
             ranking = ", ".join(f"{by_slug.get(candidates[i - 1].expert.id)} {fit:.2f}" for i, fit in found.ranked)
-            print(f"{kind.upper():6} {case.group:17} {case.name:28} -> {slug}   [{ranking or 'nobody ranked'}]")
+            dropped = f"  (dropped without evidence: {found.dropped})" if found.dropped else ""
+            print(f"{kind.upper():6} {case.group:17} {case.name:28} -> {slug}   [{ranking or 'nobody ranked'}]{dropped}")
+            # For a person to compare (Codex review, 2026-12-20): did the model ask for what the case must cover?
+            print(f"       needs: {list(found.needs)}   must_cover: {list(case.must_cover) or '-'}")
         if len(set(picks)) > 1:
             (harmful if failed else benign).append(f"{case.name} ({', '.join(picks)})")
     await db_manager.engine.dispose()
     total = len(CASES) * runs
-    print(f"\n{tally['pass']}/{total} passed   wrong cards: {tally['wrong']}   missed cards: {tally['missed']}")
+    print(f"\n{tally['pass']}/{total} passed   wrong cards: {tally['wrong']}   missed cards: {tally['missed']}"
+          f"   unavailable: {tally['unavailable']}")
     for group in sorted({c.group for c in CASES}):
         n = sum(runs for c in CASES if c.group == group)
         print(f"  {group:17} {tally[f'{group}:pass']}/{n}  wrong {tally[f'{group}:wrong']}  missed {tally[f'{group}:missed']}")

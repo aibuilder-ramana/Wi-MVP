@@ -104,7 +104,7 @@ async def test_a_failing_model_is_no_card(monkeypatch):
     def broken(_user_id):
         raise RuntimeError("no key")
     monkeypatch.setattr(suggest, "_client", broken)
-    assert await REAL_PICK("q", "a", [_candidate(1)], user_id=uuid.uuid4()) == suggest.NONE
+    assert await REAL_PICK("q", "a", [_candidate(1)], user_id=uuid.uuid4()) == suggest.UNAVAILABLE
 
 
 def test_the_digest_ignores_spacing_and_the_tail():
@@ -221,45 +221,119 @@ def test_a_new_card_in_a_chat_already_going_waits_too_then_is_answered(live_db, 
     assert started == [chat.id]                     # answered like any message once the person is there
 
 
-def _candidate(n, dummy=False):
+def _candidate(n, dummy=False, about=None, document=None):
     from types import SimpleNamespace
 
     from wi_expert.expert_chats.schemas import Avatar, ExpertProfileOut
     profile = ExpertProfileOut(first_name=f"E{n}", name=f"Expert {n}", headline=None, city=None, years_experience=None,
-                               about=None, avatar=Avatar(url=None, initials="E"),
+                               about=about, avatar=Avatar(url=None, initials="E"),
                                verified=False, expertises=[], offerings=[])
-    return suggest.Candidate(SimpleNamespace(id=uuid.UUID(int=n), is_dummy=dummy), profile)  # type: ignore[arg-type]
+    return suggest.Candidate(SimpleNamespace(id=uuid.UUID(int=n), is_dummy=dummy), profile,  # type: ignore[arg-type]
+                             document)
 
 
-def test_the_ranking_is_cleaned_and_a_real_expert_beats_a_demo_one():
+def _ranked(*items):
+    """(pick, fit, reason) best first, as suggest._ordered gives them to choose()."""
+    return sorted(items, key=lambda r: -r[1])
+
+
+def test_a_real_expert_beats_a_demo_one():
     # Owner, 2026-12-19: a real tax notice went to the demo tax expert.
     demo, real, other = _candidate(1, dummy=True), _candidate(2), _candidate(3)
-    ranked = suggest._ranked({"ranked": [
-        {"pick": 1, "fit": 0.95, "reason": "demo"}, {"pick": 2, "fit": 0.7, "reason": "real"},
-        {"pick": 9, "fit": 1.0, "reason": "out of range"}, {"pick": 2, "fit": 0.1, "reason": "again"},
-    ]}, 3)
-    assert [r[0] for r in ranked] == [1, 2]
+    ranked = _ranked((1, 0.95, "demo"), (2, 0.7, "real"))
     # The demo one fits clearly better (0.95 vs 0.7): it stands in.
     assert suggest.choose(ranked, [demo, real, other], 0.6) == (suggest.Pick(1, "demo", 0.95), True)
-    close = suggest._ranked({"ranked": [{"pick": 1, "fit": 0.9, "reason": "demo"},
-                                        {"pick": 2, "fit": 0.8, "reason": "real"}]}, 3)
+    close = _ranked((1, 0.9, "demo"), (2, 0.8, "real"))
     assert suggest.choose(close, [demo, real, other], 0.6) == (suggest.Pick(2, "real", 0.8), False)
     # No real expert fits enough: the demo one stands in.
     assert suggest.choose(ranked, [demo, real, other], 0.8) == (suggest.Pick(1, "demo", 0.95), True)
     # Nobody at the line: none.
     assert suggest.choose(ranked, [demo, real, other], 0.99) == (suggest.NONE, False)
-    assert suggest._ranked({"ranked": [{"pick": "x"}]}, 3) == [] and suggest._ranked("junk", 3) == []
 
 
-async def test_the_model_ranking_becomes_the_pick(monkeypatch):
+def _model_says(monkeypatch, reply):
     import json as json_
+    prompts = []
 
-    async def answer(*_a, **_k):
-        return json_.dumps({"ranked": [{"pick": 2, "fit": 0.82, "reason": "Fits."}]})
+    async def answer(_client, _system, prompt, *_a, **_k):
+        prompts.append(prompt)
+        return json_.dumps(reply)
     monkeypatch.setattr(suggest, "_client", lambda _user_id: None)
     monkeypatch.setattr(suggest, "acomplete", answer)
-    found = await REAL_PICK("q", "a", [_candidate(1), _candidate(2)], user_id=uuid.uuid4())
+    return prompts
+
+
+async def test_the_model_ranking_becomes_the_pick_when_its_quotes_hold(monkeypatch):
+    _model_says(monkeypatch, {"needs": ["dog not eating"], "ranked": [
+        {"pick": 2, "fit": 0.82, "reason": "Fits.", "evidence": [{"need": 1, "quote": "dogs that stop eating"}]}]})
+    found = await REAL_PICK("q", "a", [_candidate(1), _candidate(2, about="Helps with dogs that stop eating.")],
+                            user_id=uuid.uuid4())
     assert found == suggest.Pick(2, "Fits.", 0.82)
+
+
+async def test_an_expert_without_evidence_for_every_need_is_dropped(monkeypatch):
+    # The fintech case (owner, 2026-12-20): AI agents in production, at a fintech. One expert has
+    # both in their own words; the other only the agents, so the model can't quote "fintech" for them.
+    agents_only = _candidate(1, about="Makes AI coding agents reliable in production.")
+    both = _candidate(2, about="Applied AI and enterprise platforms across capital markets and fintech.")
+    prompts = _model_says(monkeypatch, {"needs": ["production LLM agents", "fintech"], "ranked": [
+        {"pick": 1, "fit": 0.94, "reason": "Agents.", "evidence": [
+            {"need": 1, "quote": "AI coding agents reliable in production"},
+            {"need": 2, "quote": "fintech experience"}]},                         # not in their text
+        {"pick": 2, "fit": 0.88, "reason": "Both.", "evidence": [
+            {"need": 1, "quote": "Applied AI"}, {"need": 2, "quote": "capital markets and fintech"}]}]})
+    found = await REAL_PICK("q", "a", [agents_only, both], user_id=uuid.uuid4())
+    assert (found.index, found.ranked, found.dropped) == (2, ((2, 0.88),), 1)
+    # The model saw exactly the text the quotes are checked against.
+    assert agents_only.match_text in prompts[0] and both.match_text in prompts[0]
+
+
+async def test_a_malformed_reply_is_unavailable_never_trimmed_into_a_card(monkeypatch):
+    # Precision first (Codex review, 2026-12-20): fail closed, and say "couldn't match", not "nobody fits".
+    quote = [{"need": 1, "quote": "dogs that stop eating"}]
+    dogs = [_candidate(1, about="Helps with dogs that stop eating.")]
+    for reply in ({"ranked": [{"pick": 1, "fit": 0.9, "reason": "Fits."}]},                       # old shape
+                  {"needs": [], "ranked": [{"pick": 1, "fit": 0.9, "reason": "r", "evidence": quote}]},
+                  {"needs": ["a", "b", "c", "d", "e"], "ranked": []},                             # too many needs
+                  {"needs": ["a"], "ranked": [{"pick": 1, "fit": 1.4, "reason": "r", "evidence": quote}]},
+                  {"needs": ["a"], "ranked": [{"pick": 5, "fit": 0.9, "reason": "r", "evidence": quote}]},
+                  {"needs": ["a"], "ranked": [{"pick": 1, "fit": 0.9, "reason": "r",
+                                               "evidence": [{"need": 2, "quote": "dogs"}]}]}):
+        _model_says(monkeypatch, reply)
+        assert await REAL_PICK("q", "a", dogs, user_id=uuid.uuid4()) == suggest.UNAVAILABLE, reply
+    # Nobody ranked is a real "no match", with or without needs (small talk has none).
+    _model_says(monkeypatch, {"needs": [], "ranked": []})
+    assert await REAL_PICK("q", "a", dogs, user_id=uuid.uuid4()) == suggest.NONE
+
+
+async def test_quotes_count_only_from_the_experts_own_words(monkeypatch):
+    # Codex review, 2026-12-20: the generated match document and the name are never evidence.
+    vet = _candidate(1, about="Ten years in small-animal practice.",
+                     document="Helps with: dogs that stop eating, cat behaviour.")
+    for quote in ("dogs that stop eating", "Expert 1"):
+        _model_says(monkeypatch, {"needs": ["dog not eating"], "ranked": [
+            {"pick": 1, "fit": 0.9, "reason": "r", "evidence": [{"need": 1, "quote": quote}]}]})
+        found = await REAL_PICK("q", "a", [vet], user_id=uuid.uuid4())
+        assert (found, found.dropped) == (suggest.NONE, 1), quote
+    _model_says(monkeypatch, {"needs": ["dog not eating"], "ranked": [{"pick": 1, "fit": 0.9, "reason": "r", "evidence": [
+        {"need": 1, "quote": "small-animal practice"}]}]})
+    assert (await REAL_PICK("q", "a", [vet], user_id=uuid.uuid4())).index == 1
+
+
+async def test_the_reason_is_cut_to_eighteen_words(monkeypatch):
+    _model_says(monkeypatch, {"needs": ["dogs"], "ranked": [{"pick": 1, "fit": 0.9, "reason": "word " * 30,
+                                                             "evidence": [{"need": 1, "quote": "dogs"}]}]})
+    found = await REAL_PICK("q", "a", [_candidate(1, about="Dogs.")], user_id=uuid.uuid4())
+    assert len(found.reason.split()) == 18
+
+
+@requires_db
+def test_unavailable_matching_is_a_503_with_nothing_kept(live_db, client, listed, monkeypatch):
+    async def down(*_a, **_k):
+        return suggest.UNAVAILABLE
+    monkeypatch.setattr(suggest, "pick", down)
+    assert client.post(EXPERT_SUGGEST_PATH, json=ASKED).status_code == 503
+    assert live_db.scalars(select(ExpertSuggestion)) == []
 
 
 @requires_db
@@ -289,16 +363,13 @@ def test_the_real_tax_expert_beats_the_demo_one_on_the_measured_scores():
     # the real chartered accountant 0.82-0.84 (three runs). Within the 0.20 margin: the real one.
     demo, real = _candidate(1, dummy=True), _candidate(2)
     for demo_fit, real_fit in ((0.94, 0.82), (0.91, 0.84)):
-        ranked = suggest._ranked({"ranked": [{"pick": 1, "fit": demo_fit, "reason": "demo"},
-                                             {"pick": 2, "fit": real_fit, "reason": "real"}]}, 2)
+        ranked = _ranked((1, demo_fit, "demo"), (2, real_fit, "real"))
         assert suggest.choose(ranked, [demo, real], 0.6) == (suggest.Pick(2, "real", real_fit), False)
     # A weak real fit doesn't displace a clearly better demo one (bonus investing: 0.91 vs 0.62).
-    weak = suggest._ranked({"ranked": [{"pick": 1, "fit": 0.91, "reason": "demo"},
-                                       {"pick": 2, "fit": 0.62, "reason": "real"}]}, 2)
+    weak = _ranked((1, 0.91, "demo"), (2, 0.62, "real"))
     assert suggest.choose(weak, [demo, real], 0.6) == (suggest.Pick(1, "demo", 0.91), True)
     # And a real 0.75 no longer beats a perfect demo fit (the dropped rule).
-    far = suggest._ranked({"ranked": [{"pick": 1, "fit": 1.0, "reason": "demo"},
-                                      {"pick": 2, "fit": 0.75, "reason": "real"}]}, 2)
+    far = _ranked((1, 1.0, "demo"), (2, 0.75, "real"))
     assert suggest.choose(far, [demo, real], 0.6) == (suggest.Pick(1, "demo", 1.0), True)
 
 
