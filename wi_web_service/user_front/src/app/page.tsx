@@ -597,11 +597,6 @@ export default function WiChat() {
                 )}
                 {composer}
               </div>
-              {member && (
-                <p className="m-0 mx-auto mt-2 max-w-[680px] text-center text-xs text-text-muted">
-                  Wi asks before it sends, books or pays for anything.
-                </p>
-              )}
             </div>
           </>
         )}
