@@ -29,12 +29,12 @@ def listed(live_db, client, monkeypatch):
     return expert_id
 
 
-def _picks(monkeypatch, index, reason="Small-animal vet: knows why dogs go off food."):
+def _picks(monkeypatch, index, reason="Small-animal vet: knows why dogs go off food.", brief=""):
     seen = []
 
     async def fake(question, answer, candidates, *, user_id):
         seen.append((question, [c.profile.name for c in candidates]))
-        return suggest.Pick(index, reason, 0.9 if index else None)
+        return suggest.Pick(index, reason, 0.9 if index else None, brief=brief)
 
     monkeypatch.setattr(suggest, "pick", fake)
     return seen
@@ -316,3 +316,32 @@ def test_a_card_whose_chat_cannot_open_is_neither_kept_nor_shown(live_db, client
     assert client.post(EXPERT_SUGGEST_PATH, json=ASKED).status_code == 503   # the caller shows no card
     assert live_db.scalars(select(ExpertSuggestion)) == []                    # nothing kept: the retry can work
     assert live_db.scalars(select(ExpertChatMessage)) == []
+
+
+@requires_db
+def test_the_expert_chat_opens_with_a_summary_not_the_rebuilt_question(live_db, client, listed, monkeypatch):
+    """Owner, 2026-12-29: the chat opened with "To get this right for you... Their answers: Specific
+    resources". It now opens with what the user asked, summed up as the user."""
+    from wi_common.db.models import ExpertChatMessage
+
+    brief = "I'm planning a career change into security and platform engineering. I want specific resources."
+    _picks(monkeypatch, 1, brief=brief)
+    rebuilt = {"question": "Pointers for a career change?\nTo get this right for you, a few quick questions:\n"
+                           "Their answers: Specific resources", "answer": "Plan it in stages..."}
+    client.post(EXPERT_SUGGEST_PATH, json=rebuilt)
+    assert [m.body for m in live_db.scalars(select(ExpertChatMessage))] == [brief]
+
+
+async def test_the_model_writes_the_brief_only_with_a_pick(monkeypatch):
+    import json as json_
+
+    replies = iter([{"ranked": [{"pick": 1, "fit": 0.9, "reason": "Fits."}], "brief": "  I want   help.  "},
+                    {"ranked": [], "brief": "I want help."}])
+
+    async def answer(*_a, **_k):
+        return json_.dumps(next(replies))
+    monkeypatch.setattr(suggest, "_client", lambda _user_id: None)
+    monkeypatch.setattr(suggest, "acomplete", answer)
+    assert (await REAL_PICK("q", "a", [_candidate(1)], user_id=uuid.uuid4())).brief == "I want help."
+    assert (await REAL_PICK("q", "a", [_candidate(1)], user_id=uuid.uuid4())).brief == ""
+    assert suggest._FORMAT["json_schema"]["schema"]["required"] == ["ranked", "brief"]

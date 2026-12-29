@@ -2,8 +2,10 @@
 
 A recommendation opens the conversation: the user's chat with that expert is
 created (or, when the same expert was recommended for another problem, reused:
-one chat per user and expert) with the user's question as its message, so the
-expert sees what it is about. The user's Experts list is these chats.
+one chat per user and expert) with a short summary of what the user asked Wi
+as its message, written as the user (owner, 2026-12-29: not the rebuilt
+question with Wi's questions and "Their answers: ..."), so the expert sees what
+it is about. The same ranking call writes it; without one, the question. The user's Experts list is these chats.
 
     POST /internal/experts/suggest       after Wi answered a member: the one listed expert who fits, or null
     GET  /internal/experts/suggestions   the cards already shown to this member (for the history)
@@ -53,7 +55,7 @@ logger = logging.getLogger("wi_expert.expert_chats.suggest")
 
 router = APIRouter(tags=["expert-suggest"])
 
-MAX_OUTPUT_TOKENS = 300   # up to three ranked experts with a reason each
+MAX_OUTPUT_TOKENS = 500   # up to three ranked experts with a reason each, and the brief
 MAX_CARDS = 100
 
 _PROMPT = """Wi, a personal assistant, just answered a user's message. Below are the experts the user can chat with and book on Wi. Rank up to THREE experts whose experience clearly fits the user's own situation, so Wi can show the best one under its answer - or none.
@@ -62,13 +64,14 @@ The expert's description must directly support the user's specific problem. A ne
 Rank none for small talk, greetings, tasks for Wi (emails, reminders, calendar, bookings), simple facts, and anything outside the listed topics. When in doubt, leave an expert out.
 "fit": how well this expert fits, 0 to 1 (0.9 = clearly the right person; 0.6 = a reasonable fit; below 0.5 = leave out).
 "reason": one short line to the user, at most 18 words, saying why this expert fits their problem (e.g. "Has led production AI platforms at trading firms - exactly the scale you're building for.").
-Return JSON {"ranked": [{"pick": <the expert's number>, "fit": <0-1>, "reason": "..."}]}, best first; an empty list for none."""
+"brief": when you rank anyone, what the user wants from the expert, as the user would write it to them - first person, 1 to 3 short sentences: their question and the details they gave, including their answers to Wi's questions (e.g. "I'm planning a career change into security and platform engineering. I'm looking for specific resources to get started."). Plain words, no greeting; never Wi's questions or wording ("To get this right", "Answer whatever you can", "Their answers"), nothing from Wi's answer, no names, phone numbers or email addresses. Empty when you rank nobody.
+Return JSON {"ranked": [{"pick": <the expert's number>, "fit": <0-1>, "reason": "..."}], "brief": "..."}, best first; an empty list for none."""
 
 _FORMAT: dict[str, Any] = {
     "type": "json_schema",
     "json_schema": {"name": "expert_rank", "strict": True, "schema": {
-        "type": "object", "additionalProperties": False, "required": ["ranked"],
-        "properties": {"ranked": {"type": "array", "items": {
+        "type": "object", "additionalProperties": False, "required": ["ranked", "brief"],
+        "properties": {"brief": {"type": "string"}, "ranked": {"type": "array", "items": {
             "type": "object", "additionalProperties": False, "required": ["pick", "fit", "reason"],
             "properties": {"pick": {"type": "integer"}, "fit": {"type": "number"}, "reason": {"type": "string"}},
         }}},
@@ -115,6 +118,8 @@ class Pick:
     fit: float | None = None
     # The model's whole ranking, (1-based index, fit), best first: for the test set's report.
     ranked: tuple[tuple[int, float], ...] = field(default=(), compare=False)
+    # What the user asked, summed up as the user: the chat's first message ("" = the question).
+    brief: str = field(default="", compare=False)
 
 
 NONE = Pick()
@@ -133,6 +138,15 @@ def _ranked(data: Any, count: int) -> list[tuple[int, float, str]]:
             seen.add(index)
             out.append((index, fit, str(item.get("reason") or "").strip()[:300]))
     return sorted(out, key=lambda r: -r[1])
+
+
+MAX_BRIEF_CHARS = 600
+
+
+def _brief(data: Any) -> str:
+    """The model's summary for the expert, trimmed; "" when it gave none."""
+    brief = data.get("brief") if isinstance(data, dict) else None
+    return " ".join(brief.split())[:MAX_BRIEF_CHARS] if isinstance(brief, str) else ""
 
 
 # A demo expert wins over a real one only when it fits clearly better than this (owner,
@@ -176,7 +190,8 @@ async def pick(question: str, answer: str, candidates: list[Candidate], *, user_
         return NONE
     ranked = _ranked(data, len(candidates))
     chosen, stand_in = choose(ranked, candidates, get_settings().app.expert_match_min_fit)
-    chosen = replace(chosen, ranked=tuple((i, fit) for i, fit, _ in ranked))
+    chosen = replace(chosen, ranked=tuple((i, fit) for i, fit, _ in ranked),
+                     brief=_brief(data) if chosen.index else "")
     logger.info("expert match", extra={
         "user_id": str(user_id), "candidates": len(candidates),
         "ranked": [[str(candidates[i - 1].expert.id), round(fit, 2)] for i, fit, _ in ranked],
@@ -282,11 +297,11 @@ async def suggest(body: SuggestRequest, user: User = CurrentUser) -> ExpertCard 
         if suggestion_id is None:
             # Another request saved this answer's card first: that one stands.
             return await _stored(session, user, digest)
-        # The chat, with the question that led here, prepared but HELD: the expert
+        # The chat, with a summary of what led here, prepared but HELD: the expert
         # sees nothing until the person opens it (service.release_held). Owner,
         # 2026-12-15: a card must never share the question with an expert by itself.
         try:
-            opened = await service.open_chat_with_message(session, user.id, chosen.expert.id, body.question,
+            opened = await service.open_chat_with_message(session, user.id, chosen.expert.id, found.brief or body.question,
                                                           held=True)
         except service.OpenChatError as error:
             # Codex review, 2026-12-20: a card whose Chat can't open is never kept or shown. Raising
