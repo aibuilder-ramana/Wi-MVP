@@ -297,3 +297,14 @@ def test_expert_enrich_cases_are_well_formed():
         assert all(0 <= i < len(case.results) for i in (*case.kept, *case.dropped))
         assert case.kept or case.dropped or case.never or case.empty
     assert any(c.dropped for c in ee.CASES) and any(c.never for c in ee.CASES)
+
+
+def test_a_career_question_is_answered_through_get_answer():
+    """Owner, 2026-12-29: the agent answered "switch my career" itself after career_context."""
+    from wi_super_root import evals
+    from wi_super_root.agent import system_prompt
+
+    case = next(c for c in evals.CASES if c.name == "career_question_goes_through_get_answer")
+    assert case.turns[0].expect_any_of == ["get_answer"]
+    bullet = next(line for line in system_prompt._BASE_PROMPT.splitlines() if line.startswith("- career_context"))
+    assert "Then call get_answer" in bullet and "never answer a career question yourself" in bullet

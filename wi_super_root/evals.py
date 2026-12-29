@@ -104,6 +104,12 @@ CASES: list[EvalCase] = [
         Turn("Based on my work experience, should I switch to product management?",
              expect_any_of=["career_context"], expect_in_answer="linkedin.com/in/me", web=True),
     ]),
+    EvalCase("career_question_goes_through_get_answer", [
+        # Owner, 2026-12-29 (web): "i am looking to switch my career" was answered by the agent
+        # itself after career_context - no questions, no research, no expert. Both tools now run.
+        Turn("i am looking to switch my career, can you please help.",
+             expect_any_of=["get_answer"]),
+    ]),
     EvalCase("advice_goes_to_get_answer", [
         # One answer tool: the criticality score inside it decides research
         # or the quick answer, so advice and facts both go here.

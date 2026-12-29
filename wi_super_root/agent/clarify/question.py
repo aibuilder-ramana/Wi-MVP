@@ -198,6 +198,7 @@ class Check:
     complexity: str
     urgent: bool = False
     known: tuple[tuple[str, str], ...] = ()          # (fact, verified quote)
+    from_profile: tuple[str, ...] = ()               # the known facts taken from what Wi knows about them
     ask: tuple[Question, ...] = ()                   # sent now, in one message
     assumed: tuple[Question, ...] = ()               # not known and not asked: assumed in the answer
     follow_ups: tuple[Question, ...] = ()            # urgent: asked after the answer
@@ -219,8 +220,15 @@ class Check:
         parts = []
         if self.urgent:
             parts.append("possible emergency")
-        if self.known:
-            parts.append("details they gave: " + "; ".join(f"{k}: {v}" for k, v in self.known))
+        given = [(k, v) for k, v in self.known if k not in self.from_profile]
+        if given:
+            parts.append("details they gave: " + "; ".join(f"{k}: {v}" for k, v in given))
+        if self.from_profile and not self.ask:
+            # Owner, 2026-12-29: when Wi needn't ask because it already knows them, say so,
+            # so they feel known ("I know you're a backend engineer, so I didn't need to ask").
+            parts.append("what Wi already knows about them, so it asked nothing - open the answer with one short "
+                         "line saying what you know and used: "
+                         + "; ".join(f"{k}: {v}" for k, v in self.known if k in self.from_profile))
         if self.assumed:
             parts.append("not given - assume and say so in one line: "
                          + "; ".join(f"{q.key}: {q.assume}" for q in self.assumed))
@@ -368,18 +376,21 @@ def parse(
     intent = data.get("intent") if data.get("intent") in INTENTS else "other"
 
     known: dict[str, str] = {}
+    from_profile: list[str] = []
     for item in data.get("known") or []:
         if not isinstance(item, dict):
             continue
         fact, quote = str(item.get("fact") or "").strip()[:40], str(item.get("quote") or "")
         corpus = user_text if item.get("source") == "user" else profile_text
-        if fact and quote and quoted_in(quote, corpus):
-            known.setdefault(fact, quote.strip())
+        if fact and quote and quoted_in(quote, corpus) and fact not in known:
+            known[fact] = quote.strip()
+            if item.get("source") != "user":
+                from_profile.append(fact)
 
     missing = _missing(data, known)
     # Only an actual reply to Wi's questions ends the asking (see the module docstring).
     asked_before = asked_topic is not None and data.get("answers_wis_questions") is True
-    base = Check(kind, complexity, urgent, tuple(known.items()), asked_before=asked_before,
+    base = Check(kind, complexity, urgent, tuple(known.items()), from_profile=tuple(from_profile), asked_before=asked_before,
                  high_stakes=data.get("high_stakes") is True, canonical_question=canonical,
                  relation=relation, intent=intent)
     return _decide(base, missing)

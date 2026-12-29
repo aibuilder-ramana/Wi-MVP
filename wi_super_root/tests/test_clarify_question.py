@@ -119,6 +119,27 @@ def test_one_round_only_after_a_reply_to_wis_questions_nothing_is_asked():
     assert "budget: mid-range" in note
 
 
+def test_when_wi_already_knows_them_the_answer_says_so():
+    """Owner, 2026-12-29: no questions because Wi knows them ("switch my career", a backend engineer on file):
+    the answer opens by saying what it knew, so they feel known. What they said themselves stays "they gave"."""
+    profile = "Works as a backend engineer on AI systems. Lives in Pune, India."
+    check = clarify_question.parse(
+        _raw("career switch", "simple", known=[_known("current_role", "backend engineer on AI systems", "profile"),
+                                               _known("goal", "switch my career")], missing=()),
+        "i want to switch my career", profile)
+    assert check.ask == () and check.from_profile == ("current_role",)
+    note = check.details_note()
+    assert "details they gave: goal: switch my career" in note
+    assert "what Wi already knows about them, so it asked nothing - open the answer with one short line" in note
+    assert "current_role: backend engineer on AI systems" in note.split("already knows")[1]
+
+
+def test_known_from_the_profile_but_still_asking_says_nothing_about_knowing():
+    profile = "Works as a backend engineer. Lives in Pune, India."
+    check = clarify_question.parse(_raw(known=[_known("role", "backend engineer", "profile")]), "Plan a holiday", profile)
+    assert check.ask and "already knows" not in check.details_note()
+
+
 def test_a_new_message_that_doesnt_answer_is_asked_again():
     """Live 2026-12-04: questions went unanswered, 40 minutes later "want to prepare for system design" was taken
     as the answer and got a plan built only on assumptions."""
