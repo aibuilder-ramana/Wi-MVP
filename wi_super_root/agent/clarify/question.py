@@ -192,12 +192,20 @@ class Question:
         return f"{self.ask} ({' / '.join(self.options)})" if self.options else self.ask
 
 
+# The answer's first line when Wi asked nothing (details_note).
+NO_QUESTIONS_OPENING = ("Wi asked no questions: open the answer with one short line that says so and why - "
+                        "what Wi already knows about them that it used, and what it assumed - in plain words "
+                        "to them (\"I know you're a backend engineer in Pune, so I didn't need to ask; I've "
+                        "assumed ...\")")
+
+
 @dataclass(frozen=True)
 class Check:
     topic: str                                       # the kind of question, a generic label
     complexity: str
     urgent: bool = False
     known: tuple[tuple[str, str], ...] = ()          # (fact, verified quote)
+    from_profile: tuple[str, ...] = ()               # the known facts taken from what Wi knows about them
     ask: tuple[Question, ...] = ()                   # sent now, in one message
     assumed: tuple[Question, ...] = ()               # not known and not asked: assumed in the answer
     follow_ups: tuple[Question, ...] = ()            # urgent: asked after the answer
@@ -215,15 +223,25 @@ class Check:
 
     def details_note(self) -> str:
         """For the answer: what is known, what to assume (and say so), and
-        whether it may be an emergency."""
+        whether it may be an emergency. When nothing is asked about a real
+        question (not a plain fact), the answer opens by saying why (owner,
+        2026-12-29: "make user feel like we know about you"): what Wi
+        already knew about them, and what it assumed."""
         parts = []
         if self.urgent:
             parts.append("possible emergency")
-        if self.known:
-            parts.append("details they gave: " + "; ".join(f"{k}: {v}" for k, v in self.known))
+        given = [(k, v) for k, v in self.known if k not in self.from_profile]
+        if given:
+            parts.append("details they gave: " + "; ".join(f"{k}: {v}" for k, v in given))
+        if self.from_profile:
+            parts.append("what Wi already knows about them and used: "
+                         + "; ".join(f"{k}: {v}" for k, v in self.known if k in self.from_profile))
         if self.assumed:
             parts.append("not given - assume and say so in one line: "
                          + "; ".join(f"{q.key}: {q.assume}" for q in self.assumed))
+        # Not after they answered Wi's own questions, and not for a plain fact.
+        if not self.ask and not self.asked_before and (self.from_profile or self.assumed) and self.complexity != "instant":
+            parts.append(NO_QUESTIONS_OPENING)
         return "[" + " | ".join(parts) + "]" if parts else ""
 
     def follow_up_text(self) -> str:
@@ -368,18 +386,21 @@ def parse(
     intent = data.get("intent") if data.get("intent") in INTENTS else "other"
 
     known: dict[str, str] = {}
+    from_profile: list[str] = []
     for item in data.get("known") or []:
         if not isinstance(item, dict):
             continue
         fact, quote = str(item.get("fact") or "").strip()[:40], str(item.get("quote") or "")
         corpus = user_text if item.get("source") == "user" else profile_text
-        if fact and quote and quoted_in(quote, corpus):
-            known.setdefault(fact, quote.strip())
+        if fact and quote and quoted_in(quote, corpus) and fact not in known:
+            known[fact] = quote.strip()
+            if item.get("source") != "user":
+                from_profile.append(fact)
 
     missing = _missing(data, known)
     # Only an actual reply to Wi's questions ends the asking (see the module docstring).
     asked_before = asked_topic is not None and data.get("answers_wis_questions") is True
-    base = Check(kind, complexity, urgent, tuple(known.items()), asked_before=asked_before,
+    base = Check(kind, complexity, urgent, tuple(known.items()), from_profile=tuple(from_profile), asked_before=asked_before,
                  high_stakes=data.get("high_stakes") is True, canonical_question=canonical,
                  relation=relation, intent=intent)
     return _decide(base, missing)

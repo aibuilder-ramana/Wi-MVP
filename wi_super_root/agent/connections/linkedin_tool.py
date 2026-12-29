@@ -39,18 +39,19 @@ def _normalize(matched: str) -> str:
 
 
 LINKEDIN_ARTIFACT_KIND = "linkedin_connect_prompt"
-NO_LINKEDIN_NOTE = ("No LinkedIn profile is on file for this user. Answer their question fully now with what "
-                    "you know. Then add one short last line offering more: if they paste their LinkedIn profile "
+NO_LINKEDIN_NOTE = ("No LinkedIn profile is on file for this user. Go on now: call get_answer with their question. "
+                    "Then add one short last line offering more: if they paste their LinkedIn profile "
                     "link, you can tailor this to their background. Don't ask for it before answering.")
 
 
 @tool(response_format="content_and_artifact")
 async def career_context(config: RunnableConfig) -> tuple[str, dict[str, Any] | None]:
-    """Call this when the user asks a career/profession-related question
-    about THEIR OWN background (work history, job search, resume,
-    professional advice for themselves) before answering it. It returns
-    their LinkedIn information when it's on file - use it. Either way, go
-    on and answer their question now; you're not done after calling it.
+    """Call this first when the user asks a career/profession-related
+    question about THEIR OWN background (work history, job search,
+    switching careers, resume, professional advice for themselves). It
+    returns their LinkedIn information when it's on file. Then call
+    get_answer with the question and this in details - you're not done
+    after calling it, and you don't answer it yourself.
     """
     user_id = config["configurable"]["user_id"]
     stored = await get_stored_linkedin_context(user_id)

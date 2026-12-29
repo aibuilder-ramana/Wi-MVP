@@ -108,7 +108,8 @@ async def test_career_context_with_nothing_on_file_answers_first_and_offers_link
     # is answered now; LinkedIn is offered in one closing line. Nothing is sent on its own.
     content, artifact = await run(linkedin_tool.career_context)
     assert content == linkedin_tool.NO_LINKEDIN_NOTE and artifact is None
-    assert "Answer their question fully now" in content
+    # Owner, 2026-12-29: a career question goes on to get_answer (questions, research, an expert).
+    assert "call get_answer with their question" in content
 
 
 @pytest.mark.parametrize(("pasted", "stored_url"), [

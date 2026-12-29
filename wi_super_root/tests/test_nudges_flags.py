@@ -67,7 +67,8 @@ from wi_super_root.whatsapp.reply import AgentReply
 # never instructions: agent/untrusted.py); and 2026-12-09, find_events (past
 # meetings) and inviting / adding people to meetings (W-001 to W-003).
 # 2026-12-18: career questions are answered first; LinkedIn is offered after, never asked instead.
-ORIGINAL_AGENT_PROMPT_SHA256 = "445c9f352cdc2d53d3704956fe70ec1cf0f5ab278137a883df3a4a3dac2cd506"
+# 2026-12-29: ...and answered through get_answer (questions, research, an expert), never by the agent.
+ORIGINAL_AGENT_PROMPT_SHA256 = "560ef3daf685cf476ffab14ca7d7741af404b7be76e6aaf63295c4b2c25c2ea4"
 ORIGINAL_TOOL_NAMES = [
     "get_answer", "connect_account", "career_context", "connect_linkedin", "get_recent_emails",
     "search_emails", "draft_send_email", "get_upcoming_events", "find_events",

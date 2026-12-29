@@ -119,6 +119,41 @@ def test_one_round_only_after_a_reply_to_wis_questions_nothing_is_asked():
     assert "budget: mid-range" in note
 
 
+def test_when_wi_already_knows_them_the_answer_says_so():
+    """Owner, 2026-12-29: no questions because Wi knows them ("switch my career", a backend engineer on file):
+    the answer opens by saying what it knew, so they feel known. What they said themselves stays "they gave"."""
+    profile = "Works as a backend engineer on AI systems. Lives in Pune, India."
+    check = clarify_question.parse(
+        _raw("career switch", "simple", known=[_known("current_role", "backend engineer on AI systems", "profile"),
+                                               _known("goal", "switch my career")], missing=()),
+        "i want to switch my career", profile)
+    assert check.ask == () and check.from_profile == ("current_role",)
+    note = check.details_note()
+    assert "details they gave: goal: switch my career" in note
+    assert "what Wi already knows about them and used: current_role: backend engineer on AI systems" in note
+    assert clarify_question.NO_QUESTIONS_OPENING in note
+
+
+def test_known_from_the_profile_but_still_asking_says_nothing_about_knowing():
+    profile = "Works as a backend engineer. Lives in Pune, India."
+    check = clarify_question.parse(_raw(known=[_known("role", "backend engineer", "profile")]), "Plan a holiday", profile)
+    assert check.ask and clarify_question.NO_QUESTIONS_OPENING not in check.details_note()
+
+
+def test_assuming_without_asking_also_says_so_first():
+    """Owner, 2026-12-29: "we have not asked clarification questions, tell me that"."""
+    check = clarify_question.parse(_raw(complexity="instant"), "Plan a holiday", "")
+    assert check.ask == () and check.assumed
+    assert clarify_question.NO_QUESTIONS_OPENING not in check.details_note()      # a plain fact: just the answer
+    cheap = [_m("budget", "detail", "low", "What budget?", "mid-range")]
+    one = clarify_question.parse(_raw(complexity="multi_step", missing=cheap), "Plan a holiday", "")
+    assert one.ask == () and one.assumed and clarify_question.NO_QUESTIONS_OPENING in one.details_note()
+    # Right after they answered Wi's questions, it doesn't say it asked none.
+    answered = clarify_question.parse(_raw(known=[_known("destination", "Kerala")], answers=True), "Kerala, 4 days",
+                                      PROFILE, asked_topic="family trip")
+    assert answered.ask == () and clarify_question.NO_QUESTIONS_OPENING not in answered.details_note()
+
+
 def test_a_new_message_that_doesnt_answer_is_asked_again():
     """Live 2026-12-04: questions went unanswered, 40 minutes later "want to prepare for system design" was taken
     as the answer and got a plan built only on assumptions."""
