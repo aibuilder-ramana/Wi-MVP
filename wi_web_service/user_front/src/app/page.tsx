@@ -31,6 +31,7 @@ import { useWaiting } from "@/components/wi/WaitingContext";
 import { ApiError } from "@/lib/api/client";
 import { getWiHistory, replayAfterConnect, sendToWi, type ChatMe, type ExpertCard, type WiButton } from "@/lib/api/wi";
 import { AskedLine, ClarifyPanel, isClarifySkipButton, isOptionButton, parseQuestions } from "@/components/wi/ClarifyPanel";
+import { ChoiceLine, ChoicePanel, parseChoice } from "@/components/wi/ChoicePanel";
 import { BookingSheet, timeLabel } from "@/components/wi/BookingSheet";
 import { SIGN_UP_BUTTON_ID, SignUpTerms, WhatsAppSignUp, openSignUp } from "@/components/wi/WhatsAppSignUp";
 import { EXPERT_CHATS_CHANGED, expertChatHref } from "@/lib/api/experts";
@@ -221,7 +222,7 @@ export default function WiChat() {
           // A clarification is one interactive form. Revealing its raw text
           // first made the choices appear to load later, even though the API
           // returned both together.
-          reveal: !reducedMotion() && !parseQuestions(r.text),
+          reveal: !reducedMotion() && !parseQuestions(r.text) && !parseChoice(r.text, r.buttons),
         }))];
         setMessages(next);
         // A recommendation opens a chat with that expert: the menu's Experts shows it now.
@@ -325,6 +326,11 @@ export default function WiChat() {
     && parseQuestions(latestWi.text) ? latestWi : undefined;
   const askingQuestions = asking ? parseQuestions(asking.text) : null;
   const askingSkip = asking?.buttons?.find(isClarifySkipButton);
+  // "Is this about one of these, or something new?": asked above the message box too.
+  const lastMessage = messages[messages.length - 1];
+  const choosingMessage = lastMessage && lastMessage.role === "wi" && !lastMessage.used && !lastMessage.error
+    && parseChoice(lastMessage.text, lastMessage.buttons) ? lastMessage : undefined;
+  const choosing = choosingMessage ? parseChoice(choosingMessage.text, choosingMessage.buttons) : null;
   const lastUser = messages.map((m) => m.role).lastIndexOf("user");
 
   const revealed = useCallback((key: string) => {
@@ -381,14 +387,17 @@ export default function WiChat() {
       <div key={m.key} className="group flex min-w-0 flex-col gap-3">
         {(() => {
           const questions = parseQuestions(m.text);
-          // The questions themselves are asked above the message box (ClarifyPanel).
+          const choice = parseChoice(m.text, m.buttons);
+          // The questions themselves are asked above the message box (ClarifyPanel, ChoicePanel).
           return questions ? (
             <AskedLine questions={questions} waiting={m.key === asking?.key} />
+          ) : choice ? (
+            <ChoiceLine choosing={choice} waiting={m.key === choosingMessage?.key} />
           ) : (
             <ChatMarkdown text={m.text} className={cn("answer text-ink", m.error && "text-danger-text")} />
           );
         })()}
-        {!!m.buttons?.length && (
+        {!!m.buttons?.length && !parseChoice(m.text, m.buttons) && (
           <div className={cn("flex gap-2", m.buttons.some((b) => b.description) ? "max-w-[420px] flex-col" : "flex-wrap")}>
             {m.buttons.filter((b) => !parseQuestions(m.text) || (!isOptionButton(b) && !isClarifySkipButton(b))).map((b) => b.id === SIGN_UP_BUTTON_ID ? (
               <button key={b.id} type="button" onClick={openSignUp} className={cn(buttonPrimary, "min-h-10 self-start sm:min-h-8")}>
@@ -423,7 +432,7 @@ export default function WiChat() {
             {m.noExpert}
           </p>
         )}
-        {!m.error && !parseQuestions(m.text) && <CopyButton text={m.text} />}
+        {!m.error && !parseQuestions(m.text) && !parseChoice(m.text, m.buttons) && <CopyButton text={m.text} />}
       </div>
     );
   const guest = !!me && !member;
@@ -581,6 +590,10 @@ export default function WiChat() {
                                   void send(text);
                                 }}
                                 onSkip={askingSkip ? () => tap(asking, askingSkip) : undefined} />
+                )}
+                {choosingMessage && choosing && (
+                  <ChoicePanel key={choosingMessage.key} choosing={choosing} disabled={sending}
+                               onPick={(b) => tap(choosingMessage, b)} />
                 )}
                 {composer}
               </div>
