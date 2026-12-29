@@ -8,6 +8,9 @@ token; the user was identified there by their OAuth access token).
                     them and what Wi remembers - with why they fit this
                     user, and the link to chat with them and book a call
     profile         what Wi knows about them, for the assistant to build on
+                    ("Get my profile", owner 2026-12-29): area and city
+                    (never a street), time zone, their background (LinkedIn
+                    and approved "about me"), preferences and memories
     save_profile    the "about me" summary and facts the user approved in
                     the assistant (agent/memory/user_profile_imports.py)
 """
@@ -19,6 +22,7 @@ from wi_common.db.models import User
 from wi_common.db.session import db_manager
 from wi_common.experts import avatar_url
 from wi_common.experts.generated import for_card
+from wi_super_root.agent.memory import user_attributes
 from wi_super_root.agent.memory import user_profile_imports as imported
 from wi_super_root.config import get_settings
 from wi_super_root.demo.expert import get_expert_result
@@ -93,7 +97,13 @@ async def find_expert(user_id: uuid.UUID, question: str, conversation: str = "",
 
 async def profile(user_id: uuid.UUID, source: str) -> dict[str, Any]:
     await _user(user_id)
-    return await imported.current(user_id, source)
+    place = await user_attributes.stored_location(user_id)
+    return {
+        "location": place.label if place else None,          # area, city, country - never a street
+        "time_zone": await user_attributes.stored_timezone(user_id),
+        "background": await user_attributes.background(user_id) or None,
+        **await imported.current(user_id, source),
+    }
 
 
 async def save_profile(user_id: uuid.UUID, source: str, summary: str, items: list[str]) -> dict[str, Any]:

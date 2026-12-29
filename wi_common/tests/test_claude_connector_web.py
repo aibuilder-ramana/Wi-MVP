@@ -196,7 +196,9 @@ def test_claude_connects_end_to_end_and_uses_the_tools(app, world):
                                             "clientInfo": {"name": "test", "version": "1"}})
     assert init.status_code == 200, init.text
     tools = {t["name"]: t for t in _mcp(app, access, "tools/list", id_=2).json()["result"]["tools"]}
-    assert set(tools) == {"wi_menu", "find_wi_expert"}                          # one job: find an expert
+    assert set(tools) == {"wi_menu", "find_wi_expert", "get_my_wi_profile", "publish_my_wi_profile"}
+    assert tools["get_my_wi_profile"]["annotations"]["readOnlyHint"] is True
+    assert tools["publish_my_wi_profile"]["annotations"]["readOnlyHint"] is False      # ChatGPT confirms a write
     assert tools["find_wi_expert"]["annotations"]["readOnlyHint"] is True
 
     result = _mcp(app, access, "tools/call", {"name": "find_wi_expert",
@@ -487,7 +489,7 @@ def test_any_request_for_help_gets_an_expert_and_the_menu_is_only_for_nothing():
 def test_the_assistant_is_told_to_fill_the_context_itself():
     text = server.INSTRUCTIONS.lower()
     assert "always fill persona and need yourself" in text and "never ask the user to type them" in text
-    assert "get_wi_profile" not in text and "save_wi_profile" not in text    # no profile tools any more
+    assert "get_wi_profile" not in text and "save_wi_profile" not in text    # the old names are gone
     # persona is the person (role, focus, goals, gaps), never this chat; no guessing.
     assert "persona is who the person is" in text and "- never this chat" in text
     assert "leave a field empty rather than guess" in text
@@ -577,3 +579,32 @@ def test_a_record_of_one_kind_is_never_accepted_as_another(world):
 
 def test_the_expert_card_has_no_another_expert_button():
     assert "Another expert" not in widgets.expert_html("https://beta.getwi.app")
+
+
+def test_get_my_profile_reads_what_wi_knows_for_the_signed_in_user(app, world):
+    """Owner, 2026-12-29 (ChatGPT app): "get my profile"."""
+    access = _connected(app)
+    _mcp(app, access, "tools/call", {"name": "get_my_wi_profile", "arguments": {}}, id_=3)
+    path, payload, tool, who = world["calls"][-1]
+    assert (path, tool, who) == ("profile", "get_my_wi_profile", USER) and set(payload) == {"source"}
+
+
+def test_publish_my_profile_sends_the_approved_text_and_nothing_empty(app, world):
+    """Owner, 2026-12-29 (ChatGPT app): "publish my profile" - ChatGPT -> Wi, after the user said yes."""
+    access = _connected(app)
+    items = [" Vegetarian ", "", *(f"fact {i}" for i in range(40))]
+    _mcp(app, access, "tools/call", {"name": "publish_my_wi_profile",
+                                     "arguments": {"summary": " Backend engineer. ", "items": items}}, id_=3)
+    path, payload, tool, who = world["calls"][-1]
+    assert (path, tool, who) == ("save-profile", "publish_my_wi_profile", USER)
+    assert payload["summary"] == "Backend engineer." and payload["items"][0] == "Vegetarian"
+    assert len(payload["items"]) == server.MAX_PROFILE_ITEMS
+    before = len(world["calls"])
+    _mcp(app, access, "tools/call", {"name": "publish_my_wi_profile", "arguments": {"summary": " ", "items": [" "]}}, id_=4)
+    assert len(world["calls"]) == before                       # nothing to publish: Wi is not called
+
+
+def test_the_assistant_is_told_to_publish_only_after_a_yes():
+    text = server.INSTRUCTIONS.lower()
+    assert "get_my_wi_profile" in text and "publish_my_wi_profile only after they say yes" in text
+    assert "never on your own" in text

@@ -95,6 +95,36 @@ def test_save_profile_reports_what_was_and_wasnt_saved(client, monkeypatch):
                     "not_saved": [{"item": "PIN 1234", "why": "sensitive"}]}
 
 
+def test_get_my_profile_has_place_time_zone_and_background(client, monkeypatch):
+    """Owner, 2026-12-29: ChatGPT's "Get my profile" - what Wi knows about them: area and city (never a
+    street), time zone, LinkedIn background and approved "about me", preferences and memories."""
+    from wi_super_root.agent.memory import user_attributes
+
+    async def place(user_id):
+        return user_attributes.Location("Koramangala", "Bengaluru", "India")
+
+    async def zone(user_id):
+        return "Asia/Kolkata"
+
+    async def background(user_id):
+        return "Works as a backend engineer on AI systems."
+
+    async def current(user_id, source):
+        assert (user_id, source) == (USER, "chatgpt")
+        return {"preferences": ["Short answers"], "memories": ["Vegetarian"],
+                "summary_from_this_assistant": None, "summary_updated": None}
+
+    monkeypatch.setattr(user_attributes, "stored_location", place)
+    monkeypatch.setattr(user_attributes, "stored_timezone", zone)
+    monkeypatch.setattr(user_attributes, "background", background)
+    monkeypatch.setattr(imported, "current", current)
+    http, headers = client
+    data = http.post("/internal/claude/profile", json={"user_id": str(USER), "source": "chatgpt"}, headers=headers).json()
+    assert data["location"] == "Koramangala, Bengaluru, India" and data["time_zone"] == "Asia/Kolkata"
+    assert data["background"].startswith("Works as a backend engineer")
+    assert data["preferences"] == ["Short answers"] and data["memories"] == ["Vegetarian"]
+
+
 # --- with a database ------------------------------------------------------------------------------------------
 
 @needs_db
