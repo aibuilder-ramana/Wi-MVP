@@ -14,7 +14,7 @@ import { useEffect, useState } from "react";
 import { Logo, Spinner } from "@/components/ui";
 import { apiFetch } from "@/lib/api/client";
 
-import { type PublicExpert } from "@/components/public/DesktopProfile";
+import { type PublicExpert } from "@/components/public/types";
 import { ExpertPage } from "@/components/public/ExpertPage";
 
 
@@ -54,7 +54,7 @@ export default function PublicExpertPage() {
 
   return (
     <div className="flex min-h-dvh w-full flex-col bg-surface-page text-ink">
-      <div className="lg:hidden"><TopBar /></div>
+      <TopBar />
       {missing ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
           <p className="m-0 text-[17px] font-semibold">This profile isn&apos;t available</p>

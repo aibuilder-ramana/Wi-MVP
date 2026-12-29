@@ -1,11 +1,11 @@
 "use client";
 // Profile = the expert's public page's content (owner, 2026-12-19), laid out as a
 // professional profile (owner, 2026-12-29: ProfileView), with a small pencil on each
-// part they can change (EditButton); calendar alerts stay on top. If the page can't be shown (not public yet, chats
+// part they can change in one place (Edit profile); calendar alerts stay on top. If the page can't be shown (not public yet, chats
 // off, or an error), the caller shows the old dashboard instead.
 import { useEffect, useState } from "react";
 import { CalendarAlerts } from "@/components/availability/CalendarAlerts";
-import { type PublicExpert } from "@/components/public/DesktopProfile";
+import { type PublicExpert } from "@/components/public/types";
 import { ProfileView } from "@/components/app/ProfileView";
 import { Spinner } from "@/components/ui";
 import { apiFetch } from "@/lib/api/client";
