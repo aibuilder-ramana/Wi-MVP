@@ -115,7 +115,7 @@ def world(monkeypatch):
         return action
 
     monkeypatch.setattr(drafts_tools.pending, "claim", claim)
-    monkeypatch.setattr(mail.db_manager, "session", session)
+    monkeypatch.setattr(drafts_tools.db_manager, "session", session)
     return state
 
 
