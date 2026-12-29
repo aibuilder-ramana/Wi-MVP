@@ -80,11 +80,6 @@ function writePending(text: string): void {
 
 type ChatMessage = WiChatMessage;
 
-function greeting(): string {
-  const hour = new Date().getHours();
-  return hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
-}
-
 type ServerMessage = { role: "user" | "wi"; text: string; expert?: ExpertCard; no_expert?: string };
 
 const squash = (text: string) => text.replace(/\s+/g, " ").trim();
@@ -454,12 +449,10 @@ export default function WiChat() {
       onKeyDown={onKeyDown}
       disabled={sending}
       big={empty}
-      placeholder={quickPromptSelected ? "" : empty ? (guest ? GUEST_PLACEHOLDER_HINTS[guestHint] : "What do you need help with?") : "Reply to Wi"}
+      placeholder={quickPromptSelected ? "" : empty ? (guest ? GUEST_PLACEHOLDER_HINTS[guestHint] : "Ask Wi anything...") : "Reply to Wi"}
       hint={quickPromptSelected ? null : (
         guest ? (
           signInNeeded ? "Sign up to keep chatting with Wi" : null
-        ) : empty ? (
-          "Same Wi as on WhatsApp"
         ) : null
       )}
     />
@@ -484,8 +477,7 @@ export default function WiChat() {
                 </>
               ) : (
                 <h1 className="display m-0 text-ink">
-                  {greeting()}
-                  {name ? `, ${name.split(" ")[0]}` : ""}
+                  What&apos;s on your mind{name ? `, ${name.split(" ")[0]}` : ""}?
                 </h1>
               )}
             </div>
