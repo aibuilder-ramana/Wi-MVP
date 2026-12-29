@@ -340,7 +340,7 @@ function ViewSwitch() {
   return (
     <div role="group" aria-label="Switch view" className="mr-1.5 inline-flex shrink-0 rounded-pill bg-surface-subtle p-0.5 text-[13px] font-medium lg:mr-0">
       <span aria-current="page" className="rounded-pill bg-brand-blue px-3.5 py-1.5 text-white shadow-sm">User</span>
-      <a href="/experts/chats" className="rounded-pill px-3.5 py-1.5 text-text-secondary no-underline hover:text-ink">Expert</a>
+      <a href="/experts/me" className="rounded-pill px-3.5 py-1.5 text-text-secondary no-underline hover:text-ink">Expert</a>
     </div>
   );
 }
