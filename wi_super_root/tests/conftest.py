@@ -54,22 +54,16 @@ def _no_second_look_model_call(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def _one_google_account(monkeypatch):
-    """Drafts ask which Google account they're for (connections/google.py
-    account_to_use, a database read); in tests the user has one account,
-    so none is named, unless a test sets up several."""
-    from wi_super_root.agent.tools.google import calendar_tool, email_tool  # noqa: PLC0415 - tools import the graph's deps
+    """Use a synthetic Google connection for drafts unless the test supplies a real one."""
+    from types import SimpleNamespace
 
-    async def one_account(_user_id, _wanted):
-        return "", None
+    from wi_super_root.agent.tools.google import calendar_tool, email_tool  # noqa: PLC0415
 
-    monkeypatch.setattr(calendar_tool, "account_to_use", one_account)
-    monkeypatch.setattr(email_tool, "account_to_use", one_account)
+    async def one_account(_user, _service, wanted):
+        return SimpleNamespace(id="fixture", google_email=wanted or "me@example.test")
 
-    async def connected(_user_id):
-        return None          # Google is connected: draft (test_connect_first.py covers the other case)
-
-    monkeypatch.setattr(calendar_tool, "connect_first", connected)
-    monkeypatch.setattr(email_tool, "connect_first", connected)
+    monkeypatch.setattr(calendar_tool, "draft_connection", one_account)
+    monkeypatch.setattr(email_tool, "draft_connection", one_account)
 
 
 @pytest.fixture(autouse=True)

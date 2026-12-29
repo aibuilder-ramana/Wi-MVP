@@ -202,3 +202,48 @@ def test_missing_refresh_token_does_not_replace_working_grant(live_db, google_sa
     with pytest.raises(ValueError, match="reconnect"):
         run(oauth.complete_connection("b", "https://app.test/cb", ["gmail"], None, user.id))
     assert live_db.get(GoogleConnection, first.id).encrypted_refresh_token == first.encrypted_refresh_token
+
+
+@pytest.mark.parametrize("status", ["ACTIVE", "REAUTH_REQUIRED", "ERROR"])
+@requires_db
+def test_different_account_cannot_replace_identity(live_db, google_says, status):  # noqa: F811
+    from wi_common.google.connections import DifferentGoogleAccount
+
+    user = live_db.user(phone_number="+918000000001")
+    first, _ = run(oauth.complete_connection("a", "https://app.test/cb", ["gmail"], None, user.id))
+    live_db.sql("UPDATE google_connections SET status = :status", status=status)
+    google_says.profile.subject_id = "other"
+    google_says.profile.email = "other@example.test"
+    with pytest.raises(DifferentGoogleAccount):
+        run(oauth.complete_connection("b", "https://app.test/cb", ["gmail"], None, user.id))
+    assert live_db.get(User, user.id).email.lower() == first.google_email
+    assert len(_connections(live_db, user.id)) == 1
+    live_db.sql("UPDATE google_connections SET status = 'DISCONNECTED'")
+    second, _ = run(oauth.complete_connection("c", "https://app.test/cb", ["gmail"], None, user.id))
+    assert second.id != first.id and second.google_subject_id == "other"
+
+
+@requires_db
+def test_simultaneous_first_callbacks_allow_only_one_subject(live_db, google_says, monkeypatch):  # noqa: F811
+    import asyncio
+    from copy import copy
+
+    from wi_common.google.connections import DifferentGoogleAccount
+
+    user = live_db.user(phone_number="+918000000001")
+
+    async def exchange(code, *args):
+        profile = copy(google_says.profile)
+        profile.subject_id = code
+        return {"profile": profile, "refresh_token": "refresh", "scopes": [GMAIL_SCOPE]}
+
+    monkeypatch.setattr(oauth.oauth_manager, "exchange_code_for_tokens", exchange)
+
+    async def attempt():
+        return await asyncio.gather(*(
+            oauth.complete_connection(code, "https://app.test/cb", ["gmail"], None, user.id) for code in ["a", "b"]
+        ), return_exceptions=True)
+
+    outcomes = run(attempt())
+    assert sum(isinstance(r, DifferentGoogleAccount) for r in outcomes) == 1
+    assert len(_connections(live_db, user.id)) == 1

@@ -178,17 +178,12 @@ async def _store_user(profile: GoogleProfile, encrypted_refresh_token: str,
             user, _created = await find_or_create_account(session, profile)
         if user is None:
             raise TooManyUsers
-        user.last_login_at = datetime.now(UTC)
-        # The same as connecting Google in the user app: name, photo and email on the account,
-        # so the user view shows them too (not only the expert profile).
-        google_connections.apply_google_identity(user, profile.email.strip().casefold(),
-                                                 profile.name, profile.picture)
-        connection, _ = await google_connections._upsert_connection(  # noqa: SLF001 - reused in place of complete_connection
+        connection, _ = await google_connections._upsert_connection(  # noqa: SLF001 - same grant policy as the user app
             session, user.id, profile, encrypted_refresh_token, scopes, merge_scopes=True,
         )
-        await google_connections._disconnect_other_demo_connections(  # noqa: SLF001 - same reason
-            session, user.id, keep_connection_id=connection.id,
-        )
+        user.last_login_at = datetime.now(UTC)
+        google_connections.apply_google_identity(user, profile.email.strip().casefold(),
+                                                 profile.name, profile.picture)
         await session.flush()
         await session.refresh(connection)
         return user.id, connection.id
@@ -345,6 +340,8 @@ async def signin_callback(
         return _to_start(refused or "failed", v3)
     try:
         user_id, connection_id, profile = await _connect(mode, claims, code, verifier)
+    except google_connections.DifferentGoogleAccount:
+        return _to_start("account", v3)
     except TooManyUsers:
         return _to_start("full", v3)
     except Exception as failure:  # noqa: BLE001 - the message could carry the code; only its type is logged

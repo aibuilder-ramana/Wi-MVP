@@ -6,9 +6,8 @@ what scopes," not "how far has any one product synced."
 """
 import uuid
 from datetime import UTC, datetime
-from typing import List, Optional
 
-from sqlalchemy import DateTime, ForeignKey, Index, String, Text, UniqueConstraint
+from sqlalchemy import DateTime, ForeignKey, Index, String, Text, UniqueConstraint, text
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -17,7 +16,7 @@ from .enums import GoogleConnectionStatus
 
 
 class GoogleConnection(Base, TimestampMixin):
-    """A single Google account connected to a user. A user may have several."""
+    """A single Google account connected to a user. Only one current connection per user."""
 
     __tablename__ = "google_connections"
 
@@ -58,6 +57,8 @@ class GoogleConnection(Base, TimestampMixin):
 
     __table_args__ = (
         UniqueConstraint("user_id", "google_subject_id", name="uq_user_google_subject"),
+        Index("uq_google_current_user", "user_id", unique=True,
+              postgresql_where=text("status <> 'DISCONNECTED'")),
         Index("ix_google_connections_user_id", "user_id"),
         Index("ix_google_connections_google_subject_id", "google_subject_id"),
         Index("ix_google_connections_status", "status"),

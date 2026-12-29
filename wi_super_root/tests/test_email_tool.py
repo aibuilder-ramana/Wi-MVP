@@ -72,11 +72,11 @@ INBOX = [
 def world(monkeypatch):
     state = SimpleNamespace(
         gmail=FakeGmail(INBOX), connected=True, drafts=[], pending=None, commits=0,
-        connection=SimpleNamespace(google_email="me@example.test", granted_scopes=[GMAIL_SEND_SCOPE]),
+        connection=SimpleNamespace(id="fixture", google_email="me@example.test", granted_scopes=[GMAIL_SEND_SCOPE]),
     )
 
-    async def authed_service(_user, api, version, account="", *, sending=False):
-        assert sending
+    async def authed_service(_user, api, version, *, draft=None):
+        assert draft is not None
         assert (api, version) == ("gmail", "v1")
         return (state.gmail, state.connection) if state.connected else (None, None)
 
@@ -84,8 +84,6 @@ def world(monkeypatch):
         assert (api, version) == ("gmail", "v1")
         return ([(state.gmail, state.connection)], None) if state.connected else ([], None)
 
-    async def account_to_use(_user, wanted):
-        return "", None
 
     async def not_connected(_user, _connection):
         return "Connect Google first.", None
@@ -107,7 +105,6 @@ def world(monkeypatch):
 
     monkeypatch.setattr(mail, "authed_service", authed_service)
     monkeypatch.setattr(mail, "authed_services", authed_services)
-    monkeypatch.setattr(mail, "account_to_use", account_to_use)
     monkeypatch.setattr(mail, "not_connected_message", not_connected)
     monkeypatch.setattr(mail, "create_pending_action", create_pending_action)
     monkeypatch.setattr(drafts_tools.pending, "choose", resolve_pending)
@@ -115,7 +112,7 @@ def world(monkeypatch):
         return action
 
     monkeypatch.setattr(drafts_tools.pending, "claim", claim)
-    monkeypatch.setattr(mail.db_manager, "session", session)
+    monkeypatch.setattr(drafts_tools.db_manager, "session", session)
     return state
 
 
@@ -179,7 +176,7 @@ async def test_every_live_tool_asks_to_connect_google_first(world, tool, kwargs)
 async def test_drafting_an_email_sends_nothing(world):
     text, _ = await run(mail.draft_send_email, to="a@example.test", subject="Hi", body="Lunch?", user_said="Lunch?",
                         state={"messages": [HumanMessage("email a@example.test: Lunch?")]})
-    assert world.drafts == [("send_email", {"to": "a@example.test", "subject": "Hi", "body": "Lunch?"})]
+    assert world.drafts == [("send_email", {"google_connection_id": "fixture", "to": "a@example.test", "subject": "Hi", "body": "Lunch?"})]
     assert "Send it?" in text and world.gmail.calls == []
 
 
@@ -281,24 +278,7 @@ async def test_a_recipient_wi_found_in_an_email_is_flagged_in_the_draft(world):
         "Send it? Or tell me what to change.")
 
 
-# --- several Google accounts (W-012) ------------------------------------------------------------
-
-async def test_a_new_email_names_the_account_it_is_sent_from(world, monkeypatch):
-    async def account_to_use(_user, wanted):
-        return (wanted or "me@home.test"), None
-
-    monkeypatch.setattr(mail, "account_to_use", account_to_use)
-    text, _ = await run(mail.draft_send_email, to="ravi@example.test", subject="Hi", body="see you at 4",
-                        user_said="see you at 4", from_account="me@work.test",
-                        state={"messages": [HumanMessage("email ravi@example.test: see you at 4")]})
-    assert "From: me@work.test" in text and world.drafts[0][1]["account"] == "me@work.test"
-
-
-async def test_an_account_that_isnt_connected_is_refused(world, monkeypatch):
-    async def account_to_use(_user, wanted):
-        return "", f"{wanted} isn't connected to Wi"
-
-    monkeypatch.setattr(mail, "account_to_use", account_to_use)
-    text, _ = await run(mail.draft_send_email, to="ravi@example.test", body="hi", user_said="hi",
-                        from_account="old@x.test", state={"messages": [HumanMessage("email ravi@example.test: hi")]})
-    assert text == "old@x.test isn't connected to Wi" and world.drafts == []
+async def test_a_new_email_is_bound_to_the_connection(world):
+    await run(mail.draft_send_email, to="ravi@example.test", subject="Hi", body="see you at 4",
+              user_said="see you at 4", state={"messages": [HumanMessage("email ravi@example.test: see you at 4")]})
+    assert world.drafts[0][1]["google_connection_id"] == "fixture"

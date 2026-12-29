@@ -365,7 +365,8 @@ async def get_active_connections_for_user(user_id: uuid.UUID) -> list[GoogleConn
                 GoogleConnection.status == GoogleConnectionStatus.ACTIVE,
             )
         )
-        return list(result.scalars().all())
+        connection = result.scalar_one_or_none()
+        return [connection] if connection is not None else []
 
 
 async def get_connection_by_id(connection_id: uuid.UUID) -> GoogleConnection | None:

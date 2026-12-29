@@ -25,10 +25,11 @@ from wi_super_root.agent import untrusted
 from wi_super_root.agent.clarify import email as email_clarify
 from wi_super_root.agent.clarify import missing_details
 from wi_super_root.agent.connections.google import (
-    account_to_use,
     authed_service,
     authed_services,
-    connect_first,
+    binding,
+    draft_connection,
+    missing_write_permission,
     not_connected_message,
 )
 from wi_super_root.agent.waiting import drafts
@@ -130,9 +131,7 @@ async def draft_send_email(  # noqa: PLR0913 - LangChain @tool: the parameters a
     copied exactly from their message ("the meeting moves to 4pm on
     Friday"); body is your wording of it. Without them the tool asks - and
     its question is then your whole reply: stop there.
-    from_account: which of their connected Google accounts to send from,
-    when they say ("from my work email", "from priya@company.com"); empty
-    sends from their primary account. The draft shows which one.
+    from_account: an explicit sender address must match the connected Google account.
     """
     user_id = config["configurable"]["user_id"]
     # What they already gave while this email waited for details.
@@ -154,17 +153,16 @@ async def make_draft(  # noqa: PLR0913 - the email's fields
     """The email draft, shown with Yes / No - from the tool, or from code
     when the user's answer completed it (agent/clarify/email.py).
     unchecked: recipients the user didn't type - flagged in the draft.
-    With several Google accounts the draft names the one it sends from.
+    Bind the draft to the current Google connection.
     Without Google there is no draft: the Connect Google prompt instead."""
-    if (prompt := await connect_first(user_id)) is not None:
-        return prompt
-    account, problem = await account_to_use(user_id, from_account)
-    if problem:
-        return problem, None
+    target = await draft_connection(user_id, "gmail", from_account)
+    if isinstance(target, tuple):
+        return target
+    account = target.google_email if from_account else ""
     subject = subject.strip() or " ".join(body.split()[:8])
     ttl = get_settings().agent.pending_action_ttl_minutes
     item = await create_pending_action(user_id, _KIND, {"to": to, "subject": subject, "body": body,
-                                                        **({"account": account} if account else {})}, ttl)
+                                                        **binding(target)}, ttl)
     await missing_details.done(user_id, email_clarify.TOOL)
     sender = f"From: {account}, " if account else ""
     return drafts.shown(
@@ -239,7 +237,7 @@ async def draft_reply_email(
     services, broken = await authed_services(user_id, "gmail", "v1")
     if not services:
         return await not_connected_message(user_id, broken)
-    # The newest match across their accounts; the reply goes from the account that has it.
+    # Bind the reply to the grant that supplied the message.
     best: tuple[int, dict[str, Any], Any] | None = None
     for service, connection in services:
         found = service.users().messages().list(userId="me", q=email_query, maxResults=1).execute().get("messages", [])
@@ -256,15 +254,15 @@ async def draft_reply_email(
     _, msg, connection = best
     headers = {h["name"]: h["value"] for h in msg.get("payload", {}).get("headers", [])}
     payload = build_reply(headers, msg.get("threadId", ""), connection.google_email, body, reply_all)
-    if len(services) > 1:
-        payload["account"] = connection.google_email
+    if missing := missing_write_permission(connection, "gmail"):
+        return await not_connected_message(user_id, missing)
+    payload.update(binding(connection))
 
     ttl = get_settings().agent.pending_action_ttl_minutes
     item = await create_pending_action(user_id, _KIND, payload, ttl)
     cc_line = f"\nCc: {payload['cc']}" if payload["cc"] else ""
-    sender = f"From: {payload['account']}\n" if payload.get("account") else ""
     return drafts.shown(
-        f"Reply draft to {payload['replying_to']}\n{sender}"
+        f"Reply draft to {payload['replying_to']}\n"
         f"To: {payload['to']}{cc_line}\nSubject: {payload['subject']}\n\n{body}\n\n"
         f"Send it? Or tell me what to change.", item)
 
@@ -273,7 +271,7 @@ async def send_email(action: PendingAgentAction, session: AsyncSession, user_id:
     """The confirmed email draft (waiting/drafts.py): sends
     the real email or reply, from the account the draft names."""
     service, connection = await authed_service(
-        user_id, "gmail", "v1", account=action.payload.get("account", ""), sending=True,
+        user_id, "gmail", "v1", draft=action.payload,
     )
     if service is None:
         return await not_connected_message(user_id, connection)

@@ -305,7 +305,7 @@ function GoogleStep({ result, onDone }: { result: string | null; onDone: () => v
                    {busy ? <Spinner size={16} /> : "Continue"}
                  </button>}>
         <Card>
-          <Row icon={<GoogleMark size={18} />} title={connected.email ?? "Google"} detail="Gmail and Calendar, connected" end={<Check />} />
+          <Row icon={<GoogleMark size={18} />} title={connected.email ?? "Google"} detail="Google Calendar connected" end={<Check />} />
         </Card>
         {error && <Notice tone="error">{error}</Notice>}
       </StepFrame>
@@ -322,7 +322,8 @@ function GoogleStep({ result, onDone }: { result: string | null; onDone: () => v
       {result && result !== "ok" && (
         <Notice tone="error">
           <strong className="font-semibold">Google isn&apos;t connected yet.</strong>{" "}
-          {result === "denied" ? "You need to allow access to continue. Please try again." : "That didn't work. Please try again."}
+          {result === "account" ? "Choose your connected Google account or disconnect it in Wi Connectors first."
+            : result === "denied" ? "You need to allow access to continue. Please try again." : "That didn't work. Please try again."}
         </Notice>
       )}
       <Card title="What we'll ask for, and why">

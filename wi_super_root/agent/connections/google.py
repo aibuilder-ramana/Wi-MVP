@@ -58,115 +58,69 @@ CONNECT_ARTIFACT_KIND = "connect_prompt"
 UNAVAILABLE_ARTIFACT_KIND = "google_unavailable"
 
 
-async def active_connections(user_id: uuid.UUID) -> list[GoogleConnection]:
-    """Every Google account the user has connected and that still works,
-    the primary first: the one connected earliest (W-012). Before, one
-    arbitrary connection was used for everything."""
-    async with db_manager.session() as session:
-        result = await session.execute(
-            select(GoogleConnection).where(
-                GoogleConnection.user_id == user_id,
-                GoogleConnection.status == GoogleConnectionStatus.ACTIVE,
-            ).order_by(GoogleConnection.connected_at, GoogleConnection.id)
-        )
-        return list(result.scalars().all())
-
-
-async def _load_active_connection(user_id: uuid.UUID) -> GoogleConnection | None:
-    """The primary account (the earliest connected), or None."""
-    connections = await active_connections(user_id)
-    return connections[0] if connections else None
-
-
-def same_account(connection: GoogleConnection, account: str) -> bool:
-    return connection.google_email.strip().casefold() == account.strip().casefold()
-
-
-async def newest_connection(user_id: uuid.UUID) -> GoogleConnection | None:
-    """The user's most recently connected Google account, whatever its status."""
+async def current_connection(user_id: uuid.UUID) -> GoogleConnection | None:
+    """A disconnected historical grant is never a fallback."""
     async with db_manager.session() as session:
         return (await session.execute(
-            select(GoogleConnection).where(GoogleConnection.user_id == user_id)
-            .order_by(GoogleConnection.connected_at.desc()).limit(1)
+            select(GoogleConnection).where(
+                GoogleConnection.user_id == user_id,
+                GoogleConnection.status != GoogleConnectionStatus.DISCONNECTED,
+            )
         )).scalar_one_or_none()
 
 
-async def connect_first(user_id: uuid.UUID) -> tuple[str, dict[str, Any]] | None:
-    """The Connect Google prompt when the user has no active Google account,
-    else None. A draft that can only be carried out with Google (an email,
-    a calendar event) asks for the connection BEFORE it is drafted: live
-    2026-12-16 a draft with no Google got "Sending to ... in 20 seconds", and
-    the send then failed on every sweep."""
-    if await active_connections(user_id):
-        return None
-    return await not_connected_message(user_id, await newest_connection(user_id))
+def binding(connection: GoogleConnection) -> dict[str, str]:
+    return {"google_connection_id": str(connection.id)}
 
 
-async def account_to_use(user_id: uuid.UUID, wanted: str) -> tuple[str, str | None]:
-    """(the account to act on, or "" for the primary when there's only one;
-    why not, when `wanted` isn't one of their connected accounts)."""
-    connections = await active_connections(user_id)
-    if wanted.strip():
-        match = next((c for c in connections if same_account(c, wanted)), None)
-        if match is None:
-            have = ", ".join(c.google_email for c in connections) or "none"
-            return "", f"{wanted} isn't connected to Wi (connected: {have}) - ask which account to use, or to connect it."
-        return match.google_email, None
-    return (connections[0].google_email if len(connections) > 1 else ""), None
+async def draft_connection(
+    user_id: uuid.UUID, service_name: str, wanted: str,
+) -> GoogleConnection | tuple[str, dict[str, Any] | None]:
+    """Check write access before a draft or countdown promises an action."""
+    connection = await current_connection(user_id)
+    if connection is None or connection.status != GoogleConnectionStatus.ACTIVE:
+        return await not_connected_message(user_id, connection)
+    if wanted.strip() and connection.google_email.casefold() != wanted.strip().casefold():
+        return "Wi supports one Google account. Disconnect it in Connectors before switching accounts.", None
+    missing = missing_write_permission(connection, service_name)
+    if missing:
+        return await not_connected_message(user_id, missing)
+    return connection
 
 
 class GoogleUnavailable(Enum):
     RETRY_LATER = "retry_later"
+    CHANGED = "This draft belongs to a previous or unverified Google connection. Nothing was done. Please create a new draft."
     READ_EMAIL = MISSING_PERMISSION
     VIEW_EVENTS = MISSING_CALENDAR
     SEND = NEED_SEND
     WRITE = NEED_WRITE
 
 
+def missing_write_permission(connection: GoogleConnection, service_name: str) -> GoogleUnavailable | None:
+    granted = set(connection.granted_scopes or [])
+    if service_name == "gmail" and not (GMAIL_SEND & granted):
+        return GoogleUnavailable.SEND
+    if service_name == "calendar" and not (CALENDAR_WRITE & granted):
+        return GoogleUnavailable.WRITE
+    return None
+
+
 async def authed_service(
-    user_id: uuid.UUID, service_name: str, version: str, account: str = "", *, sending: bool = False,
+    user_id: uuid.UUID, service_name: str, version: str, *, draft: dict[str, Any] | None = None,
 ) -> tuple[Any | None, GoogleConnection | GoogleUnavailable | None]:
-    """Return the service and connection. On failure pass the second value
-    to not_connected_message so a temporary error never asks for consent.
-    """
-    connections = await active_connections(user_id)
-    if account.strip():
-        # A draft made on one account is carried out on that account; if it
-        # has been disconnected since, nothing is used instead.
-        connections = [c for c in connections if same_account(c, account)]
-    if not connections:
+    """A draft may only execute on the original grant, even after an account switch."""
+    connection = await current_connection(user_id)
+    if connection is None:
         return None, None
-    return await _service_for(connections[0], service_name, version, sending=sending)
-
-
-async def authed_services(
-    user_id: uuid.UUID, service_name: str, version: str,
-) -> tuple[list[tuple[Any, GoogleConnection]], GoogleConnection | GoogleUnavailable | None]:
-    """A service for every connected account, the primary first - for
-    reading across all of them (W-012). If none work, prefer a temporary
-    failure over asking to reconnect another account."""
-    working: list[tuple[Any, GoogleConnection]] = []
-    broken: GoogleConnection | GoogleUnavailable | None = None
-    for connection in await active_connections(user_id):
-        service, result = await _service_for(connection, service_name, version)
-        if service is None:
-            if broken is None or result is GoogleUnavailable.RETRY_LATER:
-                broken = result
-        else:
-            working.append((service, connection))
-    return working, (None if working else broken)
-
-
-async def _service_for(
-    connection: GoogleConnection, service_name: str, version: str, *, sending: bool = False,
-) -> tuple[Any | None, GoogleConnection | GoogleUnavailable]:
-    # The send tool checks gmail.send before executing. It does not need inbox access.
-    if sending:
-        granted = set(connection.granted_scopes or [])
-        if service_name == "gmail" and not (GMAIL_SEND & granted):
-            return None, GoogleUnavailable.SEND
-        if service_name == "calendar" and not (CALENDAR_WRITE & granted):
-            return None, GoogleUnavailable.WRITE
+    if draft is not None and draft.get("google_connection_id") != str(connection.id):
+        return None, GoogleUnavailable.CHANGED
+    if connection.status != GoogleConnectionStatus.ACTIVE:
+        return None, connection
+    if draft is not None:
+        missing = missing_write_permission(connection, service_name)
+        if missing:
+            return None, missing
     elif not can_read(connection, service_name):
         return None, GoogleUnavailable.READ_EMAIL if service_name == "gmail" else GoogleUnavailable.VIEW_EVENTS
     manager = GoogleOAuthManager()
@@ -184,6 +138,16 @@ async def _service_for(
         return None, GoogleUnavailable.RETRY_LATER
     service = manager.build_service(connection, token_data["access_token"], service_name, version)
     return service, connection
+
+
+async def authed_services(
+    user_id: uuid.UUID, service_name: str, version: str,
+) -> tuple[list[tuple[Any, GoogleConnection]], GoogleConnection | GoogleUnavailable | None]:
+    """Compatibility for list-based readers. Resolve exactly one account."""
+    service, result = await authed_service(user_id, service_name, version)
+    if service is None or not isinstance(result, GoogleConnection):
+        return [], result
+    return [(service, result)], None
 
 
 def _mint_connect_token(user_id: uuid.UUID) -> str:
@@ -249,7 +213,7 @@ REFRESH_TEXT = "Your Google connection needs to be refreshed - reconnect it to c
 def prompt_text(connection: GoogleConnection | None) -> str:
     if connection is None:
         return CONNECT_TEXT
-    if getattr(connection, "status", None) == GoogleConnectionStatus.REAUTH_REQUIRED:
+    if getattr(connection, "status", None) in (GoogleConnectionStatus.REAUTH_REQUIRED, GoogleConnectionStatus.ERROR):
         return REFRESH_TEXT
     if not can_read(connection, "gmail"):
         return MISSING_PERMISSION
@@ -286,6 +250,8 @@ async def not_connected_message(
     text is empty: the template is already the whole reply, and without
     this the model would still add its own sentence on top of it.
     """
+    if connection is GoogleUnavailable.CHANGED:
+        return connection.value, {"kind": UNAVAILABLE_ARTIFACT_KIND, "text": connection.value}
     if connection is GoogleUnavailable.RETRY_LATER:
         text = "I'm having trouble reaching Google right now. Please try again in a moment."
         return text, {"kind": UNAVAILABLE_ARTIFACT_KIND, "text": text}

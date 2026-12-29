@@ -149,7 +149,7 @@ export function AvailabilitySetup({ initial }: { initial: Setup }) {
         <section aria-label="Preview" className={CARD}>
           <WeekPreview preview={preview} zone={draft.timezone} />
           {setup.google.connected && (
-            <p className="caption m-0 text-text-muted">Wi checks your main Google calendar ({setup.google.email}). Connecting a different account replaces it.</p>
+            <p className="caption m-0 text-text-muted">Wi checks your main Google calendar ({setup.google.email}). To switch accounts, disconnect Google in Wi Connectors first.</p>
           )}
         </section>
       </div>

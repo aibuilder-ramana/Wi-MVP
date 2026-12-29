@@ -39,7 +39,7 @@ def replay(monkeypatch):
 
     sent.connection = SimpleNamespace(granted_scopes=[
         "https://www.googleapis.com/auth/gmail.readonly", "https://www.googleapis.com/auth/calendar.events"])
-    monkeypatch.setattr(api, "newest_connection", newest)
+    monkeypatch.setattr(api, "current_connection", newest)
     monkeypatch.setattr(api, "_last_human_message", last_question)
     monkeypatch.setattr(api, "ainvoke_agent", ainvoke)
     monkeypatch.setattr(api, "send_text_message", lambda to, body: sent.texts.append(body) or "wamid.x")
