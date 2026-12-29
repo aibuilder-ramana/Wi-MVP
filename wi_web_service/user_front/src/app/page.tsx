@@ -10,16 +10,11 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEve
 import {
   ArrowDownIcon,
   ArrowUpIcon,
-  BriefcaseIcon,
-  CalculatorIcon,
   ChatMarkdown,
   CheckIcon,
   CopyIcon,
-  GraduationCapIcon,
   MessageCircleIcon,
-  ScaleIcon,
   ShieldIcon,
-  SparkleIcon,
   Spinner,
   WiAvatar,
   cn,
@@ -37,19 +32,11 @@ import { SIGN_UP_BUTTON_ID, SignUpTerms, WhatsAppSignUp, openSignUp } from "@/co
 import { EXPERT_CHATS_CHANGED, expertChatHref } from "@/lib/api/experts";
 import { isMember, useChatter } from "@/components/wi/ChatterContext";
 
+// The same three for visitors and members (owner, 2026-12-29).
 const SUGGESTIONS = [
-  { text: "What's on my calendar today?", icon: null },
-  { text: "Anything important in my email?", icon: null },
-  { text: "Remind me to call mom at 7 pm", icon: null },
-  { text: "Find me an expert for my back pain", icon: null },
-];
-// Before signing in there's no Gmail or Calendar to ask about.
-const GUEST_SUGGESTIONS = [
-  { text: "What should my child major in?", icon: <GraduationCapIcon size={16} /> },
-  { text: "Switching careers at 35", icon: <BriefcaseIcon size={16} /> },
-  { text: "I'm an NRI selling property in India", icon: <CalculatorIcon size={16} /> },
-  { text: "Property dispute in India", icon: <ScaleIcon size={16} /> },
-  { text: "My acne keeps coming back", icon: <SparkleIcon size={16} /> },
+  { text: "Explore a career", icon: null },
+  { text: "Find the right person", icon: null },
+  { text: "Make a decision", icon: null },
 ];
 const GUEST_PLACEHOLDER_HINTS = [
   "Ask about a health concern",
@@ -485,7 +472,7 @@ export default function WiChat() {
               {composer}
               {askSignIn && <SignInCard />}
               <div className="flex flex-wrap justify-center gap-1.5">
-                {(member ? SUGGESTIONS : GUEST_SUGGESTIONS).map(({ text, icon }) => (
+                {SUGGESTIONS.map(({ text, icon }) => (
                   <button
                     key={text}
                     type="button"
