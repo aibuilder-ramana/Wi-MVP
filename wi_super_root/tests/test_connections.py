@@ -30,13 +30,17 @@ async def db():
         yield manager
 
 
+ALL_SCOPES = [google.GMAIL_SEND_SCOPE, "https://www.googleapis.com/auth/gmail.readonly",
+              "https://www.googleapis.com/auth/calendar.events"]
+
+
 async def _google(db, user_id, status=GoogleConnectionStatus.ACTIVE, subject="sub-1", email="me@example.test",
-                  connected_at=None):
+                  connected_at=None, scopes=None):
     connection_id = uuid.uuid4()
     async with db.session() as session:
         session.add(GoogleConnection(
             id=connection_id, user_id=user_id, google_subject_id=subject, google_email=email,
-            encrypted_refresh_token="enc", granted_scopes=[google.GMAIL_SEND_SCOPE], status=status,
+            encrypted_refresh_token="enc", granted_scopes=ALL_SCOPES if scopes is None else scopes, status=status,
             **({"connected_at": connected_at} if connected_at else {}),
         ))
     return connection_id
@@ -199,7 +203,7 @@ async def test_the_connect_button_goes_to_the_users_number(db, monkeypatch):
 
 @pytest.mark.parametrize(("connection", "expected"), [
     (None, "You haven't connected your Google account yet - connect here: "),
-    (SimpleNamespace(id="c"), "Your Google connection needs to be refreshed - reconnect here: "),
+    (SimpleNamespace(id="c", granted_scopes=ALL_SCOPES), "Your Google connection needs to be refreshed - reconnect here: "),
 ])
 async def test_a_failed_button_send_falls_back_to_a_plain_link(db, monkeypatch, connection, expected):
     user_id = await add_user(db)
@@ -299,3 +303,39 @@ def test_adding_another_google_account_is_understood():
         assert resolve_provider(said) == "GOOGLE", said
     for said in ("outlook", "instagram", "my work email"):
         assert resolve_provider(said) is None, said
+
+
+# ------------------------------- a box left unticked on Google's consent screen
+
+async def test_a_connection_without_gmail_read_is_never_refreshed_and_asks_for_the_box(db, oauth, monkeypatch):
+    """Live 2026-12-29: a grant without one scope broke on its first refresh
+    (invalid_scope) and the user got a bare "Connect Google" again."""
+    user_id = await add_user(db, phone_number="+14155550123")
+    await _google(db, user_id, scopes=[google.GMAIL_SEND_SCOPE, "https://www.googleapis.com/auth/calendar.events"])
+    calls = []
+
+    async def refresh(*args):
+        calls.append(args)
+        return {"access_token": "t"}
+
+    monkeypatch.setattr(FakeOAuth, "refresh_access_token", lambda self, *a: refresh(*a))
+    services, broken = await google.authed_services(user_id, "gmail", "v1")
+    assert services == [] and broken is not None and calls == []
+    calendar, _ = await google.authed_services(user_id, "calendar", "v3")
+    assert len(calendar) == 1                                   # what was granted still works
+    fake = FakeWhatsApp("wamid.1")
+    monkeypatch.setattr(google, "_whatsapp_client", fake)
+    await google.not_connected_message(user_id, broken)
+    (_kind, (_to, body, button, _url)), = fake.calls
+    assert body == google.MISSING_PERMISSION and button == "Reconnect Google"
+
+
+@pytest.mark.parametrize(("scopes", "text"), [
+    (None, None),
+    ([google.GMAIL_SEND_SCOPE], "MISSING"),
+])
+def test_the_prompt_names_what_is_wrong(scopes, text):
+    connection = SimpleNamespace(granted_scopes=ALL_SCOPES if scopes is None else scopes)
+    expected = {None: google.REFRESH_TEXT, "MISSING": google.MISSING_PERMISSION}[text]
+    assert google.prompt_text(connection) == expected
+    assert google.prompt_text(None) == google.CONNECT_TEXT

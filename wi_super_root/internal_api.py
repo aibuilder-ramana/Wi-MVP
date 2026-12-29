@@ -55,7 +55,13 @@ from wi_common.security.service_auth import require_service_token
 from wi_common.utils.phone import find_user_by_phone, phone_digits
 from wi_rag.graph import get_graph_service
 from wi_super_root import claude_connector
-from wi_super_root.agent.connections.google import CONNECT_ARTIFACT_KIND
+from wi_super_root.agent.connections.google import (
+    CONNECT_ARTIFACT_KIND,
+    MISSING_PERMISSION,
+    lacks_permission,
+    newest_connection,
+    send_connect_prompt,
+)
 from wi_super_root.agent.graph import ainvoke_agent, get_agent_graph, record_assistant_message
 from wi_super_root.agent.memory.chat import threads
 from wi_super_root.agent.memory.chat import window as memory_context
@@ -176,6 +182,14 @@ async def google_connected(body: GoogleConnectedRequest) -> dict[str, bool]:
         # No WhatsApp number on this account at all (a pure website
         # signup) - nothing to notify, not an error.
         return {"notified": False}
+
+    newest = await newest_connection(user_id)
+    if lacks_permission(newest):
+        # A box was left unticked on Google's consent screen: say so now,
+        # not "You're connected!" followed by a connect prompt on the next ask.
+        if await send_connect_prompt(user_id, MISSING_PERMISSION) is None:
+            send_text_message(user.phone_number, MISSING_PERMISSION)
+        return {"notified": True, "replayed": False}
 
     send_text_message(user.phone_number, CONNECTED_MESSAGE)
 

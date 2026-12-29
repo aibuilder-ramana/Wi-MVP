@@ -188,7 +188,29 @@ async def test_a_rejected_code_fails_the_exchange(google, verified_claims):
         await GoogleOAuthManager().exchange_code_for_tokens("used-code", "https://wi.test/cb", [], "v")
 
 
+@pytest.mark.asyncio
+async def test_the_saved_scopes_are_what_google_granted_not_what_was_asked(google, verified_claims):
+    """A box left unticked on the consent screen: asked for gmail.send too, granted only
+    gmail.readonly. Saving the asked-for list broke every later refresh (live 2026-12-29)."""
+    google.body = _token_body()
+    result = await GoogleOAuthManager().exchange_code_for_tokens(
+        "c", "https://wi.test/cb",
+        ["https://www.googleapis.com/auth/gmail.readonly", "https://www.googleapis.com/auth/gmail.send"], "v",
+    )
+    assert "https://www.googleapis.com/auth/gmail.send" not in result["scopes"]
+    assert "https://www.googleapis.com/auth/gmail.readonly" in result["scopes"]
+
+
 # ---------------------------------------------------------------- refresh
+
+@pytest.mark.asyncio
+async def test_a_refresh_never_asks_for_scopes(google):
+    """Asking for a scope the user never granted is refused (invalid_scope)."""
+    google.body = {"access_token": "ya29.fresh", "expires_in": 3599, "token_type": "Bearer"}
+    await GoogleOAuthManager().refresh_access_token("conn-1", _encrypted(), ["https://www.googleapis.com/auth/gmail.send"])
+    assert "scope" not in google.form()
+
+
 
 @pytest.mark.asyncio
 async def test_refresh_decrypts_the_stored_token_and_returns_a_new_access_token(google):

@@ -33,6 +33,17 @@ from wi_common.security.encryption import TokenEncryption
 logger = logging.getLogger("wi_common.google.oauth")
 
 
+def granted_scopes(creds: Credentials) -> list[str]:
+    """The scopes Google actually granted. `creds.scopes` is only what was
+    asked for: each scope has its own box on Google's consent screen, so a
+    user can grant less, and saving the asked-for list made every later
+    refresh fail (invalid_scope)."""
+    granted = creds.granted_scopes
+    if isinstance(granted, str):
+        granted = granted.split()
+    return list(granted or creds.scopes or [])
+
+
 class GoogleCredentials:
     """Wrapper for Google OAuth credentials."""
 
@@ -302,7 +313,7 @@ class GoogleOAuthManager:
             'access_token': creds.token,
             'refresh_token': creds.refresh_token,
             'token_uri': creds.token_uri,
-            'scopes': creds.scopes,
+            'scopes': granted_scopes(creds),
             'expiry': creds.expiry.isoformat() if creds.expiry else None,
             'profile': profile,
         }
@@ -330,7 +341,9 @@ class GoogleOAuthManager:
         encrypted_refresh_token: str,
         scopes: list[str],
     ) -> RefreshedGoogleToken | None:
-        """Refresh access token using the connection's own granted scopes.
+        """Refresh the access token. `scopes` is the connection's saved
+        grant, kept for callers; it is never sent to Google - see
+        refresh_access_token_sync.
 
         The OAuth client is synchronous, so the blocking refresh runs in a
         worker thread and never holds the event loop.
@@ -346,7 +359,14 @@ class GoogleOAuthManager:
         scopes: list[str],
     ) -> RefreshedGoogleToken | None:
         """The blocking refresh; call it from a worker thread (or via
-        refresh_access_token) so a slow Google never freezes the loop."""
+        refresh_access_token) so a slow Google never freezes the loop.
+
+        No scope list goes with the refresh: Google then returns a token for
+        exactly what the user granted. Asking for a scope they never granted
+        (one box left unticked on the consent screen) is refused outright
+        with invalid_scope - live 2026-12-29 that broke a brand-new
+        connection within a second of "You're connected!"."""
+        del scopes
         try:
             refresh_token = self.encryption.decrypt(encrypted_refresh_token)['refresh_token']
 
@@ -356,7 +376,6 @@ class GoogleOAuthManager:
                 token_uri="https://oauth2.googleapis.com/token",  # noqa: S106 - a public endpoint URL, not a secret
                 client_id=self.settings.google.client_id,
                 client_secret=self.settings.google.client_secret,
-                scopes=scopes,
             )
 
             creds.refresh(Request())

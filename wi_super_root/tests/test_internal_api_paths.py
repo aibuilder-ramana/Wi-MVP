@@ -50,6 +50,10 @@ def connected(monkeypatch):
             raise state.replay_error
         return AgentReply.from_text("answer")
 
+    async def newest(user_id):
+        return None   # no permission missing: the usual connected path
+
+    monkeypatch.setattr(api, "newest_connection", newest)
     monkeypatch.setattr(api, "sync_calendar_timezone", sync)
     monkeypatch.setattr(api.db_manager, "session", lambda: FakeSession())
     monkeypatch.setattr(api, "_last_human_message", last_question)

@@ -39,6 +39,26 @@ GMAIL_SEND_SCOPE = "https://www.googleapis.com/auth/gmail.send"
 GMAIL_MODIFY_SCOPE = "https://www.googleapis.com/auth/gmail.modify"
 _CONNECT_LINK_PURPOSE = "connect"
 
+# Reading needs one of these on the grant (older grants may hold the wider
+# scope). Each permission has its own box on Google's consent screen, so a
+# connection can lack one: it is then treated as needing a reconnect, with
+# a message that says which box to tick, never a bare "connect Google".
+READ_SCOPES = {
+    "gmail": {"https://www.googleapis.com/auth/gmail.readonly", GMAIL_MODIFY_SCOPE},
+    "calendar": {"https://www.googleapis.com/auth/calendar.events",
+                 "https://www.googleapis.com/auth/calendar",
+                 "https://www.googleapis.com/auth/calendar.readonly"},
+}
+MISSING_PERMISSION = ("Wi can't read your email and calendar yet - Google didn't give it permission. "
+                      "Reconnect Google and keep the Gmail and Calendar boxes ticked.")
+
+
+def can_read(connection: GoogleConnection, service_name: str) -> bool:
+    needed = READ_SCOPES.get(service_name)
+    return needed is None or bool(needed & set(connection.granted_scopes or []))
+
+CONNECT_TEXT = "Connect your Google account so Wi can read your email and calendar."
+
 # Marks a ToolMessage whose text should be used verbatim-or-not-at-all
 # (see graph.py's _VERBATIM_ARTIFACT_KINDS) - empty text means "already
 # sent directly via the real wi_connect_google_v1 template, say nothing
@@ -95,6 +115,15 @@ async def _record_refresh_failure(connection_id: uuid.UUID) -> None:
     logger.warning("connection %s flipped to REAUTH_REQUIRED after a live refresh failure", connection_id)
 
 
+async def newest_connection(user_id: uuid.UUID) -> GoogleConnection | None:
+    """The user's most recently connected Google account, whatever its status."""
+    async with db_manager.session() as session:
+        return (await session.execute(
+            select(GoogleConnection).where(GoogleConnection.user_id == user_id)
+            .order_by(GoogleConnection.connected_at.desc()).limit(1)
+        )).scalar_one_or_none()
+
+
 async def connect_first(user_id: uuid.UUID) -> tuple[str, dict[str, Any]] | None:
     """The Connect Google prompt when the user has no active Google account,
     else None. A draft that can only be carried out with Google (an email,
@@ -103,12 +132,7 @@ async def connect_first(user_id: uuid.UUID) -> tuple[str, dict[str, Any]] | None
     the send then failed on every sweep."""
     if await active_connections(user_id):
         return None
-    async with db_manager.session() as session:
-        latest = (await session.execute(
-            select(GoogleConnection).where(GoogleConnection.user_id == user_id)
-            .order_by(GoogleConnection.connected_at.desc()).limit(1)
-        )).scalar_one_or_none()
-    return await not_connected_message(user_id, latest)
+    return await not_connected_message(user_id, await newest_connection(user_id))
 
 
 async def account_to_use(user_id: uuid.UUID, wanted: str) -> tuple[str, str | None]:
@@ -160,6 +184,8 @@ async def authed_services(
 
 
 async def _service_for(connection: GoogleConnection, service_name: str, version: str) -> tuple[Any | None, GoogleConnection]:
+    if not can_read(connection, service_name):
+        return None, connection
     manager = GoogleOAuthManager()
     token_data = await manager.refresh_access_token(
         connection.id, connection.encrypted_refresh_token, connection.granted_scopes,
@@ -190,7 +216,7 @@ async def build_connect_link(user_id: uuid.UUID) -> str:
     return f"{base_url}/connect/whatsapp#{token}"
 
 
-async def send_connect_prompt(user_id: uuid.UUID) -> str | None:
+async def send_connect_prompt(user_id: uuid.UUID, text: str = CONNECT_TEXT) -> str | None:
     """Sends the connect link as a WhatsApp button (an interactive cta_url
     message - richer than a plain pasted link) as its own message. Returns
     a short confirmation string on success, or None if the send failed -
@@ -215,7 +241,7 @@ async def send_connect_prompt(user_id: uuid.UUID) -> str | None:
     to_number = user.phone_number.lstrip("+")
     wamid = await asyncio.to_thread(
         _whatsapp_client.send_cta_url_button, to_number,
-        "Connect your Google account so Wi can read your email and calendar.", "Connect Google", link,
+        text, "Connect Google" if text == CONNECT_TEXT else "Reconnect Google", link,
     )
     if wamid:
         return "I just sent you a button to connect your Google account - tap it to continue."
@@ -228,11 +254,24 @@ async def send_connect_prompt(user_id: uuid.UUID) -> str | None:
 WEB_CONNECT_PATH = "/connect/google"
 
 
-def web_connect_prompt(reconnect: bool = False) -> tuple[str, dict[str, Any]]:
+REFRESH_TEXT = "Your Google connection needs to be refreshed - reconnect it to continue."
+
+
+def lacks_permission(connection: GoogleConnection | None) -> bool:
+    """Connected, but a box was left unticked on Google's consent screen."""
+    return connection is not None and not all(can_read(connection, name) for name in READ_SCOPES)
+
+
+def prompt_text(connection: GoogleConnection | None) -> str:
+    if connection is None:
+        return CONNECT_TEXT
+    return MISSING_PERMISSION if lacks_permission(connection) else REFRESH_TEXT
+
+
+def web_connect_prompt(reconnect: bool = False, connection: GoogleConnection | None = None) -> tuple[str, dict[str, Any]]:
     """On the website: a Connect Google button in the chat, never the
     WhatsApp token link (owner, 2026-12-15)."""
-    text = ("Your Google connection needs to be refreshed - reconnect it to continue." if reconnect
-            else "Connect your Google account so Wi can read your email and calendar.")
+    text = prompt_text(connection) if connection is not None else (REFRESH_TEXT if reconnect else CONNECT_TEXT)
     title = "Reconnect Google" if reconnect else "Connect Google"
     return text, {"kind": CONNECT_ARTIFACT_KIND, "text": text,
                   "buttons": [{"id": "connect:google", "title": title, "url": WEB_CONNECT_PATH}]}
@@ -256,13 +295,15 @@ async def not_connected_message(user_id: uuid.UUID, connection: GoogleConnection
     this the model would still add its own sentence on top of it.
     """
     if on_web():
-        return web_connect_prompt(reconnect=connection is not None)
-    sent = await send_connect_prompt(user_id)
+        return web_connect_prompt(reconnect=connection is not None, connection=connection)
+    sent = await send_connect_prompt(user_id, prompt_text(connection))
     if sent is not None:
         return sent, {"kind": CONNECT_ARTIFACT_KIND, "text": ""}
     link = await build_connect_link(user_id)
     if connection is None:
         text = f"You haven't connected your Google account yet - connect here: {link}"
+    elif lacks_permission(connection):
+        text = f"{MISSING_PERMISSION} Reconnect here: {link}"
     else:
         text = f"Your Google connection needs to be refreshed - reconnect here: {link}"
     return text, {"kind": CONNECT_ARTIFACT_KIND, "text": text}

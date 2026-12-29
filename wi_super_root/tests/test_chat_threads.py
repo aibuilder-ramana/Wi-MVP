@@ -165,7 +165,7 @@ async def test_on_the_website_a_missing_google_connection_is_a_connect_button(mo
     monkeypatch.setattr(google, "send_connect_prompt", never)
     with threads.on_channel(threads.WEB, CHAT):
         content, artifact = await google.not_connected_message(USER, None)
-        _, again = await google.not_connected_message(USER, SimpleNamespace(id="c"))
+        _, again = await google.not_connected_message(USER, SimpleNamespace(id="c", granted_scopes=["https://www.googleapis.com/auth/gmail.readonly", "https://www.googleapis.com/auth/calendar.events"]))
     assert "http" not in content
     assert artifact["buttons"] == [{"id": "connect:google", "title": "Connect Google", "url": "/connect/google"}]
     assert again["buttons"][0]["title"] == "Reconnect Google"
