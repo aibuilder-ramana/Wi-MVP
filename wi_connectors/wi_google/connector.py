@@ -16,6 +16,7 @@ from llm_gateway.clients import build_client
 from llm_gateway.usage import Feature, LLMUsage
 from wi_common.config import get_settings as get_data_access_settings
 from wi_common.db.session import db_manager
+from wi_common.google.permissions import GMAIL_READ
 from wi_connectors.config import get_settings
 from wi_connectors.core import persistence, sources
 from wi_connectors.core.connector import BaseConnector, ConnectorConfig
@@ -116,11 +117,8 @@ class GmailConnector(BaseConnector):
     # here too so an already-granted connection's scope still matches and
     # this connector keeps getting initialized without forcing a reconnect.
     # This connector itself still only reads.
-    REQUIRED_SCOPES = [
-        "https://www.googleapis.com/auth/gmail.readonly",
-        "https://www.googleapis.com/auth/gmail.modify",
-    ]
-    
+    REQUIRED_SCOPES = sorted(GMAIL_READ)
+
     def __init__(self, config: ConnectorConfig, sync_state: dict[str, Any] | None = None):
         # Use the base connector config
         super().__init__(config, sync_state)
@@ -195,7 +193,6 @@ class GmailConnector(BaseConnector):
                 token_uri="https://oauth2.googleapis.com/token",  # noqa: S106 - a public endpoint URL, not a secret
                 client_id=google_config.client_id,
                 client_secret=google_config.client_secret,
-                scopes=self.config.scopes
             )
             
             if self._credentials.expired and self._credentials.refresh_token:

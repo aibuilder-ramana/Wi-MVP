@@ -13,6 +13,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
+from wi_common.google.grants import mark_invalid_grant
 from wi_connectors.core import persistence as p
 
 TEST_URL = os.environ.get("NUDGES_TEST_DATABASE_URL")
@@ -210,7 +211,8 @@ async def test_sync_skips_transient_failure_and_only_notifies_once_for_invalid_g
 
 async def test_reauth_is_flagged_only_on_the_transition(db):
     _, conn = await _user_and_connection(db)
-    results = await asyncio.gather(*(p.mark_connection_reauth_required(conn.id) for _ in range(2)))
+    assert not await mark_invalid_grant(conn.id, "stale")
+    results = await asyncio.gather(*(mark_invalid_grant(conn.id, conn.encrypted_refresh_token) for _ in range(2)))
     assert sorted(results) == [False, True]
-    assert await p.mark_connection_reauth_required(conn.id) is False   # already flagged: don't notify again
-    assert await p.mark_connection_reauth_required(uuid.uuid4()) is False
+    assert await mark_invalid_grant(conn.id, conn.encrypted_refresh_token) is False   # already flagged: don't notify again
+    assert await mark_invalid_grant(uuid.uuid4(), "enc") is False

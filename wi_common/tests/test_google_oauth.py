@@ -295,7 +295,7 @@ def test_credentials_are_built_from_the_stored_refresh_token():
     assert creds.token == "ya29.live"
     assert creds.refresh_token == "1//stored"
     assert creds.client_id == CLIENT_ID
-    assert creds.scopes == ["openid"]
+    assert not creds.scopes
 
 
 def test_build_service_passes_the_credentials_to_the_discovery_client(monkeypatch):
@@ -376,3 +376,20 @@ async def test_an_undecryptable_token_cannot_be_revoked(revoke_endpoint):
     assert await revoke_google_access("garbage") is False
     assert revoke_endpoint.requests == []
 
+
+
+@pytest.mark.parametrize("granted", [None, "", []])
+def test_missing_scope_evidence_never_enables_requested_permissions(granted):
+    creds = SimpleNamespace(granted_scopes=granted, scopes=["gmail.send"])
+    assert google_oauth.granted_scopes(creds) == []
+
+
+@pytest.mark.parametrize("mask", range(8))
+def test_confirmation_only_describes_selected_permissions(mask):
+    from wi_common.google.permissions import ROOT, confirmation
+
+    names = ["gmail.readonly", "gmail.send", "calendar.events"]
+    reply = confirmation([ROOT + name for i, name in enumerate(names) if mask & (1 << i)])
+    for i, phrase in enumerate(["read email", "send email", "manage calendar events"]):
+        assert (phrase in reply) == bool(mask & (1 << i))
+    assert "reconnect" not in reply.lower()

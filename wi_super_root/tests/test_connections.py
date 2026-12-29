@@ -16,6 +16,7 @@ from wi_common.db.models import (
     GoogleConnectionStatus,
     User,
 )
+from wi_common.google.permissions import GMAIL_SEND_SCOPE
 from wi_common.security.whatsapp_signing import verify_token
 from wi_meta import Rejected, Sent
 from wi_super_root.agent.connections import google, linkedin
@@ -30,7 +31,7 @@ async def db():
         yield manager
 
 
-ALL_SCOPES = [google.GMAIL_SEND_SCOPE, "https://www.googleapis.com/auth/gmail.readonly",
+ALL_SCOPES = [GMAIL_SEND_SCOPE, "https://www.googleapis.com/auth/gmail.readonly",
               "https://www.googleapis.com/auth/calendar.events"]
 
 
@@ -183,7 +184,7 @@ async def test_transient_failure_keeps_other_account_available(db, oauth, monkey
 
 async def test_send_only_does_not_require_inbox_permission(db, oauth):
     user_id = await add_user(db)
-    await _google(db, user_id, scopes=[google.GMAIL_SEND_SCOPE])
+    await _google(db, user_id, scopes=[GMAIL_SEND_SCOPE])
     assert (await google.authed_service(user_id, "gmail", "v1"))[0] is None
     assert (await google.authed_service(user_id, "gmail", "v1", sending=True))[0] is not None
 
@@ -211,8 +212,8 @@ async def test_recording_a_refresh_failure_is_transition_only(db):
     connection_id = await _google(db, user_id, status=GoogleConnectionStatus.REAUTH_REQUIRED)
     async with db.session() as session:
         before = (await session.get(GoogleConnection, connection_id)).updated_at
-    await google._record_refresh_failure(connection_id)
-    await google._record_refresh_failure(uuid.uuid4())   # a vanished row is ignored
+    await google.mark_invalid_grant(connection_id, "enc")
+    await google.mark_invalid_grant(uuid.uuid4(), "enc")   # a vanished row is ignored
     async with db.session() as session:
         row = await session.get(GoogleConnection, connection_id)
     assert row.status == GoogleConnectionStatus.REAUTH_REQUIRED and row.updated_at == before
@@ -351,7 +352,7 @@ async def test_a_connection_without_gmail_read_is_never_refreshed_and_asks_for_t
     """Live 2026-12-29: a grant without one scope broke on its first refresh
     (invalid_scope) and the user got a bare "Connect Google" again."""
     user_id = await add_user(db, phone_number="+14155550123")
-    await _google(db, user_id, scopes=[google.GMAIL_SEND_SCOPE, "https://www.googleapis.com/auth/calendar.events"])
+    await _google(db, user_id, scopes=[GMAIL_SEND_SCOPE, "https://www.googleapis.com/auth/calendar.events"])
     calls = []
 
     async def refresh(*args):
@@ -372,7 +373,7 @@ async def test_a_connection_without_gmail_read_is_never_refreshed_and_asks_for_t
 
 @pytest.mark.parametrize(("scopes", "text"), [
     (None, None),
-    ([google.GMAIL_SEND_SCOPE], "MISSING"),
+    ([GMAIL_SEND_SCOPE], "MISSING"),
 ])
 def test_the_prompt_names_what_is_wrong(scopes, text):
     connection = SimpleNamespace(granted_scopes=ALL_SCOPES if scopes is None else scopes)

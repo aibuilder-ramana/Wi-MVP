@@ -8,6 +8,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 
 from wi_common.config import get_settings as get_data_access_settings
 from wi_common.db.models import User
+from wi_common.google.connections import IncompleteGrant
 from wi_common.security.whatsapp_signing import expires_at as whatsapp_token_expires_at
 from wi_common.security.whatsapp_signing import verify_token as verify_whatsapp_token
 from wi_web_service.api.google_connected import notify_google_connected, register_gmail_watch
@@ -142,11 +143,17 @@ async def connect_google_from_workspace(
     """Redirects to Google's consent screen, forcing the resulting
     connection onto this session's real user - `sources` is a
     comma-separated subset of gmail/calendar (e.g. "gmail" to connect only
-    email). Requesting only read-only scopes is enforced by
-    GoogleOAuthManager.SCOPES - there is no write scope to opt into here.
+    email). Google lets the user choose individual permissions.
     Reached only after /connect/google's disclosure, not linked to directly.
     """
     return _redirect_to_google_consent(sources, onboarding_user_id=user.id)
+
+
+def _consent_error(error: str) -> HTMLResponse:
+    cancelled = error == "access_denied"
+    message = ("You can keep using Wi and connect Google later." if cancelled
+               else "Google couldn't complete your request. Please try again.")
+    return HTMLResponse(ui.google_connection_error(message, cancelled=cancelled), status_code=400)
 
 
 @router.get("/auth/callback", response_class=HTMLResponse, response_model=None)
@@ -162,28 +169,36 @@ async def google_callback(
     if google_signin.is_signin_state(state):
         return await google_signin.callback(request, state=state, code=code, error=error)
     if error:
-        return HTMLResponse(ui.render_error_page(f"Google returned an error: {error}"), status_code=400)
-    if not code or not state:
-        return HTMLResponse(ui.render_error_page("Missing code or state"), status_code=400)
-
-    expected_state = request.cookies.get(STATE_COOKIE)
-    if not expected_state or state != expected_state:
-        return HTMLResponse(ui.render_error_page("Invalid or expired OAuth state"), status_code=400)
+        return _consent_error(error)
+    if not code or not state or state != request.cookies.get(STATE_COOKIE):
+        return HTMLResponse(ui.google_connection_error("Your connection link expired. Please start again."), status_code=400)
 
     sources_raw = request.cookies.get(SOURCES_COOKIE, ",".join(AVAILABLE_SOURCES))
     sources: list[str] = [s.strip() for s in sources_raw.split(",") if s.strip()]
     code_verifier = request.cookies.get(PKCE_VERIFIER_COOKIE)
 
     onboarding_user_id_raw = request.cookies.get(ONBOARDING_USER_ID_COOKIE)
-    onboarding_user_id = uuid.UUID(onboarding_user_id_raw) if onboarding_user_id_raw else None
+    try:
+        onboarding_user_id = uuid.UUID(onboarding_user_id_raw) if onboarding_user_id_raw else None
+    except ValueError:
+        return HTMLResponse(ui.google_connection_error("Your connection link expired. Please start again."), status_code=400)
 
     settings = get_data_access_settings()
     try:
         connection, is_new = await oauth.complete_connection(
             code, settings.google.redirect_uri, sources, code_verifier, onboarding_user_id
         )
-    except ValueError as error:
-        return HTMLResponse(ui.render_error_page(str(error)), status_code=400)
+    except IncompleteGrant as failure:
+        return HTMLResponse(ui.google_connection_error(str(failure)), status_code=400)
+    except ValueError:
+        return HTMLResponse(ui.google_connection_error(
+            "We couldn't verify your Google account. Please start again.",
+        ), status_code=400)
+    except Exception as failure:  # noqa: BLE001 - never display or log provider details
+        logger.warning("Google callback failed (%s)", type(failure).__name__)
+        return HTMLResponse(ui.google_connection_error(
+            "Wi couldn't finish connecting Google. Please try again in a moment.",
+        ), status_code=503)
 
     # Lets a WhatsApp-first user come back to a normal WhatsApp reply
     # instead of a dead-end webpage - see api/google_connected.py's

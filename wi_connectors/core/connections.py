@@ -8,6 +8,7 @@ import uuid
 
 from wi_common.config import get_settings
 from wi_common.google import GoogleOAuthManager
+from wi_common.google.grants import mark_invalid_grant
 from wi_common.google.oauth import InvalidGoogleGrant, RefreshedGoogleToken
 from wi_connectors.config import get_settings as get_ingestion_settings
 from wi_connectors.core import persistence, sources
@@ -36,7 +37,7 @@ async def connect(user_id: uuid.UUID, source_names: list[str]) -> dict[str, Base
                 raise_on_invalid_grant=True,
             )
         except InvalidGoogleGrant:
-            await _mark_reauth_required_once(connection.id, user_id)
+            await _mark_reauth_required_once(connection.id, user_id, connection.encrypted_refresh_token)
             continue
         if not token:
             continue
@@ -77,7 +78,7 @@ def _connector_config(
     )
 
 
-async def _mark_reauth_required_once(connection_id: uuid.UUID, user_id: uuid.UUID) -> None:
+async def _mark_reauth_required_once(connection_id: uuid.UUID, user_id: uuid.UUID, failed_token: str) -> None:
     """Notify only on the change INTO reauth-required, not on every later push."""
-    if await persistence.mark_connection_reauth_required(connection_id):
+    if await mark_invalid_grant(connection_id, failed_token):
         await notify_reconnect_required(user_id)

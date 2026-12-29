@@ -12,7 +12,7 @@ import uuid
 from collections.abc import Sequence
 from email.mime.text import MIMEText
 from email.utils import getaddresses
-from typing import Annotated, Any, Dict, List, Optional, Tuple
+from typing import Annotated, Any
 
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import tool
@@ -20,13 +20,11 @@ from langgraph.prebuilt import InjectedState
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from wi_common.db.models import PendingActionStatus, PendingAgentAction
-from wi_common.db.session import db_manager
+from wi_common.google.permissions import GMAIL_MODIFY_SCOPE, GMAIL_SEND_SCOPE
 from wi_super_root.agent import untrusted
 from wi_super_root.agent.clarify import email as email_clarify
 from wi_super_root.agent.clarify import missing_details
 from wi_super_root.agent.connections.google import (
-    GMAIL_MODIFY_SCOPE,
-    GMAIL_SEND_SCOPE,
     account_to_use,
     authed_service,
     authed_services,

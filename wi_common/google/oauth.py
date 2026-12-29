@@ -8,7 +8,7 @@ import os
 import uuid
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Dict, List, Optional, Tuple, TypedDict, cast
+from typing import Any, TypedDict, cast
 
 # Google returns every scope a user has EVER granted this app, not just
 # the ones this specific request asked for - so a user who granted
@@ -46,7 +46,7 @@ def granted_scopes(creds: Credentials) -> list[str]:
     granted = creds.granted_scopes
     if isinstance(granted, str):
         granted = granted.split()
-    return list(granted or creds.scopes or [])
+    return sorted(set(granted or []))
 
 
 class GoogleCredentials:
@@ -273,7 +273,7 @@ class GoogleOAuthManager:
             self._client_config(redirect_uri), scopes=list(self.IDENTITY_SCOPES), code_verifier=code_verifier,
         )
         flow.redirect_uri = redirect_uri
-        flow.fetch_token(code=code)
+        flow.fetch_token(code=code, timeout=15)
         return self._verify_identity(flow.credentials)
 
     async def exchange_code_for_tokens(
@@ -309,7 +309,7 @@ class GoogleOAuthManager:
             code_verifier=code_verifier,
         )
         flow.redirect_uri = redirect_uri
-        flow.fetch_token(code=code)
+        flow.fetch_token(code=code, timeout=15)
         creds = flow.credentials
 
         profile = self._verify_identity(creds)
@@ -407,7 +407,9 @@ class GoogleOAuthManager:
                 if raise_on_invalid_grant:
                     raise InvalidGoogleGrant from None
             else:
-                logger.warning("Google refresh request failed for %s (retryable=%s)", connection_id, exc.retryable)
+                code = response.get("error") if isinstance(response, dict) else None
+                category = code if code in ("invalid_scope", "invalid_client", "temporarily_unavailable") else "other"
+                logger.warning("Google refresh failed for %s (%s, retryable=%s)", connection_id, category, exc.retryable)
         except Exception as exc:  # noqa: BLE001 - unexpected failures never invalidate a grant
             logger.error("Google refresh failed for %s (%s)", connection_id, type(exc).__name__)
         return None
@@ -424,7 +426,7 @@ class GoogleOAuthManager:
             token_uri="https://oauth2.googleapis.com/token",  # noqa: S106 - a public endpoint URL, not a secret
             client_id=self.settings.google.client_id,
             client_secret=self.settings.google.client_secret,
-            scopes=connection.granted_scopes
+            # An SDK-managed refresh must also omit the requested scope list.
         )
 
     def build_service(self, connection: 'GoogleConnection', access_token: str, service_name: str, version: str) -> Any:

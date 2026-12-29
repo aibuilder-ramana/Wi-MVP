@@ -7,8 +7,7 @@ wi_web_service/auth/oauth.py; that module re-exports it for compatibility.
 """
 import secrets
 import uuid
-from datetime import UTC, datetime, timezone
-from typing import List, Optional, Tuple
+from datetime import UTC, datetime
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -65,6 +64,16 @@ def build_authorization_url(sources: list[str], redirect_uri: str, state: str) -
     return oauth_manager.get_authorization_url(scopes, redirect_uri, state)
 
 
+class IncompleteGrant(ValueError):
+    """No usable offline access was returned. Keep any existing grant intact."""
+
+
+def encrypt_grant(token: str | None) -> str:
+    if not token or not token.strip():
+        raise IncompleteGrant("Google didn't finish setting up access. Please reconnect to try again.")
+    return encryption.encrypt({"refresh_token": token})
+
+
 async def complete_connection(  # noqa: PLR0913 - the OAuth contract's arguments
     code: str,
     redirect_uri: str,
@@ -98,7 +107,7 @@ async def complete_connection(  # noqa: PLR0913 - the OAuth contract's arguments
     if not profile.email_verified:
         raise ValueError("Google account email is not verified")
 
-    encrypted_refresh_token = encryption.encrypt({"refresh_token": token_data["refresh_token"]})
+    encrypted_refresh_token = encrypt_grant(token_data["refresh_token"])
 
     async with db_manager.session() as session:
         user = await _find_or_create_user(

@@ -14,14 +14,16 @@ import asyncio
 import logging
 import uuid
 from enum import Enum
-from typing import Any, Optional, Tuple
+from typing import Any
 
 from sqlalchemy import select
 
 from wi_common.db.models import GoogleConnection, GoogleConnectionStatus, User
 from wi_common.db.session import db_manager
 from wi_common.google import GoogleOAuthManager
+from wi_common.google.grants import mark_invalid_grant
 from wi_common.google.oauth import InvalidGoogleGrant
+from wi_common.google.permissions import CALENDAR_READ, CALENDAR_WRITE, GMAIL_READ, GMAIL_SEND
 from wi_common.security.whatsapp_signing import mint_token
 from wi_meta import MetaWhatsAppClient, MetaWhatsAppConfig
 from wi_super_root.agent.memory.chat.threads import on_web
@@ -31,28 +33,12 @@ logger = logging.getLogger("wi_super_root.agent.connections.google")
 
 _whatsapp_client = MetaWhatsAppClient(MetaWhatsAppConfig())
 
-# New connections request gmail.send (narrowed from gmail.modify
-# 2026-10-29 - see google_oauth.py's SCOPES docstring for why). An
-# account connected before that change may still only have
-# GMAIL_MODIFY_SCOPE on file - its grant includes send capability even
-# though the scope string differs, so the send gate checks
-# for either, not just the new one.
-GMAIL_SEND_SCOPE = "https://www.googleapis.com/auth/gmail.send"
-GMAIL_MODIFY_SCOPE = "https://www.googleapis.com/auth/gmail.modify"
 _CONNECT_LINK_PURPOSE = "connect"
-
-# Reading needs one of these on the grant (older grants may hold the wider
-# scope). Each permission has its own box on Google's consent screen, so a
-# connection can lack one: it is then treated as needing a reconnect, with
-# a message that says which box to tick, never a bare "connect Google".
-READ_SCOPES = {
-    "gmail": {"https://www.googleapis.com/auth/gmail.readonly", GMAIL_MODIFY_SCOPE},
-    "calendar": {"https://www.googleapis.com/auth/calendar.events",
-                 "https://www.googleapis.com/auth/calendar",
-                 "https://www.googleapis.com/auth/calendar.readonly"},
-}
-MISSING_PERMISSION = ("Wi can't read your email and calendar yet - Google didn't give it permission. "
-                      "Reconnect Google and keep the Gmail and Calendar boxes ticked.")
+READ_SCOPES = {"gmail": GMAIL_READ, "calendar": CALENDAR_READ}
+MISSING_PERMISSION = "To read email, enable Gmail read access."
+MISSING_CALENDAR = "To view events, enable Google Calendar access."
+NEED_SEND = "To send email, enable Gmail sending access."
+NEED_WRITE = "To change events, enable permission to manage your Google Calendar."
 
 
 def can_read(connection: GoogleConnection, service_name: str) -> bool:
@@ -96,17 +82,6 @@ def same_account(connection: GoogleConnection, account: str) -> bool:
     return connection.google_email.strip().casefold() == account.strip().casefold()
 
 
-async def _record_refresh_failure(connection_id: uuid.UUID) -> None:
-    """Only record a confirmed invalid_grant on an active connection."""
-    async with db_manager.session() as session:
-        connection = await session.get(GoogleConnection, connection_id, with_for_update=True)
-        if connection is None or connection.status != GoogleConnectionStatus.ACTIVE:
-            return
-        connection.status = GoogleConnectionStatus.REAUTH_REQUIRED
-        await session.commit()
-    logger.warning("connection %s flipped to REAUTH_REQUIRED after a live refresh failure", connection_id)
-
-
 async def newest_connection(user_id: uuid.UUID) -> GoogleConnection | None:
     """The user's most recently connected Google account, whatever its status."""
     async with db_manager.session() as session:
@@ -142,6 +117,10 @@ async def account_to_use(user_id: uuid.UUID, wanted: str) -> tuple[str, str | No
 
 class GoogleUnavailable(Enum):
     RETRY_LATER = "retry_later"
+    READ_EMAIL = MISSING_PERMISSION
+    VIEW_EVENTS = MISSING_CALENDAR
+    SEND = NEED_SEND
+    WRITE = NEED_WRITE
 
 
 async def authed_service(
@@ -182,8 +161,14 @@ async def _service_for(
     connection: GoogleConnection, service_name: str, version: str, *, sending: bool = False,
 ) -> tuple[Any | None, GoogleConnection | GoogleUnavailable]:
     # The send tool checks gmail.send before executing. It does not need inbox access.
-    if not (service_name == "gmail" and sending) and not can_read(connection, service_name):
-        return None, connection
+    if sending:
+        granted = set(connection.granted_scopes or [])
+        if service_name == "gmail" and not (GMAIL_SEND & granted):
+            return None, GoogleUnavailable.SEND
+        if service_name == "calendar" and not (CALENDAR_WRITE & granted):
+            return None, GoogleUnavailable.WRITE
+    elif not can_read(connection, service_name):
+        return None, GoogleUnavailable.READ_EMAIL if service_name == "gmail" else GoogleUnavailable.VIEW_EVENTS
     manager = GoogleOAuthManager()
     try:
         token_data = await manager.refresh_access_token(
@@ -191,7 +176,9 @@ async def _service_for(
             raise_on_invalid_grant=True,
         )
     except InvalidGoogleGrant:
-        await _record_refresh_failure(connection.id)
+        if not await mark_invalid_grant(connection.id, connection.encrypted_refresh_token):
+            return None, GoogleUnavailable.RETRY_LATER
+        connection.status = GoogleConnectionStatus.REAUTH_REQUIRED
         return None, connection
     if token_data is None:
         return None, GoogleUnavailable.RETRY_LATER
@@ -259,15 +246,16 @@ WEB_CONNECT_PATH = "/connect/google"
 REFRESH_TEXT = "Your Google connection needs to be refreshed - reconnect it to continue."
 
 
-def lacks_permission(connection: GoogleConnection | None) -> bool:
-    """Connected, but a box was left unticked on Google's consent screen."""
-    return connection is not None and not all(can_read(connection, name) for name in READ_SCOPES)
-
-
 def prompt_text(connection: GoogleConnection | None) -> str:
     if connection is None:
         return CONNECT_TEXT
-    return MISSING_PERMISSION if lacks_permission(connection) else REFRESH_TEXT
+    if getattr(connection, "status", None) == GoogleConnectionStatus.REAUTH_REQUIRED:
+        return REFRESH_TEXT
+    if not can_read(connection, "gmail"):
+        return MISSING_PERMISSION
+    if not can_read(connection, "calendar"):
+        return MISSING_CALENDAR
+    return REFRESH_TEXT
 
 
 def web_connect_prompt(reconnect: bool = False, connection: GoogleConnection | None = None) -> tuple[str, dict[str, Any]]:
@@ -298,19 +286,25 @@ async def not_connected_message(
     text is empty: the template is already the whole reply, and without
     this the model would still add its own sentence on top of it.
     """
-    if isinstance(connection, GoogleUnavailable):
+    if connection is GoogleUnavailable.RETRY_LATER:
         text = "I'm having trouble reaching Google right now. Please try again in a moment."
         return text, {"kind": UNAVAILABLE_ARTIFACT_KIND, "text": text}
+    if isinstance(connection, GoogleUnavailable):
+        message = connection.value
+    else:
+        message = prompt_text(connection)
     if on_web():
-        return web_connect_prompt(reconnect=connection is not None, connection=connection)
-    sent = await send_connect_prompt(user_id, prompt_text(connection))
+        text, artifact = web_connect_prompt(reconnect=connection is not None)
+        artifact["text"] = message
+        return message, artifact
+    sent = await send_connect_prompt(user_id, message)
     if sent is not None:
         return sent, {"kind": CONNECT_ARTIFACT_KIND, "text": ""}
     link = await build_connect_link(user_id)
     if connection is None:
         text = f"You haven't connected your Google account yet - connect here: {link}"
-    elif lacks_permission(connection):
-        text = f"{MISSING_PERMISSION} Reconnect here: {link}"
+    elif message != REFRESH_TEXT:
+        text = f"{message} Enable access here: {link}"
     else:
         text = f"Your Google connection needs to be refreshed - reconnect here: {link}"
     return text, {"kind": CONNECT_ARTIFACT_KIND, "text": text}

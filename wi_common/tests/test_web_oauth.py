@@ -3,7 +3,6 @@ main.py) against a disposable Postgres: building the consent URL (local, no
 network), then the callback's token exchange (faked - Google is never
 called) and the real User / GoogleConnection upserts it does."""
 import uuid
-from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from urllib.parse import parse_qs, urlparse
@@ -17,10 +16,8 @@ from wi_common.db.models import (
     GoogleConnectionStatus,
     User,
 )
-from wi_common.security.whatsapp_signing import mint_token
 from wi_common.tests.test_web_live_db import client, live_db, requires_db, run, sign_in  # noqa: F401 - fixtures
 from wi_common.tests.web_routes import patch_routes
-from wi_web_service import main
 from wi_web_service.auth import oauth
 from wi_web_service.connectors import google_routes
 
@@ -189,3 +186,19 @@ def test_a_full_google_round_trip_lands_on_the_workspace(client, live_db, google
     notify.assert_awaited_once_with(str(asha.id))
 
 
+
+
+@requires_db
+def test_missing_refresh_token_does_not_replace_working_grant(live_db, google_says, monkeypatch):  # noqa: F811
+    user = live_db.user(phone_number="+918000000001")
+    first, _ = run(oauth.complete_connection("a", "https://app.test/cb", ["gmail"], None, user.id))
+    exchange = oauth.oauth_manager.exchange_code_for_tokens
+
+    async def incomplete(*args):
+        data = await exchange(*args)
+        return {**data, "refresh_token": None}
+
+    monkeypatch.setattr(oauth.oauth_manager, "exchange_code_for_tokens", incomplete)
+    with pytest.raises(ValueError, match="reconnect"):
+        run(oauth.complete_connection("b", "https://app.test/cb", ["gmail"], None, user.id))
+    assert live_db.get(GoogleConnection, first.id).encrypted_refresh_token == first.encrypted_refresh_token

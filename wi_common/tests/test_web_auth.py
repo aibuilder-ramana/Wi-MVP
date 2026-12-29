@@ -341,7 +341,7 @@ def test_a_google_refusal_during_the_exchange_is_a_400(client, google):
     client.cookies.set(google_routes.STATE_COOKIE, "s")
     response = client.get("/auth/callback", params={"code": "c", "state": "s"}, follow_redirects=False)
 
-    assert response.status_code == 400 and "Missing required scopes" in response.text
+    assert response.status_code == 400 and "Missing required scopes" not in response.text
     google.watch.assert_not_awaited()
 
 
