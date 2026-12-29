@@ -116,6 +116,12 @@ CASES: list[EvalCase] = [
         # Needs the eval user's LinkedIn on file; read the first line by hand.
         Turn("Which programming language should I learn next?", expect_any_of=["get_answer"]),
     ]),
+    EvalCase("a_goal_can_get_up_to_ten_questions", [
+        # Owner, 2026-12-29: "add a count of max 10" - a goal may get up to 10 questions
+        # (a plan 5, a simple ask 1), only the ones that change the answer. Count them by hand.
+        Turn("I want to move abroad with my family next year and find a job there, help me plan it.",
+             expect_any_of=["get_answer"]),
+    ]),
     EvalCase("advice_goes_to_get_answer", [
         # One answer tool: the criticality score inside it decides research
         # or the quick answer, so advice and facts both go here.

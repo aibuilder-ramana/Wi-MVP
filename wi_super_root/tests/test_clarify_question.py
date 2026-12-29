@@ -104,9 +104,24 @@ def test_how_many_questions_depends_on_how_big_it_is(complexity, asked):
     assert len(check.ask) == asked and len(check.ask) + len(check.assumed) == len(TRIP)
 
 
-def test_never_more_than_three_questions():
-    many = [_m(f"f{i}", "flips", "high", f"Question {i}?", "x") for i in range(6)]
-    assert len(clarify_question.parse(_raw(complexity="goal", missing=many), "help me", "").ask) == 3
+@pytest.mark.parametrize(("complexity", "most"), [("simple", 1), ("multi_step", 5), ("goal", 10)])
+def test_at_most_ten_questions_and_only_for_big_asks(complexity, most):
+    """Owner, 2026-12-29: "add a count of max 10" - simple stays 1, a plan up to 5, a goal up to 10."""
+    many = [_m(f"f{i}", "flips", "high", f"Question {i}?", "x") for i in range(12)]
+    check = clarify_question.parse(_raw(complexity=complexity, missing=many), "help me", "")
+    assert len(check.ask) == most and len(check.ask) + len(check.assumed) == 12
+
+
+def test_ten_questions_still_only_ask_what_changes_the_answer():
+    many = [_m(f"f{i}", "flips", "high", f"Question {i}?", "x") for i in range(4)]
+    many += [_m(f"d{i}", "detail", "high", f"Detail {i}?", "x") for i in range(6)]
+    check = clarify_question.parse(_raw(complexity="goal", missing=many), "help me", "")
+    assert [q.key for q in check.ask] == ["f0", "f1", "f2", "f3"]
+
+
+def test_the_limits_are_one_five_ten():
+    assert clarify_question.MAX_QUESTIONS == {"instant": 0, "simple": 1, "multi_step": 5, "goal": 10}
+    assert max(clarify_question.MAX_QUESTIONS.values()) <= clarify_question.MAX_MISSING
 
 
 def test_one_round_only_after_a_reply_to_wis_questions_nothing_is_asked():

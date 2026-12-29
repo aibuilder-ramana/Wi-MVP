@@ -308,3 +308,13 @@ def test_a_career_question_is_answered_through_get_answer():
     assert case.turns[0].expect_any_of == ["get_answer"]
     bullet = next(line for line in system_prompt._BASE_PROMPT.splitlines() if line.startswith("- career_context"))
     assert "Then call get_answer" in bullet and "never answer a career question yourself" in bullet
+
+
+def test_a_goal_can_get_up_to_ten_questions_case():
+    """Owner, 2026-12-29: "add a count of max 10" - the hand-run case is there, goals cap at 10."""
+    from wi_super_root import evals
+    from wi_super_root.agent.clarify import question
+
+    case = next(c for c in evals.CASES if c.name == "a_goal_can_get_up_to_ten_questions")
+    assert case.turns[0].expect_any_of == ["get_answer"]
+    assert question.MAX_QUESTIONS["goal"] == 10

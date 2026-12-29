@@ -30,7 +30,8 @@ Code then decides, so the rules hold whatever the model says:
 - each missing fact gets a priority, CHANGES x COST (0-9). Asked: only
   those at ASK_FROM or above - the answer flips on it and a wrong guess
   costs at least medium - highest first, at most MAX_QUESTIONS[complexity]
-  (1 for a simple question, 3 for a plan or goal), all in ONE message, each
+  (1 for a simple question, 5 for a plan, 10 for a goal - owner, 2026-12-29:
+  "max 10", big asks only), all in ONE message, each
   with its likely answers. Everything else is assumed and the answer says
   so in one line: a question answerable on sensible assumptions is
   answered now;
@@ -81,12 +82,14 @@ CLARIFY_ARTIFACT_KIND = "clarify"
 HISTORY_TURNS = 10
 CONTEXT_MESSAGE_CHARS = 500
 HISTORY_CONTEXT_CHARS = 5000
-MAX_OUTPUT_TOKENS = 900
+MAX_OUTPUT_TOKENS = 1800
 URGENT_FOLLOW_UPS = 2
-MAX_MISSING = 6
+MAX_MISSING = 12
 
 # How big the request is -> at most how many questions, in the one message.
-MAX_QUESTIONS = {"instant": 0, "simple": 1, "multi_step": 3, "goal": 3}
+# Owner, 2026-12-29: at most 10, and only for the big asks; still only the
+# questions that change the answer (ASK_FROM).
+MAX_QUESTIONS = {"instant": 0, "simple": 1, "multi_step": 5, "goal": 10}
 COMPLEXITIES = tuple(MAX_QUESTIONS)
 RELATIONS = ("new", "follow_up", "clarification_answer")
 INTENTS = ("factual", "explanation", "how_to", "comparison", "decision_support", "planning", "other")
@@ -120,7 +123,7 @@ Return JSON:
 - "urgent": true when it could be an emergency that needs action now - sudden or severe symptoms (chest pain, trouble breathing, fainting, sudden confusion), a bad fall, a person or pet that swallowed something possibly harmful (a coin, medicine, chemicals, grapes, chocolate, lilies), a serious injury, or someone talking about harming themselves. When in doubt about health or safety, true.
 - "known": facts the answer depends on that are ALREADY given, each {{"fact": short_snake_case, "quote": the exact words that state it, copied character for character, "source": "user" or "profile"}}. "user" = their own messages; "profile" = what Wi knows about them. Where they live and their time zone are in the profile: they give the country they live in (its currency, seasons and everyday rules) - quote them and never ask that. They do NOT show where a company is registered, which country taxes them, or which law applies to a matter elsewhere: when that could change the answer and the message doesn't say, it is missing. Partly stated counts: "my dog" gives the pet. Never count something only Wi said.
 - "high_stakes": true when a wrong or misread answer could hurt their health, money, legal standing or safety, or it is a big decision or a goal they will spend weeks on.
-- "missing": the facts NOT known that the answer depends on, at most 6, each:
+- "missing": the facts NOT known that the answer depends on, at most 12, each:
   {{"fact": short_snake_case,
     "changes_answer": "flips" - a different answer depending on what they say (the destination of a trip they haven't named, which exam they prepare for);
                       "detail" - the same answer, with different numbers or specifics (amounts for an estimate, exact dates for general advice);
