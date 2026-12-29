@@ -5,10 +5,10 @@
 // can ask, their links and the share card - laid out as a calm profile: a header with
 // the actions, the details on the left, consultations and sharing on the right (one
 // column on a phone). Each part they can change has its pencil. The public page itself
-// (/@handle, components/public) is unchanged.
+// (/@handle, components/public/ExpertPage.tsx) has the same calm style.
 import { useState, type ReactNode } from "react";
 import { CheckIcon, ClockIcon, ExternalLinkIcon, GlobeIcon, LinkIcon, MapPinIcon, PencilIcon, ShieldCheckIcon, cn } from "@/components/ui";
-import { type PublicExpert } from "@/components/public/DesktopProfile";
+import { type PublicExpert } from "@/components/public/types";
 import Link from "next/link";
 import { WiQr } from "@/components/public/WiQr";
 import { askLine } from "@/components/public/WiCard";
