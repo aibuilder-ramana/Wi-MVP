@@ -70,7 +70,7 @@ export function getChatMe(): Promise<ChatMe> {
   return apiFetch<ChatMe>("/api/chat/me");
 }
 
-/** One web chat: a problem with its own conversation (the menu's Problems). */
+/** One web chat: one topic with its own conversation (the menu's Conversations). */
 export type WebChat = {
   id: string;
   title: string;
@@ -81,14 +81,17 @@ export type WebChat = {
   solved_at: string | null;
 };
 
-/** Sends a typed message, or a tapped button's id, into `conversation` (none: a
- * new chat, which the answer names) and waits for Wi's answer (up to a few
- * minutes). For a guest, free_left is how many free messages remain. */
+/** Sends a typed message, or a tapped button's id, into `conversation` (none:
+ * the user's latest web chat; `fresh`: always a new one) and waits for Wi's
+ * answer (up to a few minutes). `chat` is the chat it went into: a message on a
+ * different topic starts a new chat, and `left` names the one it left. For a
+ * guest, free_left is how many free messages remain. */
 export function sendToWi(
   text: string,
   conversation?: string | null,
-): Promise<{ messages: WiReplyMessage[]; free_left?: number; chat?: WebChat }> {
-  return apiJson("/api/chat/messages", "POST", { text, conversation: conversation ?? null });
+  fresh = false,
+): Promise<{ messages: WiReplyMessage[]; free_left?: number; chat?: WebChat; left?: { id: string; title: string } | null }> {
+  return apiJson("/api/chat/messages", "POST", { text, conversation: conversation ?? null, new: fresh });
 }
 
 /** Back from connecting Google: the request that was waiting for it, run again (api/chat.py /replay). */
@@ -113,10 +116,10 @@ export function verifyWhatsappCode(phoneNumber: string, code: string): Promise<{
   return apiJson<{ status: string; merged: boolean }>("/api/me/whatsapp/verify", "POST", { phone_number: phoneNumber, code });
 }
 
-/** The web chat's latest messages: the user's one chat with Wi on the website (WhatsApp is separate). */
-export async function getWiHistory(): Promise<WiHistoryMessage[]> {
-  const data = await apiFetch<{ messages: WiHistoryMessage[] }>("/api/chat/messages");
-  return data.messages;
+/** One web chat's latest messages (none named: the user's latest chat), and which chat it is. */
+export async function getWiHistory(conversation?: string | null): Promise<{ chat?: WebChat; messages: WiHistoryMessage[] }> {
+  const query = conversation ? `?conversation=${encodeURIComponent(conversation)}` : "";
+  return apiFetch<{ chat?: WebChat; messages: WiHistoryMessage[] }>(`/api/chat/messages${query}`);
 }
 
 export async function getWaiting(): Promise<WiWaitingItem[]> {

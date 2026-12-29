@@ -161,17 +161,50 @@ async def test_a_first_message_makes_a_new_chat_named_from_it(endpoint):
     assert endpoint.asked == ["my lower back hurts after sitting all day at my desk"] and endpoint.answered_in == chat.id
 
 
-async def test_the_website_has_one_chat_every_message_without_a_chat_goes_into_it(endpoint, monkeypatch):
-    """Owner, 2026-12-15: one chat on the website (WhatsApp is separate)."""
-    async def the_one(user_id):
-        return next((c.id for c in endpoint.chats.values() if c.user_id == user_id), None)
-
-    monkeypatch.setattr(api, "_the_web_chat", the_one)
+async def test_a_message_without_a_chat_continues_the_latest_one_on_the_same_topic(endpoint):
     first = await api.web_message(api.WebMessageRequest(user_id=endpoint.user.id, text="my back hurts"))
-    await api.web_message(api.WebMessageRequest(user_id=endpoint.user.id, text="and my neck"))
+    second = await api.web_message(api.WebMessageRequest(user_id=endpoint.user.id, text="and my neck"))
     assert len(endpoint.chats) == 1 and endpoint.answered_in == uuid.UUID(first["chat"]["id"])
-    await api.web_history(endpoint.user.id)
-    assert endpoint.threads_read == [f"web-{first['chat']['id']}"]
+    assert second["left"] is None
+    history = await api.web_history(endpoint.user.id)
+    assert endpoint.threads_read == [f"web-{first['chat']['id']}"] * 2      # the topic check, then the history
+    assert history["chat"]["id"] == first["chat"]["id"]
+
+
+def _topic_says(monkeypatch, found, seen=None):
+    async def decide(message, title, recent, *, user_id):
+        if seen is not None:
+            seen.append((message, title, [e.text for e in recent]))
+        return found
+
+    monkeypatch.setattr(api.topic, "decide", decide)
+
+
+async def test_a_different_topic_starts_a_new_chat_named_for_it_and_says_which_it_left(endpoint, monkeypatch):
+    """Owner, 2026-12-29: one topic per web chat; past ones stay in the menu."""
+    first = await api.web_message(api.WebMessageRequest(user_id=endpoint.user.id, text="What should my child major in?"))
+    endpoint.thread = [HumanMessage("What should my child major in?"), AIMessage("A few quick questions")]
+    seen: list = []
+    _topic_says(monkeypatch, api.topic.Topic(new=True, title="Goa trip in March"), seen)
+    out = await api.web_message(api.WebMessageRequest(user_id=endpoint.user.id, text="plan a goa trip in march",
+                                                      chat_id=uuid.UUID(first["chat"]["id"])))
+    assert len(endpoint.chats) == 2 and out["chat"]["id"] != first["chat"]["id"]
+    assert out["chat"]["title"] == "Goa trip in March" and endpoint.answered_in == uuid.UUID(out["chat"]["id"])
+    assert out["left"] == {"id": first["chat"]["id"], "title": "What should my child major in?"}
+    assert seen == [("plan a goa trip in march", "What should my child major in?",
+                     ["What should my child major in?", "A few quick questions"])]
+
+
+async def test_a_tapped_button_and_new_conversation_never_ask_about_the_topic(endpoint, monkeypatch):
+    first = await api.web_message(api.WebMessageRequest(user_id=endpoint.user.id, text="hi"))
+    seen: list = []
+    _topic_says(monkeypatch, api.topic.Topic(new=True, title="x"), seen)
+    chat_id = uuid.UUID(first["chat"]["id"])
+    tapped = await api.web_message(api.WebMessageRequest(user_id=endpoint.user.id, text="oi:abcd1234:y", chat_id=chat_id))
+    assert tapped["chat"]["id"] == str(chat_id) and tapped["left"] is None
+    fresh = await api.web_message(api.WebMessageRequest(user_id=endpoint.user.id, text="hello again", new_chat=True))
+    assert fresh["chat"]["id"] != str(chat_id) and fresh["left"] is None and len(endpoint.chats) == 2
+    assert seen == []
 
 
 async def test_a_message_in_a_chat_goes_into_that_chat_and_someone_elses_is_404(endpoint):
@@ -203,8 +236,8 @@ async def _a_chat(endpoint) -> uuid.UUID:
 async def test_history_is_one_chats_own_conversation_and_a_new_chat_is_empty(endpoint):
     assert await api.web_history(endpoint.user.id) == {"messages": []}
     chat = await _a_chat(endpoint)
-    await api.web_history(endpoint.user.id, chat)
-    assert endpoint.threads_read == [f"web-{chat}"]
+    out = await api.web_history(endpoint.user.id, chat)
+    assert endpoint.threads_read == [f"web-{chat}"] and out["chat"]["id"] == str(chat)
 
 
 async def test_history_shows_words_only_and_leaves_out_button_ids(endpoint):
