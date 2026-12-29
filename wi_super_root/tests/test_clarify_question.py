@@ -98,15 +98,15 @@ def test_what_is_known_what_doesnt_change_the_answer_and_what_about_are_never_as
     assert [q.key for q in check.ask] == ["days"] and check.assumed == ()
 
 
-@pytest.mark.parametrize(("complexity", "asked"), [("instant", 0), ("simple", 1), ("multi_step", 2), ("goal", 2)])
+@pytest.mark.parametrize(("complexity", "asked"), [("instant", 0), ("simple", 2), ("multi_step", 2), ("goal", 2)])
 def test_how_many_questions_depends_on_how_big_it_is(complexity, asked):
     check = clarify_question.parse(_raw(complexity=complexity), "Plan a holiday", "")
     assert len(check.ask) == asked and len(check.ask) + len(check.assumed) == len(TRIP)
 
 
-@pytest.mark.parametrize(("complexity", "most"), [("simple", 1), ("multi_step", 5), ("goal", 10)])
-def test_at_most_ten_questions_and_only_for_big_asks(complexity, most):
-    """Owner, 2026-12-29: "add a count of max 10" - simple stays 1, a plan up to 5, a goal up to 10."""
+@pytest.mark.parametrize(("complexity", "most"), [("simple", 10), ("multi_step", 10), ("goal", 10)])
+def test_at_most_ten_questions_whatever_the_size(complexity, most):
+    """Owner, 2026-12-29: "max 10, don't limit it to simple question, plan or goal"."""
     many = [_m(f"f{i}", "flips", "high", f"Question {i}?", "x") for i in range(12)]
     check = clarify_question.parse(_raw(complexity=complexity, missing=many), "help me", "")
     assert len(check.ask) == most and len(check.ask) + len(check.assumed) == 12
@@ -119,8 +119,8 @@ def test_ten_questions_still_only_ask_what_changes_the_answer():
     assert [q.key for q in check.ask] == ["f0", "f1", "f2", "f3"]
 
 
-def test_the_limits_are_one_five_ten():
-    assert clarify_question.MAX_QUESTIONS == {"instant": 0, "simple": 1, "multi_step": 5, "goal": 10}
+def test_the_limit_is_ten_for_every_size():
+    assert clarify_question.MAX_QUESTIONS == {"instant": 0, "simple": 10, "multi_step": 10, "goal": 10}
     assert max(clarify_question.MAX_QUESTIONS.values()) <= clarify_question.MAX_MISSING
 
 
@@ -579,7 +579,7 @@ def test_the_highest_priority_is_asked_first_whatever_the_models_order():
     missing = [_m("budget", "detail", "high", "Budget?", "mid"), _m("dates", "flips", "medium", "When?", "soon"),
                _m("where", "flips", "high", "Where?", "near")]
     check = clarify_question.parse(_raw(complexity="simple", missing=missing), "plan a trip", "")
-    assert [q.key for q in check.ask] == ["where"] and [q.key for q in check.assumed] == ["dates", "budget"]
+    assert [q.key for q in check.ask] == ["where", "dates"] and [q.key for q in check.assumed] == ["budget"]
 
 
 def test_options_are_short_and_at_most_three():
@@ -621,10 +621,10 @@ def test_only_high_stakes_questions_get_a_second_reading():
 def test_facts_the_readings_disagree_on_join_the_list_and_the_same_rules_decide():
     check = clarify_question.widened(_tax(), _second(differ=(WHOSE, YEAR)))
     assert check.second_reading == "added" and check.added == ("whose_return", "tax_year")
-    assert [q.key for q in check.ask] == ["whose_return"]                 # flips x high = 9; a simple question asks 1
-    assert {q.key for q in check.assumed} == {"tax_year", "income"}        # the rest assumed, stated
+    assert [q.key for q in check.ask] == ["whose_return", "tax_year"]     # flips x high = 9 first
+    assert {q.key for q in check.assumed} == {"income"}                    # the rest assumed, stated
     record = check.record()
-    assert record["second_reading"] == "added" and record["asked_from_second_reading"] == 1
+    assert record["second_reading"] == "added" and record["asked_from_second_reading"] == 2
 
 
 def test_one_reading_adds_nothing_and_known_or_noted_facts_are_never_added_again():
