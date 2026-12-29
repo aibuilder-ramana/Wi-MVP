@@ -103,6 +103,20 @@ CHANGES = {"no": 0, "detail": 1, "flips": 3}
 COST = {"low": 1, "medium": 2, "high": 3}
 ASK_FROM = 6
 MAX_OPTIONS = 3
+# Owner, 2026-12-29: "options are truncated" - they were cut at 20 characters
+# (WhatsApp's button limit, "Mentorship opportuni"). The text keeps the whole
+# option; only a WhatsApp button title is shortened (open_items._title), and a
+# tap still answers with the whole option.
+OPTION_CHARS = 40
+
+
+def _option_text(raw: object) -> str:
+    """One likely answer, whole: no brackets or " / " (the message lists them
+    as "(a / b / c)"), cut at a word only when very long."""
+    text = " ".join(" ".join(str(raw).split()).replace(" / ", ", ").replace("(", "").replace(")", "").split())
+    if len(text) <= OPTION_CHARS:
+        return text
+    return text[:OPTION_CHARS].rsplit(" ", 1)[0].rstrip(",;:-")
 
 QUESTIONS_INTRO = "To get this right for you, a few quick questions:"
 QUESTIONS_OUTRO = "Answer whatever you can, or tap Just suggest - anything you skip, I'll assume and tell you."
@@ -136,7 +150,7 @@ Return JSON:
                       "medium": wasted effort, the plan has to be redone;
                       "low": easy to correct in the next message,
     "ask": a short plain question for that one fact, without the options; never "What about ...?", never contact details,
-    "options": 2-3 likely answers, short (under 20 characters), the most likely first,
+    "options": 2-3 likely answers, a few words each (under 40 characters), the most likely first,
     "assume": what to assume if they skip it - from what is known where you can}}
   Leave out anything already known or inferable.
   Ask only for facts the user is expected to know. Do not ask the user for current facts Wi can research, such as current rules, prices, deadlines, admissions requirements or market conditions.
@@ -373,7 +387,7 @@ def _missing(data: dict[str, Any], known: dict[str, str]) -> tuple[Question, ...
 
 def _question(item: dict[str, Any], key: str, ask: str, changes: int) -> Question:
     cost = str(item.get("cost_if_wrong")) if item.get("cost_if_wrong") in COST else "low"
-    options = tuple(o for o in (str(x).strip()[:20] for x in item.get("options") or []) if o)[:MAX_OPTIONS]
+    options = tuple(o for o in (_option_text(x) for x in item.get("options") or []) if o)[:MAX_OPTIONS]
     return Question(key, ask, str(item.get("assume") or "something sensible").strip(), changes * COST[cost], options, cost)
 
 
@@ -438,7 +452,7 @@ Return JSON:
   {{"fact": short_snake_case,
     "cost_if_wrong": "high" (bad advice, harm to health, money or legal standing), "medium" (wasted effort) or "low" (easy to correct next message),
     "ask": a short plain question for that one fact, without the options,
-    "options": 2-3 likely answers, short (under 20 characters), the most likely first,
+    "options": 2-3 likely answers, a few words each (under 40 characters), the most likely first,
     "assume": what to assume if they skip it - the most likely reading}}"""
 
 _DIFFER_ITEM: dict[str, Any] = {
