@@ -13,8 +13,6 @@ import {
   ChatMarkdown,
   CheckIcon,
   CopyIcon,
-  MessageCircleIcon,
-  ShieldIcon,
   Spinner,
   WiAvatar,
   cn,
@@ -37,12 +35,6 @@ const SUGGESTIONS = [
   { text: "Explore a career", icon: null },
   { text: "Find the right person", icon: null },
   { text: "Make a decision", icon: null },
-];
-const GUEST_PLACEHOLDER_HINTS = [
-  "Ask about a health concern",
-  "Understand a tax or legal issue",
-  "Plan your education or career",
-  "Find the right expert for your situation",
 ];
 // A message typed before signing up waits here through the WhatsApp sign-up,
 // and is back in the box afterwards (this tab only).
@@ -122,7 +114,6 @@ export default function WiChat() {
   }, [cacheKey, messages, loaded, keepWiChat]);
   const [sending, setSending] = useState(false);
   const [draft, setDraft] = useState("");
-  const [guestHint, setGuestHint] = useState(0);
   const [quickPromptSelected, setQuickPromptSelected] = useState(false);
   const { me, setFreeLeft } = useChatter();
   const name = isMember(me) ? me?.name ?? null : null;
@@ -418,11 +409,6 @@ export default function WiChat() {
       </div>
     );
   const guest = !!me && !member;
-  useEffect(() => {
-    if (!guest || !empty || draft) return;
-    const timer = window.setInterval(() => setGuestHint((hint) => (hint + 1) % GUEST_PLACEHOLDER_HINTS.length), 4000);
-    return () => window.clearInterval(timer);
-  }, [draft, empty, guest]);
 
   const composer = (
     <Composer
@@ -436,7 +422,7 @@ export default function WiChat() {
       onKeyDown={onKeyDown}
       disabled={sending}
       big={empty}
-      placeholder={quickPromptSelected ? "" : empty ? (guest ? GUEST_PLACEHOLDER_HINTS[guestHint] : "Ask Wi anything...") : "Reply to Wi"}
+      placeholder={quickPromptSelected ? "" : empty ? (guest ? "What's on your mind?" : "Ask Wi anything...") : "Reply to Wi"}
       hint={quickPromptSelected ? null : (
         guest ? (
           signInNeeded ? "Sign up to keep chatting with Wi" : null
@@ -453,13 +439,9 @@ export default function WiChat() {
             <div className="flex max-w-[640px] flex-col items-center gap-3.5 text-center">
               {guest ? (
                 <>
-                  <h1 className="hero m-0 text-ink">
-                    Big decisions.
-                    <br />
-                    Better answers. Real experts.
-                  </h1>
+                  <h1 className="hero m-0 text-ink">Better decisions, together.</h1>
                   <p className="m-0 text-base leading-6 text-text-secondary">
-                    Get in-depth answers, practical guidance and connect with the right people — from your own network to trusted experts.
+                    Get the best of AI and human expertise, from people you know to trusted experts.
                   </p>
                 </>
               ) : (
@@ -468,7 +450,7 @@ export default function WiChat() {
                 </h1>
               )}
             </div>
-            <div className="flex w-full max-w-[640px] flex-col gap-3">
+            <div className="flex w-full max-w-[768px] flex-col gap-4">
               {composer}
               {askSignIn && <SignInCard />}
               <div className="flex flex-wrap justify-center gap-1.5">
@@ -483,7 +465,7 @@ export default function WiChat() {
                       void send(text);
                     }}
                     disabled={sending}
-                    className={cn("inline-flex h-10 items-center rounded-pill bg-surface-subtle px-3.5 text-[13px] font-medium text-ink hover:bg-surface-sunk sm:h-8", icon && "gap-2")}
+                    className={cn("inline-flex h-10 items-center rounded-pill border border-border-subtle bg-surface-card px-4 text-sm text-ink hover:bg-surface-subtle", icon && "gap-2")}
                   >
                     {icon && <span className="text-text-muted">{icon}</span>}
                     {text}
@@ -491,19 +473,6 @@ export default function WiChat() {
                 ))}
               </div>
             </div>
-            {guest && (
-              <ul className="m-0 flex list-none flex-wrap justify-center gap-x-6 gap-y-1 p-0 pt-4">
-                {[
-                  { text: "Privacy in your control", icon: <ShieldIcon size={14} /> },
-                  { text: "Verified human experts", icon: <CheckIcon size={14} /> },
-                  { text: "Available on WhatsApp", icon: <MessageCircleIcon size={14} /> },
-                ].map(({ text, icon }) => (
-                  <li key={text} className="caption inline-flex items-center gap-1.5 text-text-muted">
-                    {icon}{text}
-                  </li>
-                ))}
-              </ul>
-            )}
           </div>
         ) : (
           <>
@@ -599,12 +568,14 @@ function Composer({
   placeholder: string;
   hint: React.ReactNode;
 }) {
+  // Sized like ChatGPT's box (owner, 2026-12-29): one line that grows as you type, the send
+  // button inside it; on the welcome screen it only gets a soft shadow.
   return (
     <form
       onSubmit={onSubmit}
       className={cn(
-        "flex flex-col gap-2 rounded-[20px] border border-border-control bg-surface-card focus-within:border-text-muted",
-        big ? "px-4 pb-3 pt-3.5 shadow-card sm:pl-[18px]" : "py-2 pl-4 pr-2.5",
+        "flex flex-col gap-1 rounded-[28px] border border-border-control bg-surface-card py-2.5 pl-5 pr-2.5 focus-within:border-text-muted",
+        big && "shadow-card",
       )}
     >
       <label htmlFor="wi-message" className="sr-only">
@@ -613,25 +584,17 @@ function Composer({
       <div className="flex items-end gap-2">
         <textarea
           id="wi-message"
-          rows={big ? 2 : 1}
+          rows={1}
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={onKeyDown}
           placeholder={placeholder}
           maxLength={4000}
-          className={cn(
-            "max-h-48 flex-1 resize-none bg-transparent py-1.5 text-base leading-[22px] text-ink outline-none sm:text-[15px] [field-sizing:content] placeholder:text-text-muted",
-            big ? "min-h-14" : "min-h-9",
-          )}
+          className="max-h-48 min-h-9 flex-1 resize-none bg-transparent py-1.5 text-base leading-[22px] text-ink outline-none [field-sizing:content] placeholder:text-text-muted"
         />
-        {!big && <SendButton disabled={!draft.trim() || disabled} />}
+        <SendButton disabled={!draft.trim() || disabled} />
       </div>
-      {(big || hint) && (
-        <div className="flex items-center gap-2">
-          <span className="caption flex-1 text-text-muted">{hint}</span>
-          {big && <SendButton disabled={!draft.trim() || disabled} />}
-        </div>
-      )}
+      {hint && <span className="caption pb-0.5 text-text-muted">{hint}</span>}
     </form>
   );
 }
@@ -642,7 +605,7 @@ function SendButton({ disabled }: { disabled: boolean }) {
       type="submit"
       aria-label="Send"
       disabled={disabled}
-      className="flex size-[34px] shrink-0 items-center justify-center rounded-pill bg-brand-blue text-white hover:bg-brand-blue-hover disabled:bg-surface-sunk disabled:text-text-muted"
+      className="flex size-9 shrink-0 items-center justify-center rounded-pill bg-ink text-white hover:opacity-85 disabled:bg-surface-sunk disabled:text-text-muted"
     >
       <ArrowUpIcon size={16} strokeWidth={2.4} />
     </button>
