@@ -716,3 +716,19 @@ def test_older_questions_without_the_kept_question_fall_back_to_the_users_messag
     messages = [HumanMessage("plan a trip for my family"), asked, AIMessage("q"), HumanMessage("Kerala")]
     assert clarify_question.previous_request(messages) == ("plan a trip for my family", "1. Where to?")
     assert clarify_question.previous_request([HumanMessage("hi")]) is None
+
+
+def test_options_are_kept_whole_not_cut_at_twenty():
+    """Owner, 2026-12-29: "options are truncated" - "Mentorship opportunities" showed as
+    "Mentorship opportuni" (cut at WhatsApp's 20-character button limit)."""
+    item = _m("kind", "flips", "high", "What type of advice?", "general",
+              ("General advice", "Specific resources", "Mentorship opportunities"))
+    (q,) = clarify_question.parse(_raw(complexity="simple", missing=[item]), "career change", "").ask
+    assert q.options == ("General advice", "Specific resources", "Mentorship opportunities")
+    assert q.text.endswith("(General advice / Specific resources / Mentorship opportunities)")
+
+
+def test_a_very_long_option_is_cut_at_a_word_and_never_breaks_the_list():
+    assert clarify_question._option_text("Yes (twice) / maybe") == "Yes twice, maybe"
+    cut = clarify_question._option_text("A remote role at a large company with good mentoring")
+    assert len(cut) <= clarify_question.OPTION_CHARS and not cut.endswith(" ") and "mentoring" not in cut

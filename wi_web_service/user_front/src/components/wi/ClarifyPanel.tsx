@@ -1,11 +1,12 @@
 "use client";
 // Wi's clarifying questions, asked just above the message box one at a time,
 // the way Claude asks its questions (owner, 2026-12-29): the chat keeps a
-// short line, the panel holds the choices. Pick a choice (it moves on to the
-// next question) or type your own, go back, skip any; Send answers sends them
+// short line, the panel holds the choices. Pick one or more choices (owner,
+// 2026-12-29: "user can select multiple options") and/or type your own, go
+// back, skip any; Send answers sends them
 // as one message, the same text as before, so Wi rebuilds the full question
 // from them (wi_super_root agent/clarify/question.py complete_question).
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { CheckIcon, ChevronDownIcon, ChevronLeftIcon, CloseIcon, cn } from "@/components/ui";
 import type { WiButton } from "@/lib/api/wi";
 
@@ -43,12 +44,12 @@ export function answersText(questions: Question[], answers: string[]): string {
 /** In the chat: what Wi asked, as a short line (answered or not). */
 export function AskedLine({ questions, waiting }: { questions: Question[]; waiting: boolean }) {
   const [open, setOpen] = useState(false);
-  const count = questions.length === 1 ? "a quick question" : `${questions.length} quick questions`;
+  const count = questions.length === 1 ? "a question" : `${questions.length} questions`;
   return (
     <div className="flex max-w-[560px] flex-col gap-2">
       <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open}
               className="flex items-center gap-1.5 self-start rounded-md text-left text-[15px] leading-6 text-ink hover:text-text-secondary">
-        {waiting ? `Wi has ${count} to tailor the answer — answer below.` : `Wi asked ${count}.`}
+        {waiting ? "Tell Wi a little more to tailor the answer — answer below." : `Wi asked ${count}.`}
         <ChevronDownIcon size={15} className={cn("shrink-0 text-text-muted transition-transform", open && "rotate-180")} />
       </button>
       {open && (
@@ -65,12 +66,13 @@ export function ClarifyPanel({ questions, disabled, onSubmit, onSkip }: {
   questions: Question[]; disabled: boolean; onSubmit: (text: string) => void; onSkip?: () => void;
 }) {
   const [at, setAt] = useState(0);
-  const [answers, setAnswers] = useState<string[]>(() => questions.map(() => ""));
+  // Per question: the choices picked (any number, in the order shown) and what they typed.
+  const [picked, setPicked] = useState<string[][]>(() => questions.map(() => []));
   const [typed, setTyped] = useState<string[]>(() => questions.map(() => ""));
   const [hidden, setHidden] = useState(false);
-  const advance = useRef<number | undefined>(undefined);
-  useEffect(() => () => window.clearTimeout(advance.current), []);
 
+  const answers = questions.map((x, i) =>
+    [...x.options.filter((o) => picked[i].includes(o)), typed[i].trim()].filter(Boolean).join(", "));
   const last = at === questions.length - 1;
   const q = questions[at];
   const answered = answers.filter((a) => a.trim()).length;
@@ -78,17 +80,10 @@ export function ClarifyPanel({ questions, disabled, onSubmit, onSkip }: {
     const text = answersText(questions, answers);
     if (text) onSubmit(text);
   };
-  const set = (i: number, value: string) => setAnswers((xs) => xs.map((x, j) => (j === i ? value : x)));
   const next = () => (last ? send() : setAt((i) => Math.min(i + 1, questions.length - 1)));
 
-  const pick = (option: string) => {
-    const on = answers[at] === option;
-    set(at, on ? "" : option);
-    setTyped((xs) => xs.map((x, j) => (j === at ? "" : x)));
-    // Picked: on to the next question after a moment (the last one waits for Send).
-    window.clearTimeout(advance.current);
-    if (!on && !last) advance.current = window.setTimeout(() => setAt((i) => Math.min(i + 1, questions.length - 1)), 220);
-  };
+  const pick = (option: string) =>
+    setPicked((xs) => xs.map((x, j) => (j !== at ? x : x.includes(option) ? x.filter((o) => o !== option) : [...x, option])));
 
   if (hidden) {
     return (
@@ -103,6 +98,7 @@ export function ClarifyPanel({ questions, disabled, onSubmit, onSkip }: {
     <section aria-label="Wi's questions"
              className="mb-2 flex max-h-[min(60dvh,460px)] flex-col overflow-hidden rounded-[18px] border border-border-control bg-surface-card shadow-card">
       <header className="flex items-center gap-2 border-b border-border-subtle px-4 py-2.5">
+        <span className="shrink-0 text-[13px] font-medium text-ink">Tell me a little more</span>
         {questions.length > 1 ? (
           <nav aria-label="Questions" className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
             {questions.map((x, i) => (
@@ -114,10 +110,10 @@ export function ClarifyPanel({ questions, disabled, onSubmit, onSkip }: {
                 {i + 1}
               </button>
             ))}
-            <span className="caption ml-1 shrink-0 text-text-muted">Question {at + 1} of {questions.length}</span>
+            <span className="caption ml-1 hidden shrink-0 text-text-muted sm:inline">Question {at + 1} of {questions.length}</span>
           </nav>
         ) : (
-          <span className="caption flex-1 text-text-muted">A quick question</span>
+          <span className="flex-1" />
         )}
         <button type="button" aria-label="Hide the questions" title="Hide" onClick={() => setHidden(true)}
                 className="flex size-7 shrink-0 items-center justify-center rounded-md text-text-muted hover:bg-surface-subtle hover:text-ink">
@@ -127,10 +123,11 @@ export function ClarifyPanel({ questions, disabled, onSubmit, onSkip }: {
 
       <fieldset key={at} disabled={disabled} className="m-0 flex min-h-0 flex-col gap-3 overflow-y-auto border-0 px-4 pb-3 pt-3.5">
         <legend className="float-left mb-1 w-full p-0 text-[15px] font-medium leading-[22px] text-ink">{q.ask}</legend>
+        {q.options.length > 1 && <p className="caption m-0 -mt-2 text-text-muted">Pick any that fit, or type your own.</p>}
         {q.options.length > 0 && (
           <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
             {q.options.map((o, i) => {
-              const on = answers[at] === o && !typed[at].trim();
+              const on = picked[at].includes(o);
               return (
                 <li key={o}>
                   <button type="button" aria-pressed={on} onClick={() => pick(o)}
@@ -140,7 +137,7 @@ export function ClarifyPanel({ questions, disabled, onSubmit, onSkip }: {
                                         on ? "bg-ink text-surface-card" : "bg-surface-subtle text-text-secondary")}>
                       {on ? <CheckIcon size={13} /> : i + 1}
                     </span>
-                    <span className="min-w-0 flex-1">{o}</span>
+                    <span className="min-w-0 flex-1 break-words">{o}</span>
                   </button>
                 </li>
               );
@@ -153,7 +150,6 @@ export function ClarifyPanel({ questions, disabled, onSubmit, onSkip }: {
                  onChange={(e) => {
                    const value = e.target.value;
                    setTyped((xs) => xs.map((x, j) => (j === at ? value : x)));
-                   set(at, value);
                  }}
                  onKeyDown={(e) => {
                    if (e.key === "Enter" && !e.nativeEvent.isComposing) {
