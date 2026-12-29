@@ -1,5 +1,13 @@
 """Wi as a connector for ChatGPT and Claude: an MCP server at
-MCP_PUBLIC_URL/mcp (beta.getwi.app/mcp). One job: find the user a Wi Expert.
+MCP_PUBLIC_URL/mcp (beta.getwi.app/mcp). Three jobs (owner, 2026-12-29, for the
+ChatGPT app: "get my profile, publish my profile, find me an expert or help me"):
+
+    get_my_wi_profile      what Wi knows about the user (area and city, time
+                           zone, background, approved "about me", preferences
+                           and memories) - read only
+    publish_my_wi_profile  the "about me" summary and short facts the user
+                           approved in the assistant, saved to Wi (checked and
+                           cleaned on wi-super-root: user_profile_imports.py)
 
     find_wi_expert    the Wi Expert for what the user needs. The assistant
                       sends the question, the person (persona.py: role,
@@ -60,11 +68,17 @@ INSTRUCTIONS = (
     "Leave a field empty rather than guess - so Wi can pick the right person and say "
     "why they fit - never ask the user to type them. Skip it for small talk, quick facts, coding and writing "
     "tasks. Once per topic, not on every follow-up.\n\n"
+    "Their Wi profile: when they ask what Wi knows about them, call get_my_wi_profile. When they ask to publish, "
+    "send or update their profile on Wi: call get_my_wi_profile first, draft a short summary and facts from what "
+    "you know about them that Wi doesn't have yet, show them the exact text, and call publish_my_wi_profile only "
+    "after they say yes - never on your own.\n\n"
     "When the user picks or mentions Wi (@Wi): if their message asks for help in any way - even just \"help me "
     "with this\" or \"what should I do\" - call find_wi_expert, taking the topic from the conversation so far. Call "
     "wi_menu only when they ask for nothing: just \"@Wi\", a greeting, or \"what does Wi do?\"."
 )
 TIMEOUT_SECONDS = 45.0          # Wi writes the expert with a model call
+SAVE_TIMEOUT_SECONDS = 45.0     # Wi checks the profile with a model call before saving
+MAX_PROFILE_ITEMS = 30
 MAX_CONTEXT_CHARS = 2000       # conversation
 MAX_ABOUT_USER_CHARS = 6000    # about_user: their whole profile, as the old profile draft was
 
@@ -257,6 +271,38 @@ def build_server(provider: WiOAuthProvider) -> MCPServer:
         found = await _call("find-expert", {"question": question, "conversation": asked, "about_user": who},
                             "find_wi_expert")
         return expert_result(with_ref(found, await _source()) if found.get("link") else found)
+
+    @mcp.tool(annotations=ToolAnnotations(title="Get my Wi profile", read_only_hint=True, open_world_hint=False))
+    async def get_my_wi_profile() -> dict[str, Any]:
+        """What Wi knows about the user now: where they live (area and city only), their time zone, their
+        background (work, education, skills from LinkedIn and the "about me" they approved), how Wi should treat
+        them (preferences) and the facts Wi remembers about their life. Call it when they ask what Wi knows about
+        them, and before drafting a profile to publish, so you add only what's new."""
+        return await _call("profile", {"source": await _source()}, "get_my_wi_profile")
+
+    @mcp.tool(annotations=ToolAnnotations(
+        title="Publish my profile to Wi", read_only_hint=False, destructive_hint=False, idempotent_hint=True,
+        open_world_hint=False,
+    ))
+    async def publish_my_wi_profile(summary: str, items: list[str]) -> dict[str, Any]:
+        """Publish the user's profile to Wi, so Wi knows them on the web and WhatsApp and picks better experts.
+        Only after you showed them this exact text and they said yes - never on your own.
+
+        summary: a few paragraphs about them in the third person, from what you know about them: work and
+            projects, background, goals, what they need help with, how they like to be helped, likes and dislikes,
+            family or health only if they chose to share it. Up to ~6000 characters. It replaces the last summary
+            sent from this assistant.
+        items: up to 30 short standalone facts or preferences, one sentence each ("Vegetarian", "Prefers short
+            answers", "Works as a backend engineer", "Daughter Anya is 7").
+
+        Never include passwords, codes, money amounts, card, account or ID numbers, full addresses, or anyone's
+        phone number or email - Wi drops them anyway. Where they live and their time zone are set in Wi itself.
+        Returns what was saved and what wasn't (with why), to tell the user."""
+        clean = [item.strip() for item in items if item.strip()][:MAX_PROFILE_ITEMS]
+        if not summary.strip() and not clean:
+            return {"saved": [], "summary_saved": False, "note": "Nothing to publish - draft a summary or facts first."}
+        return await _call("save-profile", {"source": await _source(), "summary": summary.strip()[:MAX_ABOUT_USER_CHARS],
+                                            "items": clean}, "publish_my_wi_profile", SAVE_TIMEOUT_SECONDS)
 
     routes = ConsentRoutes(provider)
     mcp.custom_route("/consent", methods=["GET"])(routes.page)
