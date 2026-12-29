@@ -64,8 +64,7 @@ def test_a_message_goes_to_super_root_as_the_signed_in_user(signed_in, asha, sup
     assert response.status_code == 200 and response.json() == {"messages": [{"text": "Hi", "buttons": []}]}
     [request] = calls
     assert request.method == "POST" and request.url.path == "/internal/web/messages"
-    assert json.loads(request.content) == {"user_id": str(asha.id), "text": "book a table", "chat_id": None,
-                                          "new_chat": False}
+    assert json.loads(request.content) == {"user_id": str(asha.id), "text": "book a table", "chat_id": None}
     assert request.headers.get("x-service-token") == "test-token"
 
 
