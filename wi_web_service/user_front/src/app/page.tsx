@@ -457,13 +457,7 @@ export default function WiChat() {
       placeholder={quickPromptSelected ? "" : empty ? (guest ? GUEST_PLACEHOLDER_HINTS[guestHint] : "What do you need help with?") : "Reply to Wi"}
       hint={quickPromptSelected ? null : (
         guest ? (
-          signInNeeded ? (
-            "Sign up to keep chatting with Wi"
-          ) : (
-            <>
-              Try Wi for free · No sign-up required
-            </>
-          )
+          signInNeeded ? "Sign up to keep chatting with Wi" : null
         ) : empty ? (
           "Same Wi as on WhatsApp"
         ) : null
