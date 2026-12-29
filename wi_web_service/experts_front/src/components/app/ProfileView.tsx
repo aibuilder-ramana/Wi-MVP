@@ -7,10 +7,9 @@
 // column on a phone). Each part they can change has its pencil. The public page itself
 // (/@handle, components/public) is unchanged.
 import { useState, type ReactNode } from "react";
-import { CheckIcon, ClockIcon, ExternalLinkIcon, GlobeIcon, LinkIcon, MapPinIcon, ShieldCheckIcon, cn } from "@/components/ui";
+import { CheckIcon, ClockIcon, ExternalLinkIcon, GlobeIcon, LinkIcon, MapPinIcon, PencilIcon, ShieldCheckIcon, cn } from "@/components/ui";
 import { type PublicExpert } from "@/components/public/DesktopProfile";
-import { EditButton } from "@/components/public/EditButton";
-import { PhotoEditButton } from "@/components/public/PhotoEditButton";
+import Link from "next/link";
 import { WiQr } from "@/components/public/WiQr";
 import { askLine } from "@/components/public/WiCard";
 
@@ -44,16 +43,11 @@ export function ProfileView({ data }: { data: PublicExpert }) {
     <div className="flex w-full flex-col gap-5">
       {/* Who they are, and what they can do from here */}
       <header className="flex flex-col gap-5 rounded-2xl border border-border-subtle bg-surface-card p-5 sm:p-6 md:flex-row md:items-start">
-        {/* The photo's pencil sits on its corner (the public page's "Add photo" circle is too big here). */}
-        <div className="relative self-start">
+        <div className="self-start">
           <Avatar url={profile.avatar.url} initials={profile.avatar.initials} />
-          <PhotoEditButton className="absolute -bottom-1 -right-1" />
         </div>
         <div className="flex min-w-0 flex-1 flex-col gap-2">
-          <div className="flex items-center gap-2">
-            <h1 className="m-0 text-[26px] font-semibold leading-8 tracking-[-0.01em] text-ink">{profile.name}</h1>
-            <EditButton href="/profile/edit" label="Edit your name, headline and details" className="size-7" />
-          </div>
+          <h1 className="m-0 text-[26px] font-semibold leading-8 tracking-[-0.01em] text-ink">{profile.name}</h1>
           {profile.headline && <p className="m-0 text-[15px] leading-[22px] text-text-secondary">{profile.headline}</p>}
           <ul className="m-0 mt-1 flex list-none flex-wrap items-center gap-x-4 gap-y-1.5 p-0 text-[13px] text-text-secondary">
             {profile.verified && (
@@ -67,6 +61,11 @@ export function ProfileView({ data }: { data: PublicExpert }) {
           </ul>
         </div>
         <div className="flex flex-wrap gap-2 md:flex-col md:items-stretch">
+          {/* Everything on this page is changed in one place (owner, 2026-12-29: no pencils). */}
+          <Link href="/profile/edit"
+                className="inline-flex h-9 items-center justify-center gap-2 rounded-md border border-border-control bg-surface-card px-4 text-sm font-medium text-ink no-underline hover:bg-surface-subtle hover:text-ink">
+            <PencilIcon size={15} />Edit profile
+          </Link>
           <button type="button" onClick={() => void copy()}
                   className="inline-flex h-9 items-center justify-center gap-2 rounded-md bg-brand-blue px-4 text-sm font-medium text-white hover:bg-brand-blue-hover">
             {copied ? <><CheckIcon size={15} />Link copied</> : <><LinkIcon size={15} />Copy link</>}
@@ -83,7 +82,7 @@ export function ProfileView({ data }: { data: PublicExpert }) {
 
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div className="flex min-w-0 flex-col gap-5">
-          <Card title={`About ${first}`} edit={<EditButton href="/profile/edit" label={`Edit About ${first}`} className="size-7" />}>
+          <Card title={`About ${first}`}>
             {profile.about
               ? <p className="m-0 whitespace-pre-line text-[15px] leading-6 text-ink">{profile.about}</p>
               : <p className="m-0 text-[15px] text-text-muted">Tell people what you do and how a call helps.</p>}
@@ -130,7 +129,7 @@ export function ProfileView({ data }: { data: PublicExpert }) {
         </div>
 
         <aside className="flex min-w-0 flex-col gap-5">
-          <Card title="Consultations" edit={<EditButton href="/prices" label="Edit prices and call lengths" className="size-7" />}>
+          <Card title="Consultations">
             {offerings.length ? (
               <ul className="m-0 flex list-none flex-col gap-2 p-0">
                 {offerings.map((o) => {
@@ -150,12 +149,9 @@ export function ProfileView({ data }: { data: PublicExpert }) {
             ) : (
               <p className="m-0 text-sm text-text-muted">Set your prices so people can book you.</p>
             )}
-            <div className="mt-4 flex items-center justify-between gap-2">
-              <h3 className="m-0 text-[13px] font-medium text-text-secondary">
-                Next open times{data.timezone ? ` · ${zoneCity(data.timezone)} time` : ""}
-              </h3>
-              <EditButton href="/calendar/availability" label="Edit your hours" className="size-7" />
-            </div>
+            <h3 className="m-0 mt-4 text-[13px] font-medium text-text-secondary">
+              Next open times{data.timezone ? ` · ${zoneCity(data.timezone)} time` : ""}
+            </h3>
             {times.length ? (
               <ul className="m-0 mt-2 flex list-none flex-col p-0">
                 {times.map((t) => {
@@ -213,7 +209,7 @@ function Avatar({ url, initials }: { url: string | null; initials: string }) {
   );
 }
 
-function Card({ title, note, edit, children }: { title: string; note?: string; edit?: ReactNode; children: ReactNode }) {
+function Card({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
   return (
     <section className="rounded-2xl border border-border-subtle bg-surface-card p-5">
       <div className="mb-3 flex items-start justify-between gap-3">
@@ -221,7 +217,6 @@ function Card({ title, note, edit, children }: { title: string; note?: string; e
           <h2 className="m-0 text-[15px] font-semibold leading-[22px] text-ink">{title}</h2>
           {note && <p className="m-0 text-[13px] leading-[18px] text-text-muted">{note}</p>}
         </div>
-        {edit}
       </div>
       {children}
     </section>

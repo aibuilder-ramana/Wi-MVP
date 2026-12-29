@@ -8,7 +8,7 @@ import { uploadPhoto } from "@/lib/api/expert";
 
 const SIDE = 512;
 
-async function squareJpeg(file: File): Promise<Blob> {
+export async function squareJpeg(file: File): Promise<Blob> {
   const bitmap = await createImageBitmap(file);
   const side = Math.min(bitmap.width, bitmap.height);
   const canvas = document.createElement("canvas");

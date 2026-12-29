@@ -3,10 +3,13 @@
 // expert reviewed - headline, location, summary, experience, education, skills,
 // certifications and links - plus their areas of expertise. Saving updates both the
 // public profile (headline, about, city) and the About You details.
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   AddField,
+  Avatar,
+  ChevronRightIcon,
   Badge,
   Button,
   Callout,
@@ -20,7 +23,9 @@ import {
   ValueChip,
 } from "@/components/ui";
 import { ApiError } from "@/lib/api/client";
-import { generateExpertises, generateProfile, patchExpert, saveAboutDetails, setExpertiseStatus } from "@/lib/api/expert";
+import { generateExpertises, generateProfile, patchExpert, saveAboutDetails, setExpertiseStatus, uploadPhoto } from "@/lib/api/expert";
+import { squareJpeg } from "@/components/public/PhotoEditButton";
+import { formatDuration, formatMoney } from "@/lib/onboarding/pricing";
 import type { ExpertiseOut, ExpertOut, LinkOut } from "@/lib/api/types";
 import { setExpert, useExpert } from "@/lib/expert/store";
 
@@ -28,10 +33,14 @@ import { setExpert, useExpert } from "@/lib/expert/store";
 let profileRequest: Promise<ExpertOut> | null = null;
 
 // /profile/edit (owner, 2026-12-17: was /onboarding/profile): the expert edits their public profile.
+// The one place to change anything on it (owner, 2026-12-29: no pencils on the
+// Profile): photo, name, details, links, and the way to prices and hours.
 export default function EditProfile() {
   const state = useExpert();
   const router = useRouter();
   const expert = state.expert;
+  const [firstName, setFirstName] = useState("");
+  const [lastName, setLastName] = useState("");
   const [headline, setHeadline] = useState("");
   const [about, setAbout] = useState("");
   const [city, setCity] = useState("");
@@ -51,6 +60,8 @@ export default function EditProfile() {
     if (!profile) return;
     const details = expert?.about_you?.details;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- the server profile is the source of truth for the form initial values
+    setFirstName(expert?.identity?.first_name ?? "");
+    setLastName(expert?.identity?.last_name ?? "");
     setHeadline(details?.headline || profile.headline);
     setAbout(details?.summary || profile.about);
     setCity(details?.location || profile.city);
@@ -60,7 +71,7 @@ export default function EditProfile() {
     setSkills(details?.skills?.length ? details.skills : profile.expertise);
     setCertifications(details?.certifications ?? []);
     setLinks(expert?.onboarding?.links?.length ? expert.onboarding.links : details?.public_profiles ?? []);
-  }, [expert?.profile, expert?.about_you?.details, expert?.onboarding?.links]);
+  }, [expert?.profile, expert?.about_you?.details, expert?.onboarding?.links, expert?.identity]);
 
   useEffect(() => {
     if (!expert || expert.profile || profileRequest) return;
@@ -118,8 +129,14 @@ export default function EditProfile() {
   }
 
   const age = years === "" ? null : Number(years);
+  // A name checked against an ID can't be changed here (the server refuses: name_locked).
+  const nameLocked = expert.identity_check.status === "verified";
+  const nameChanged = !nameLocked && (firstName.trim() !== (expert.identity?.first_name ?? "")
+    || lastName.trim() !== (expert.identity?.last_name ?? ""));
   const formError =
-    headline.trim().length < 2 || headline.trim().length > 80
+    !nameLocked && (firstName.trim().length < 1 || firstName.trim().length > 60 || lastName.trim().length > 60)
+      ? "Enter your first name (up to 60 characters)."
+      : headline.trim().length < 2 || headline.trim().length > 80
       ? "The headline must be between 2 and 80 characters."
       : about.trim().length < 40 || about.trim().length > 2000
         ? "The about text must be between 40 and 2,000 characters."
@@ -138,6 +155,7 @@ export default function EditProfile() {
     setError("");
     try {
       await patchExpert({
+        ...(nameChanged ? { identity: { first_name: firstName.trim(), last_name: lastName.trim() || null } } : {}),
         profile: { headline: headline.trim(), about: about.trim(), city: city.trim(), years_experience: age },
       });
       setExpert(await saveAboutDetails({
@@ -163,6 +181,16 @@ export default function EditProfile() {
       }
     >
       <ScreenTitle title="Edit profile" intro="What people see on your Wi page. Keep it accurate - you can change it any time." />
+      <Section title="Photo and name">
+        <PhotoField name={`${firstName} ${lastName}`.trim()} src={expert.identity?.avatar_url ?? undefined} />
+        <div className="grid gap-3.5 sm:grid-cols-2">
+          <TextField label="First name" value={firstName} maxLength={60} disabled={nameLocked}
+                     onChange={(e) => setFirstName(e.target.value)} />
+          <TextField label="Last name" value={lastName} maxLength={60} disabled={nameLocked} helper="Optional"
+                     onChange={(e) => setLastName(e.target.value)} />
+        </div>
+        {nameLocked && <p className="caption m-0 text-text-muted">Your name was checked against your ID, so it can&rsquo;t be changed here.</p>}
+      </Section>
       <Section title="Overview">
         <TextField label="Headline" value={headline} maxLength={80} helper="Your role and where, e.g. Paediatrician · Manipal Hospital"
                    onChange={(e) => setHeadline(e.target.value)} />
@@ -191,8 +219,62 @@ export default function EditProfile() {
         }}
       />
 
+      <Section title="Prices and hours">
+        <MoreRow href="/prices" label="Prices and call lengths"
+                 value={expert.offerings.length
+                   ? [...expert.offerings].sort((a, b) => a.duration_minutes - b.duration_minutes)
+                       .map((o) => `${formatDuration(o.duration_minutes)} · ${formatMoney(o.price_minor / 100, o.currency)}`).join(", ")
+                   : "Not set yet"} />
+        <MoreRow href="/calendar/availability" label="Your hours" value="When people can book you" />
+      </Section>
+
       {(error || formError) && <Callout variant="consent">{error || formError}</Callout>}
     </Screen>
+  );
+}
+
+/** The photo: picked, cropped square in the browser, uploaded at once (no Save needed). */
+function PhotoField({ name, src }: { name: string; src?: string }) {
+  const input = useRef<HTMLInputElement>(null);
+  const [shown, setShown] = useState(src);
+  const [state, setState] = useState<"idle" | "busy" | "failed">("idle");
+  async function picked(file: File | undefined) {
+    if (!file) return;
+    setState("busy");
+    try {
+      const image = await squareJpeg(file);
+      setExpert(await uploadPhoto(image));
+      setShown(URL.createObjectURL(image));
+      setState("idle");
+    } catch {
+      setState("failed");
+    }
+  }
+  return (
+    <div className="flex items-center gap-4">
+      <Avatar name={name || "Wi user"} src={shown} size="lg" />
+      <div className="flex flex-col gap-1">
+        <Button variant="secondary" busy={state === "busy"} onClick={() => input.current?.click()}>
+          {shown ? "Change photo" : "Add photo"}
+        </Button>
+        {state === "failed" && <span role="alert" className="caption text-danger-text">Couldn’t upload. Try a JPEG or PNG.</span>}
+      </div>
+      <input ref={input} type="file" accept="image/jpeg,image/png,image/webp" hidden
+             onChange={(e) => { void picked(e.target.files?.[0]); e.target.value = ""; }} />
+    </div>
+  );
+}
+
+/** A setting kept on its own page (prices, hours): what it is now, and the way there. */
+function MoreRow({ href, label, value }: { href: string; label: string; value: string }) {
+  return (
+    <Link href={href} className="-mx-2 flex items-center justify-between gap-3 rounded-lg px-2 py-2.5 text-ink no-underline hover:bg-surface-subtle hover:text-ink">
+      <span className="flex min-w-0 flex-col">
+        <span className="text-[15px] font-medium">{label}</span>
+        <span className="truncate text-[13px] text-text-secondary">{value}</span>
+      </span>
+      <ChevronRightIcon size={18} className="shrink-0 text-text-muted" />
+    </Link>
   );
 }
 
