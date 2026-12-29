@@ -1,16 +1,12 @@
 "use client";
-// Chat with Wi on the website: one conversation per topic (owner, 2026-12-29),
-// separate from WhatsApp's; what Wi knows about the person is shared by both
-// (wi_web_service/api/chat.py). "/" is the latest conversation, "/?c=<id>" one
-// of them, "/?c=new" a new one. A message on a different topic moves into a new
-// conversation of its own (super-root agent/reply/topic.py).
+// Chat with Wi on the website: one conversation, separate from WhatsApp's; what Wi
+// knows about the person is shared by both (wi_web_service/api/chat.py).
 // A message is answered by the same agent; Wi's buttons send their id back, so
 // a tap here goes exactly to its item, as on WhatsApp. The history is read
 // once when the chat opens, never on a timer.
 import { PersonAvatar } from "@/components/wi/Account";
 import Link from "next/link";
-import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import {
   ArrowDownIcon,
   ArrowUpIcon,
@@ -33,10 +29,8 @@ import { nextKey, useChatStore, type WiChatMessage } from "@/components/wi/ChatS
 import { buttonPrimary, buttonSecondary } from "@/components/wi/parts";
 import { useWaiting } from "@/components/wi/WaitingContext";
 import { ApiError } from "@/lib/api/client";
-import { getWiHistory, replayAfterConnect, sendToWi, type ChatMe, type ExpertCard, type WebChat, type WiButton } from "@/lib/api/wi";
+import { getWiHistory, replayAfterConnect, sendToWi, type ChatMe, type ExpertCard, type WiButton } from "@/lib/api/wi";
 import { AskedLine, ClarifyPanel, isClarifySkipButton, isOptionButton, parseQuestions } from "@/components/wi/ClarifyPanel";
-import { NEW_CHAT, chatHref } from "@/components/wi/Conversations";
-import { useShellTitle } from "@/components/wi/ShellTitle";
 import { BookingSheet, timeLabel } from "@/components/wi/BookingSheet";
 import { SIGN_UP_BUTTON_ID, SignUpTerms, WhatsAppSignUp, openSignUp } from "@/components/wi/WhatsAppSignUp";
 import { EXPERT_CHATS_CHANGED, expertChatHref } from "@/lib/api/experts";
@@ -127,52 +121,22 @@ const isSitePath = (url?: string): url is string => !!url && url.startsWith("/")
 const reducedMotion = () =>
   typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
-/** The page: which conversation is in the address (?c=), read through the
- * router so moving between conversations never reloads the app. Each is its own view (key). */
-export default function WiChatPage() {
-  return (
-    <Suspense fallback={null}>
-      <ChatFromAddress />
-    </Suspense>
-  );
-}
-
-function ChatFromAddress() {
-  const conversation = useSearchParams().get("c");
-  return <WiChat key={conversation ?? LATEST} conversation={conversation} />;
-}
-
-/** "/" without ?c=: the user's latest conversation (the server picks it). */
-const LATEST = "latest";
-
-/** One conversation with Wi on the website (WhatsApp is a separate one); what
- * Wi knows about the person is shared by all of them. */
-function WiChat({ conversation }: { conversation: string | null }) {
-  const router = useRouter();
+/** The chat with Wi on the website: one conversation (WhatsApp is a separate
+ * one); what Wi knows about the person is shared by both. */
+export default function WiChat() {
   const { refresh } = useWaiting();      // the menu's Waiting on you, refreshed after each turn
   // Kept by the app frame for the whole visit: back from an expert chat, the conversation is already here.
   // What this chat had when you left it (ChatStore): shown at once, then refreshed.
-  const { wiChat, keepWiChat, chats, refreshChats } = useChatStore();
-  const fresh = conversation === NEW_CHAT;
-  const cacheKey = conversation ?? LATEST;
+  const { wiChat, keepWiChat, refreshWebChat } = useChatStore();
+  const cacheKey = "web";
   const cached = wiChat(cacheKey);
   const [messages, setMessages] = useState<ChatMessage[]>(cached?.messages ?? []);
-  const [loaded, setLoaded] = useState(cached?.loaded ?? fresh);
-  // Which chat this is: from the address, else learnt from the history or the first reply.
-  const [chat, setChat] = useState<WebChat | undefined>(cached?.chat);
-  const chatId = fresh ? null : conversation ?? chat?.id ?? null;
-  const chatIdRef = useRef(chatId);
-  useEffect(() => {
-    chatIdRef.current = chatId;
-  }, [chatId]);
-  const title = (chatId && chats.find((c) => c.id === chatId)?.title) || chat?.title || "";
-  useShellTitle(title);
-  const left = cached?.left ?? null;      // the conversation this one was split from, just now
+  const [loaded, setLoaded] = useState(cached?.loaded ?? false);
   const messagesRef = useRef(messages);
   useEffect(() => {
     messagesRef.current = messages;
-    keepWiChat(cacheKey, { messages, loaded, chat });
-  }, [cacheKey, messages, loaded, chat, keepWiChat]);
+    keepWiChat(cacheKey, { messages, loaded });
+  }, [cacheKey, messages, loaded, keepWiChat]);
   const [sending, setSending] = useState(false);
   const [draft, setDraft] = useState("");
   const [guestHint, setGuestHint] = useState(0);
@@ -192,13 +156,8 @@ function WiChat({ conversation }: { conversation: string | null }) {
 
   const load = useCallback(async () => {
     if (sendingRef.current) return;     // the reply on its way would be overwritten
-    if (fresh) {                        // a new conversation: nothing to read yet
-      setLoaded(true);
-      return;
-    }
     try {
-      const { chat: found, messages: server } = await getWiHistory(conversation);
-      if (found) setChat(found);
+      const server = await getWiHistory();
       if (!sendingRef.current) {
         let grew = false;
         setMessages((local) => {
@@ -213,7 +172,7 @@ function WiChat({ conversation }: { conversation: string | null }) {
     } finally {
       setLoaded(true);
     }
-  }, [followIfAtBottom, fresh, conversation]);
+  }, [followIfAtBottom]);
 
   // Read once when the chat opens, never again on a timer (owner, 2026-12-15:
   // refreshing the chat is bad behaviour). Back from another page in the same
@@ -256,30 +215,15 @@ function WiChat({ conversation }: { conversation: string | null }) {
       setTurnPinned(true);
       setMessages((m) => [...m, { key: nextKey(), role: "user", text: shown }]);
       try {
-        const reply = await sendToWi(text, chatIdRef.current, fresh && !chatIdRef.current);
-        const answers = reply.messages.map((r) => ({
+        const reply = await sendToWi(text);
+        const next = [...messagesRef.current, ...reply.messages.map((r) => ({
           key: nextKey(), role: "wi" as const, text: r.text, buttons: r.buttons, expert: r.expert, noExpert: r.no_expert,
           // A clarification is one interactive form. Revealing its raw text
           // first made the choices appear to load later, even though the API
           // returned both together.
           reveal: !reducedMotion() && !parseQuestions(r.text),
-        }));
-        const into = reply.chat;
-        if (into && into.id !== chatIdRef.current) {
-          // A new conversation: the first message of one, or a different topic (reply.left).
-          // It opens at its own address with this turn in it; the one it left keeps
-          // what it had (the message moved out of it).
-          const mine = messagesRef.current[messagesRef.current.length - 1];
-          const moved = reply.left ? [mine, ...answers] : [...messagesRef.current, ...answers];
-          if (reply.left) setMessages((m) => m.slice(0, -1));
-          keepWiChat(into.id, { messages: moved, loaded: true, chat: into, left: reply.left ?? null });
-          keepWiChat(LATEST, { messages: [], loaded: false });       // "/" reads the latest again
-          if (fresh) keepWiChat(NEW_CHAT, { messages: [], loaded: true });
-          router.replace(chatHref(into.id));
-        } else {
-          setMessages([...messagesRef.current, ...answers]);
-          if (into) setChat(into);
-        }
+        }))];
+        setMessages(next);
         // A recommendation opens a chat with that expert: the menu's Experts shows it now.
         if (reply.messages.some((r) => r.expert?.chat_id)) window.dispatchEvent(new Event(EXPERT_CHATS_CHANGED));
         if (typeof reply.free_left === "number") setFreeLeft(reply.free_left);
@@ -298,10 +242,10 @@ function WiChat({ conversation }: { conversation: string | null }) {
         sendingRef.current = false;
         setSending(false);
         void refresh();
-        refreshChats();            // a new conversation, or this one moved to the top of the menu
+        refreshWebChat();          // the first message names the chat (the menu shows it)
       }
     },
-    [refresh, setFreeLeft, pinOnNextRender, refreshChats, signInNeeded, fresh, keepWiChat, router],
+    [refresh, setFreeLeft, pinOnNextRender, refreshWebChat, signInNeeded],
   );
 
   // Back from connecting Google (/?connected=google): the request that was
@@ -598,13 +542,6 @@ function WiChat({ conversation }: { conversation: string | null }) {
                   </div>
                 )}
 
-
-                {left && (
-                  <p className="caption m-0 self-center rounded-pill bg-surface-subtle px-3.5 py-1.5 text-center text-text-secondary">
-                    New topic, so Wi started a new conversation. Earlier:{" "}
-                    <Link href={chatHref(left.id)} className="font-medium text-ink">{left.title}</Link>
-                  </p>
-                )}
 
                 {messages.slice(0, lastUser < 0 ? messages.length : lastUser).map((m) => renderMessage(m, false))}
 

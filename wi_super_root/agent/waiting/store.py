@@ -41,6 +41,7 @@ from wi_common.config import get_settings as get_data_access_settings
 from wi_common.db.models import PendingActionStatus, PendingAgentAction
 from wi_common.db.session import db_manager
 from wi_super_root import telemetry
+from wi_super_root.agent.memory.chat import threads
 
 # Reminder (wi_nudges) questions. A question waiting for a typed time zone
 # isn't a yes/no: manage_reminders takes that answer.
@@ -222,8 +223,24 @@ def describe(action: PendingAgentAction) -> str:
     return f"a calendar event '{p.get('summary')}' from {p.get('start_iso')} to {p.get('end_iso')}"
 
 
+# WhatsApp and the website are separate conversations (owner, 2026-12-29): a
+# question Wi asked on one is answered there only. Each item records where it
+# was asked; older items without one are seen on both.
+CHANNEL = "channel"
+
+
+def here() -> str:
+    """The channel of this turn: the website, else WhatsApp (also background jobs)."""
+    return threads.WEB if threads.on_web() else threads.WHATSAPP
+
+
+def asked_here(action: PendingAgentAction) -> bool:
+    asked = (action.payload or {}).get(CHANNEL)
+    return asked is None or asked == here()
+
+
 async def live_items(session: AsyncSession, user_id: uuid.UUID) -> list[PendingAgentAction]:
-    """Every unexpired item waiting for this user's answer, newest first."""
+    """Every unexpired item waiting for this user's answer on this channel, newest first."""
     rows = (await session.execute(
         select(PendingAgentAction).where(
             PendingAgentAction.user_id == user_id,
@@ -232,7 +249,7 @@ async def live_items(session: AsyncSession, user_id: uuid.UUID) -> list[PendingA
         ).order_by(PendingAgentAction.created_at.desc())
     )).scalars().all()
     now = datetime.now(UTC)
-    return [row for row in rows if row.expires_at >= now and answers_for(row)]
+    return [row for row in rows if row.expires_at >= now and answers_for(row) and asked_here(row)]
 
 
 # Waiting items that timed out are still candidates for a typed reply (no time
@@ -268,6 +285,8 @@ async def candidate_items(session: AsyncSession, user_id: uuid.UUID) -> list[Pen
     now = datetime.now(UTC)
     found = []
     for row in rows:
+        if not asked_here(row):
+            continue
         late = timed_out(row, now)
         if row.status == PendingActionStatus.EXPIRED and not late:
             continue
@@ -390,7 +409,7 @@ async def create_pending_action(
         item = PendingAgentAction(
             user_id=user_id,
             kind=kind,
-            payload=payload,
+            payload={**payload, CHANNEL: payload.get(CHANNEL) or here()},
             status=PendingActionStatus.PENDING,
             expires_at=datetime.now(UTC) + timedelta(minutes=ttl_minutes),
         )

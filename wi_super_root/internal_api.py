@@ -61,7 +61,6 @@ from wi_super_root.agent.memory.chat import threads
 from wi_super_root.agent.memory.chat import window as memory_context
 from wi_super_root.agent.memory.chat.checkpoints import get_checkpointer
 from wi_super_root.agent.memory.user_attributes import sync_calendar_timezone
-from wi_super_root.agent.reply import topic
 from wi_super_root.agent.waiting import open_items
 from wi_super_root.demo import expert_booking
 from wi_super_root.experts import enrich, find_links, linkedin_guess
@@ -301,10 +300,8 @@ WEB_HISTORY_LIMIT = 80          # messages the page shows when it opens
 class WebMessageRequest(BaseModel):
     user_id: uuid.UUID
     text: str = Field(min_length=1, max_length=4000)
-    # The web chat it goes into; none: the user's latest web chat (a new one if they have none).
+    # The web chat it goes into; none: the user's one web chat (made with their first message).
     chat_id: uuid.UUID | None = None
-    # "New conversation" on the page: always a new chat, no topic check.
-    new_chat: bool = False
 
 
 class WebNoExpertRequest(BaseModel):
@@ -365,35 +362,23 @@ def _web_messages(reply: AgentReply) -> list[dict[str, object]]:
 
 @router.post("/web/messages", response_model=dict)
 async def web_message(body: WebMessageRequest) -> dict[str, object]:
-    """A message typed (or a button tapped) on the website, in one of the
-    user's web chats - one topic each (owner, 2026-12-29). With no chat named,
-    their latest one. A typed message that starts a different topic
-    (agent/reply/topic.py) goes into a new chat, named for it, and the reply
-    says which chat it left (`left`). Answered by the agent in that chat's own
-    conversation - separate from WhatsApp's - and returned; nothing is sent on
-    WhatsApp (turns.answer_on_web)."""
+    """A message typed (or a button tapped) on the website, in the user's one
+    web chat (created with their first message; owner, 2026-12-29: one
+    conversation that continues, no new chats). Answered by the agent in that
+    chat's own conversation - separate from WhatsApp's - and returned; nothing
+    is sent on WhatsApp (turns.answer_on_web)."""
     user = await _web_user(body.user_id)
     text_ = body.text.strip()
-    existing = None if body.new_chat else body.chat_id or await _the_web_chat(user.id)
-    title, left = first_title(text_), None
-    if existing is not None:
-        current = await _own_web_chat(user.id, existing)
-        if open_items.parse_tap(text_) is None:
-            thread = await memory_context.load_thread(get_agent_graph(), threads.web_thread(current.id))
-            shift = await topic.decide(text_, current.title, memory_context.recent_exchanges(thread, topic.RECENT_TURNS),
-                                       user_id=user.id)
-            if shift.new:
-                existing, left = None, {"id": str(current.id), "title": current.title}
-                title = shift.title or title
+    existing = body.chat_id or await _the_web_chat(user.id)
     if existing is None:
         async with db_manager.session() as session:
-            chat = Problem(user_id=user.id, channel="web", title=title, title_by_user=False,
+            chat = Problem(user_id=user.id, channel="web", title=first_title(text_), title_by_user=False,
                            status="understood", plan=[], last_message_at=datetime.now(UTC))
             session.add(chat)
             await session.flush()
             chat_id = chat.id
     else:
-        chat_id = existing
+        chat_id = (await _own_web_chat(user.id, existing)).id
     logger.info("web message", extra={"user_id": str(user.id), "tap": open_items.parse_tap(text_) is not None})
     reply = await answer_on_web(user, text_, chat_id)
     chat_info: dict[str, object] = {"id": str(chat_id)}
@@ -405,7 +390,7 @@ async def web_message(body: WebMessageRequest) -> dict[str, object]:
     # recommend_expert: get_answer decided "research" (after clarification): the web asks for an expert.
     # answer: Wi's words exactly as the history will show them (no test note): the expert
     # card is kept under that text, so it is still there after a reload.
-    return {"messages": _web_messages(reply), "chat": chat_info, "left": left, "recommend_expert": reply.researched,
+    return {"messages": _web_messages(reply), "chat": chat_info, "recommend_expert": reply.researched,
             "question": reply.question if reply.researched else "",
             "answer": await _last_answer(chat_id) if reply.researched else ""}
 
@@ -559,10 +544,13 @@ async def web_history(user_id: uuid.UUID, chat: uuid.UUID | None = None) -> dict
 @router.get("/web/waiting/{user_id}", response_model=dict)
 async def web_waiting(user_id: uuid.UUID) -> dict[str, object]:
     """What Wi is waiting on the user for, newest first, each with its
-    [Finish it] [Drop it] buttons (open_items.waiting_list)."""
+    [Finish it] [Drop it] buttons (open_items.waiting_list). Only what was
+    asked on the website: WhatsApp's questions stay on WhatsApp."""
     await _web_user(user_id)
+    with threads.on_channel(threads.WEB):
+        found = await open_items.waiting_list(user_id)
     return {"items": [{"ref": w.ref, "kind": w.kind, "title": w.title, "text": w.text,
-                       "buttons": [dict(b) for b in w.buttons]} for w in await open_items.waiting_list(user_id)]}
+                       "buttons": [dict(b) for b in w.buttons]} for w in found]}
 
 
 async def _delete_presignup_thread(session: AsyncSession, phone_number: str) -> None:

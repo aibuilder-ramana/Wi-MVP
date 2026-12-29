@@ -40,19 +40,6 @@ def _no_clarification_model_calls(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def _no_topic_model_call(monkeypatch):
-    """Whether a web message starts a new topic (agent/reply/topic.py) is a
-    model call; in tests every message stays in its chat unless a test
-    (test_web_topic.py, test_web_chat.py) says otherwise."""
-    from wi_super_root.agent.reply import topic  # noqa: PLC0415 - imports the model client
-
-    async def same(_message, _title, _recent, *, user_id):
-        return topic.SAME
-
-    monkeypatch.setattr(topic, "decide", same)
-
-
-@pytest.fixture(autouse=True)
 def _no_second_look_model_call(monkeypatch):
     """The second look at free-text answers (agent/reply/second_look.py) is
     a model call; in tests the router's reading stands unless a test

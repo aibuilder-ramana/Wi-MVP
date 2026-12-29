@@ -10,6 +10,7 @@ from sqlalchemy import select
 
 from wi_common.config import get_settings
 from wi_common.db.models import PendingActionStatus, PendingAgentAction
+from wi_super_root.agent.memory.chat import threads
 from wi_super_root.agent.waiting import store as pa
 from wi_super_root.tests._pg import add_user, bound_database, needs_db
 
@@ -72,8 +73,27 @@ async def test_a_draft_is_stored_pending_with_its_ttl(db):
     user_id = await add_user(db)
     await pa.create_pending_action(user_id, "send_email", {"to": "a@x.test"}, ttl_minutes=60)
     [row] = await _live(db, user_id)
-    assert row.status == PendingActionStatus.PENDING and row.payload == {"to": "a@x.test"}
+    # Stamped with where it was asked: outside a web turn, WhatsApp.
+    assert row.status == PendingActionStatus.PENDING and row.payload == {"to": "a@x.test", "channel": "whatsapp"}
     assert timedelta(minutes=59) < row.expires_at - datetime.now(UTC) <= timedelta(minutes=60)
+
+
+# --- WhatsApp and the website are separate conversations --------------------------
+
+async def test_a_question_asked_on_one_channel_is_answered_there_only(db, nudges_off):
+    user_id = await add_user(db)
+    await pa.create_pending_action(user_id, "send_email", {"to": "from-whatsapp"}, ttl_minutes=60)
+    with threads.on_channel(threads.WEB):
+        await pa.create_pending_action(user_id, "send_email", {"to": "from-web"}, ttl_minutes=60)
+    await _add(db, user_id, "send_email", {"to": "older, no channel"})
+
+    assert {a.payload["to"] for a in await _live(db, user_id)} == {"from-whatsapp", "older, no channel"}
+    async with db.session() as session:
+        assert {a.payload["to"] for a in await pa.candidate_items(session, user_id)} == {"from-whatsapp", "older, no channel"}
+    with threads.on_channel(threads.WEB):
+        assert {a.payload["to"] for a in await _live(db, user_id)} == {"from-web", "older, no channel"}
+        async with db.session() as session:
+            assert {a.payload["to"] for a in await pa.candidate_items(session, user_id)} == {"from-web", "older, no channel"}
 
 
 # --- what counts as waiting -------------------------------------------------------

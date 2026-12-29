@@ -50,11 +50,8 @@ UNAVAILABLE = "Wi couldn't answer just now. Please try again in a moment."
 
 class SendRequest(BaseModel):
     text: str = Field(min_length=1, max_length=4000)
-    # The web chat it goes into; none: the user's latest (super-root may still
-    # start a new one when the message is a different topic).
+    # The web chat it goes into; none: a new chat (a new problem).
     conversation: uuid.UUID | None = None
-    # "New conversation" on the page: a new chat whatever the message is.
-    new: bool = False
 
 
 class RenameRequest(BaseModel):
@@ -164,7 +161,7 @@ async def send_message(body: SendRequest, request: Request, response: Response) 
         raise HTTPException(status_code=403, detail=SIGN_IN_REQUIRED)
     reply = await _call("POST", "messages", SEND_TIMEOUT_SECONDS, {
         "user_id": str(user.id), "text": body.text,
-        "chat_id": str(body.conversation) if body.conversation else None, "new_chat": body.new,
+        "chat_id": str(body.conversation) if body.conversation else None,
     })
     # Only after get_answer decided "research" (clarification done, the criticality
     # score at the threshold, a plan or a possible emergency) does an expert follow.
