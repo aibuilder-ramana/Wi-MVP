@@ -12,12 +12,14 @@ from pydantic import ValidationError
 
 from llm_gateway.telemetry import current_trace_id
 from wi_common.security.gate import (
+    EXPERT_MATCH_PATH,
     EXPERT_SUGGEST_PATH,
     EXPERT_SUGGESTIONS_PATH,
     REQUEST_ID_HEADER,
     USER_ID_HEADER,
     ExpertCard,
     ExpertCards,
+    ExpertMatch,
     answer_digest,
 )
 from wi_common.security.service_auth import service_headers
@@ -71,8 +73,26 @@ async def cards_by_digest(user_id: uuid.UUID, digests: list[str]) -> dict[str, E
         return {}
 
 
+async def match(user_id: uuid.UUID | None, question: str, about: str) -> ExpertMatch | NoFit | None:
+    """The connector's expert (wi-expert EXPERT_MATCH_PATH), for a signed-in user or, with no
+    user id, someone not signed in yet: the expert, NO_FIT, or None when wi-expert couldn't be asked."""
+    headers = _headers(user_id) if user_id else {
+        **service_headers(), REQUEST_ID_HEADER: current_trace_id() or uuid.uuid4().hex}
+    try:
+        response = await get_client().post(EXPERT_MATCH_PATH, headers=headers, timeout=_SUGGEST_TIMEOUT,
+                                           json={"question": question[:4000], "about": about[:8000]})
+        if response.status_code != 200:
+            logger.warning("expert match refused", extra={"status": response.status_code})
+            return None
+        body = response.json()
+        return NO_FIT if body is None else ExpertMatch.model_validate(body)
+    except (httpx.HTTPError, ValueError, ValidationError) as error:
+        logger.warning("expert match unavailable", extra={"error": type(error).__name__})
+        return None
+
+
 def card_json(card: ExpertCard) -> dict[str, Any]:
     return card.model_dump(mode="json")
 
 
-__all__ = ["answer_digest", "card_json", "cards_by_digest", "suggest"]
+__all__ = ["answer_digest", "card_json", "cards_by_digest", "match", "suggest"]

@@ -8,6 +8,8 @@ question with Wi's questions and "Their answers: ..."), so the expert sees what
 it is about. The same ranking call writes it; without one, the question. The user's Experts list is these chats.
 
     POST /internal/experts/suggest       after Wi answered a member: the one listed expert who fits, or null
+    POST /internal/experts/match         the ChatGPT / Claude connector: the listed expert who fits, or null -
+                                         also before sign-in; nothing kept, no chat opened (EXPERT_MATCH_PATH)
     GET  /internal/experts/suggestions   the cards already shown to this member (for the history)
 
 Every finished, unblocked expert is eligible, real or dummy. One small model
@@ -26,7 +28,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Request
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -37,16 +39,19 @@ from wi_common.config import get_settings as get_data_access_settings
 from wi_common.db.models import Expert, ExpertChat, ExpertConsultation, ExpertSuggestion, User
 from wi_common.db.session import db_manager
 from wi_common.security.gate import (
+    EXPERT_MATCH_PATH,
     EXPERT_SUGGEST_PATH,
     EXPERT_SUGGESTIONS_PATH,
     ExpertCard,
     ExpertCards,
+    ExpertMatch,
+    MatchRequest,
     SuggestRequest,
     answer_digest,
 )
 from wi_expert.config import get_settings
 
-from ..auth import CurrentUser
+from ..auth import CurrentUser, get_signed_in_user_or_none
 from . import match_doc, service
 from .expert_profile import profile_of
 from .schemas import ExpertProfileOut
@@ -88,7 +93,7 @@ class Candidate:
     document: str | None = None
 
 
-def _client(user_id: uuid.UUID) -> LLMClient:
+def _client(user_id: uuid.UUID | None) -> LLMClient:
     """The fast model of the expert server (EXPERT_LLM_MODEL), billed as expert matching."""
     cfg = get_data_access_settings().llm
     app = get_settings().app
@@ -172,7 +177,8 @@ def choose(ranked: list[tuple[int, float, str]], candidates: list[Candidate], mi
     return Pick(index, reason, fit), demo(chosen)
 
 
-async def pick(question: str, answer: str, candidates: list[Candidate], *, user_id: uuid.UUID) -> Pick:
+async def pick(question: str, answer: str, candidates: list[Candidate], *, user_id: uuid.UUID | None,
+               answer_label: str = "Wi's answer (start)") -> Pick:
     """The expert to show, or NONE. Any failure is none: a missing card never
     costs the user their answer. Logs the ranking (expert ids and fits, never
     the text) so matching can be measured."""
@@ -182,18 +188,18 @@ async def pick(question: str, answer: str, candidates: list[Candidate], *, user_
     # The experts first, the same for every user and question, so the provider can cache that part
     # (owner, 2026-12-20); the question and answer last.
     prompt = (f"Experts:\n{listing}\n\n"
-              f"The user's message: \"{question[:1500]}\"\nWi's answer (start): \"{answer[:1500]}\"")
+              f"The user's message: \"{question[:1500]}\"\n{answer_label}: \"{answer[:1500]}\"")
     try:
         data = json.loads(await acomplete(_client(user_id), _PROMPT, prompt, MAX_OUTPUT_TOKENS, _FORMAT, 0.0))
     except Exception:  # noqa: BLE001 - provider, budget or JSON failure: no card
-        logger.warning("expert pick failed - no card", exc_info=True, extra={"user_id": str(user_id)})
+        logger.warning("expert pick failed - no card", exc_info=True, extra={"user_id": str(user_id) if user_id else None})
         return NONE
     ranked = _ranked(data, len(candidates))
     chosen, stand_in = choose(ranked, candidates, get_settings().app.expert_match_min_fit)
     chosen = replace(chosen, ranked=tuple((i, fit) for i, fit, _ in ranked),
                      brief=_brief(data) if chosen.index else "")
     logger.info("expert match", extra={
-        "user_id": str(user_id), "candidates": len(candidates),
+        "user_id": str(user_id) if user_id else None, "candidates": len(candidates),
         "ranked": [[str(candidates[i - 1].expert.id), round(fit, 2)] for i, fit, _ in ranked],
         "picked": str(candidates[chosen.index - 1].expert.id) if chosen.index else None,
         "fit": chosen.fit, "demo_stand_in": stand_in,
@@ -201,16 +207,11 @@ async def pick(question: str, answer: str, candidates: list[Candidate], *, user_
     return chosen
 
 
-async def _candidates(session: AsyncSession, user: User) -> list[Candidate]:
-    experts = (await session.execute(
-        select(Expert)
-        .where(
-            Expert.lifecycle != "onboarding",
-            Expert.blocked_reason.is_(None),
-            Expert.user_id != user.id,
-        )
-        .order_by(Expert.created_at, Expert.id)
-    )).scalars().all()
+async def _candidates(session: AsyncSession, user: User | None) -> list[Candidate]:
+    query = select(Expert).where(Expert.lifecycle != "onboarding", Expert.blocked_reason.is_(None))
+    if user is not None:
+        query = query.where(Expert.user_id != user.id)        # never yourself
+    experts = (await session.execute(query.order_by(Expert.created_at, Expert.id))).scalars().all()
     listed, stale = [], []
     for expert in experts:
         profile = await profile_of(session, expert)
@@ -313,6 +314,32 @@ async def suggest(body: SuggestRequest, user: User = CurrentUser) -> ExpertCard 
             row.held_message_id = opened.message.id
     logger.info("expert suggested", extra={"user_id": str(user.id), "expert_id": str(chosen.expert.id)})
     return _card(chosen, reason, digest, opened.chat.id, suggestion_id=suggestion_id)
+
+
+@router.post(EXPERT_MATCH_PATH, response_model=ExpertMatch | None)
+async def match(body: MatchRequest, request: Request) -> ExpertMatch | None:
+    """The connector's expert (owner, 2026-12-29): the same matcher as the web chat's card, for a
+    person who may not be signed in yet (the service token is still required, main.py). Only
+    experts with a public page are offered: the card links there."""
+    if not get_settings().app.expert_chats_enabled:
+        return None
+    user = await get_signed_in_user_or_none(request)
+    async with db_manager.session() as session:
+        candidates = [c for c in await _candidates(session, user) if c.profile.slug]
+    if not candidates:
+        return None
+    found = await pick(body.question, body.about, candidates, user_id=user.id if user else None,
+                       answer_label="What their assistant knows about them and this request")
+    if not 1 <= found.index <= len(candidates):
+        return None
+    chosen = candidates[found.index - 1]
+    p = chosen.profile
+    first = p.offerings[0] if p.offerings else None
+    logger.info("expert matched for the connector", extra={"user_id": str(user.id) if user else None,
+                                                           "expert_id": str(chosen.expert.id)})
+    return ExpertMatch(expert_id=chosen.expert.id, slug=p.slug or "", name=p.name, first_name=p.first_name,
+                       headline=p.headline, reason=found.reason, years_experience=p.years_experience,
+                       price=first.price if first else None, duration_minutes=first.duration_minutes if first else None)
 
 
 @router.get(EXPERT_SUGGESTIONS_PATH, response_model=ExpertCards)

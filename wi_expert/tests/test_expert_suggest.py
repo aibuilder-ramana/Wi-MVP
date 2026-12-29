@@ -345,3 +345,52 @@ async def test_the_model_writes_the_brief_only_with_a_pick(monkeypatch):
     assert (await REAL_PICK("q", "a", [_candidate(1)], user_id=uuid.uuid4())).brief == "I want help."
     assert (await REAL_PICK("q", "a", [_candidate(1)], user_id=uuid.uuid4())).brief == ""
     assert suggest._FORMAT["json_schema"]["schema"]["required"] == ["ranked", "brief"]
+
+
+@requires_db
+def test_the_connector_gets_a_real_expert_before_sign_in_and_nothing_is_kept(live_db, client, monkeypatch):
+    """Owner, 2026-12-29 (ChatGPT app): real listed experts, also before sign-in; the card links to the
+    expert's public page, so no chat is opened and no card is kept."""
+    from sqlalchemy import update
+
+    from wi_common.db.models import Expert, ExpertChat
+    from wi_common.security.gate import EXPERT_MATCH_PATH
+    from wi_expert.tests.support import run
+
+    expert_id = _seed(live_db)
+    monkeypatch.setattr(get_settings().app, "expert_chats_enabled", True)
+
+    async def give_a_page():
+        async with live_db.factory() as session:
+            await session.execute(update(Expert).where(Expert.id == expert_id).values(public_slug="pedro-expert"))
+            await session.commit()
+    run(give_a_page())
+    expert = live_db.scalars(select(Expert).where(Expert.id == expert_id))[0]
+    seen = []
+
+    async def fake(question, answer, candidates, *, user_id, answer_label="Wi's answer (start)"):
+        seen.append((question, answer, answer_label, user_id, [c.expert.id for c in candidates]))
+        return suggest.Pick(candidates.index(next(c for c in candidates if c.expert.id == expert_id)) + 1,
+                            "Treats dogs.", 0.9)
+
+    monkeypatch.setattr(suggest, "pick", fake)
+    client.cookies.clear()                                                    # nobody signed in
+    body = {"question": "My dog ate grapes", "about": "Who they are:\nDog owner"}
+    found = client.post(EXPERT_MATCH_PATH, json=body).json()
+    assert found["expert_id"] == str(expert_id) and found["slug"] == expert.public_slug and found["reason"] == "Treats dogs."
+    question, about, label, user_id, offered = seen[0]
+    assert (question, about, user_id) == ("My dog ate grapes", "Who they are:\nDog owner", None)
+    assert "assistant knows" in label and expert_id in offered
+    assert live_db.scalars(select(ExpertSuggestion)) == [] and live_db.scalars(select(ExpertChat)) == []
+
+
+@requires_db
+def test_the_connector_match_is_none_when_chats_are_off_or_nobody_fits(live_db, client, monkeypatch):
+    from wi_common.security.gate import EXPERT_MATCH_PATH
+
+    _seed(live_db)
+    body = {"question": "My dog ate grapes", "about": ""}
+    monkeypatch.setattr(get_settings().app, "expert_chats_enabled", False)
+    assert client.post(EXPERT_MATCH_PATH, json=body).json() is None
+    monkeypatch.setattr(get_settings().app, "expert_chats_enabled", True)
+    assert client.post(EXPERT_MATCH_PATH, json=body).json() is None           # the conftest's pick finds nobody

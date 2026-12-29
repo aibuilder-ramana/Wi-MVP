@@ -15,6 +15,7 @@ from urllib.parse import parse_qs, urlparse
 import pytest
 from starlette.testclient import TestClient
 
+from wi_common.security.gate import ExpertMatch
 from wi_web_service.auth import store as auth_store
 from wi_web_service.config import get_settings
 from wi_web_service.connectors.claude_mcp import consent, provider, server, tokens, widgets
@@ -22,6 +23,9 @@ from wi_web_service.connectors.claude_mcp import consent, provider, server, toke
 CLAUDE_CALLBACK = "https://claude.ai/api/mcp/auth_callback"
 USER = uuid.uuid4()
 SECRET = "s" * 48
+MEERA = ExpertMatch(expert_id=uuid.uuid4(), slug="meera-rao", name="Dr Meera Rao", first_name="Meera",
+                    headline="Small-animal vet", reason="Treats dogs that ate grapes.", years_experience=12,
+                    price="₹1,500", duration_minutes=30)
 
 
 @pytest.fixture
@@ -47,7 +51,13 @@ def world(monkeypatch):
 
     monkeypatch.setattr(provider, "user_may_connect", may_connect)
     monkeypatch.setattr(consent, "get_signed_in_user_or_none", signed_in)
+    async def match(user_id, question, about):
+        # The real listed expert (wi-expert's matcher, owner 2026-12-29), recorded like a call.
+        state["calls"].append(("match", {"question": question, "about": about}, "find_wi_expert", user_id))
+        return state.get("match", MEERA)
+
     monkeypatch.setattr(server, "_call", call)
+    monkeypatch.setattr(server.expert_cards, "match", match)
     yield state
     auth_store.use(previous)
 
@@ -203,18 +213,21 @@ def test_claude_connects_end_to_end_and_uses_the_tools(app, world):
 
     result = _mcp(app, access, "tools/call", {"name": "find_wi_expert",
                                               "arguments": {"question": "my dog ate grapes, what should I do?"}}, id_=3)
-    assert "Dr Meera Rao" in json.dumps(result.json())
+    assert "Dr Meera Rao" in json.dumps(result.json())                    # a real listed expert
     card = result.json()["result"]["_meta"][widgets.CARD_KEY]               # the whole card, for the card only
     # What every host passes on: what the card can't work without (live 2026-12-08: ChatGPT gave the card
     # only this part, and it said "No Wi Expert fits"). Picture, rating and price stay in _meta.
     main = result.json()["result"]["structuredContent"]
-    assert main["found"] is True and main["name"] == "Dr Meera Rao" and main["link"].endswith("?ref=claude")
+    assert main["found"] is True and main["name"] == "Dr Meera Rao" and main["link"].endswith("&ref=claude")
     assert set(main) <= set(server.CARD_ESSENTIALS)
-    assert card["link"] == "https://beta.getwi.app/expert/t?ref=claude"            # which assistant sent them
-    assert card["book_link"] == "https://beta.getwi.app/expert/t?ref=claude&book=1"   # opens the booking step
+    # Their public page: Ask opens the chat, Book a call the call lengths - each signs the person in first.
+    assert card["link"] == "https://mcp.getwi.app/@meera-rao?do=chat&ref=claude"
+    assert card["book_link"] == "https://mcp.getwi.app/@meera-rao?do=book&ref=claude"
+    assert card["profile_link"] == "https://mcp.getwi.app/@meera-rao?ref=claude"
+    assert card["price"] == "₹1,500" and card["price_unit"] == "30 min call"
     path, payload, tool, who = world["calls"][-1]
-    assert (path, tool, who) == ("find-expert", "find_wi_expert", USER)       # the user comes from the token
-    assert payload == {"question": "my dog ate grapes, what should I do?", "conversation": "", "about_user": ""}
+    assert (path, tool, who) == ("match", "find_wi_expert", USER)              # the user comes from the token
+    assert payload == {"question": "my dog ate grapes, what should I do?", "about": ""}
 
     refresh = {"grant_type": "refresh_token", "refresh_token": issued["refresh_token"], "client_id": client_id}
     assert app.post("/token", data=refresh).status_code == 200
@@ -254,8 +267,10 @@ def test_the_assistant_sends_the_chat_and_what_it_knows_capped(app, world):
         "question": "How do I prepare for system design interviews?",
         "conversation": " Has 6 weeks. ", "about_user": "x" * 9000}}, id_=3)
     path, payload, tool, who = world["calls"][-1]
-    assert (path, who) == ("find-expert", USER)
-    assert payload["conversation"] == "Has 6 weeks." and len(payload["about_user"]) == server.MAX_ABOUT_USER_CHARS
+    assert (path, who) == ("match", USER)
+    about = payload["about"]
+    assert about.endswith("This request:\nHas 6 weeks.")
+    assert "x" * server.MAX_ABOUT_USER_CHARS in about and "x" * (server.MAX_ABOUT_USER_CHARS + 1) not in about
 
 
 def test_persona_and_need_become_labelled_text_for_wi(app, world):
@@ -267,11 +282,11 @@ def test_persona_and_need_become_labelled_text_for_wi(app, world):
         "need": {"summary": "A 6-week plan", "urgency": "this week", "already_tried": "Read DDIA"},
         "about_user": "ignored when persona is given"}}, id_=3)
     payload = world["calls"][-1][1]
-    assert payload["about_user"] == ("Role: Senior backend engineer\nSeniority: senior\nSkills: Python, Kafka\n"
-                                     "Goals (next 1-3 months): Pass staff interviews\n"
-                                     "Gaps / wants to get better at: distributed caching")   # "huge" isn't a choice
-    assert payload["conversation"] == ("What they want: A 6-week plan\nAlready tried or decided: Read DDIA\n"
-                                       "Urgency: this week")
+    assert payload["about"] == ("Who they are:\nRole: Senior backend engineer\nSeniority: senior\nSkills: Python, Kafka\n"
+                                "Goals (next 1-3 months): Pass staff interviews\n"
+                                "Gaps / wants to get better at: distributed caching\n\n"   # "huge" isn't a choice
+                                "This request:\nWhat they want: A 6-week plan\nAlready tried or decided: Read DDIA\n"
+                                "Urgency: this week")
 
 
 def test_an_odd_persona_never_fails_the_search(app, world):
@@ -279,26 +294,26 @@ def test_an_odd_persona_never_fails_the_search(app, world):
     reply = _mcp(app, access, "tools/call", {"name": "find_wi_expert", "arguments": {
         "question": "help me plan", "persona": {"skills": ["x" * 500] * 30, "role": "y" * 5000}}}, id_=3).json()
     assert "error" not in reply and not reply["result"].get("isError")
-    about = world["calls"][-1][1]["about_user"]
+    about = world["calls"][-1][1]["about"]
     assert about.count("x" * 80) == 8 and "y" * 241 not in about                      # trimmed, not refused
 
 
-def test_the_expert_picture_is_the_websites_file_from_this_host(app, world, monkeypatch):
-    async def found(path, payload, tool, timeout=server.TIMEOUT_SECONDS):
-        return {"found": True, "name": "Ravi Iyer", "link": "https://beta.getwi.app/expert/t",
-                "image_url": "https://wi-web.internal.example/static/experts/e1.png"}
-
-    monkeypatch.setattr(server, "_call", found)
+def test_what_the_assistant_reads_is_a_summary_not_the_card(app, world):
     access = _connected(app)
-    card = _mcp(app, access, "tools/call", {"name": "find_wi_expert", "arguments": {"question": "help me plan"}},
-                id_=3).json()["result"]["_meta"][widgets.CARD_KEY]
-    assert card["image_url"] == "https://mcp.getwi.app/static/experts/e1.png?v=" + widgets.IMAGE_VERSION
     text = _mcp(app, access, "tools/call", {"name": "find_wi_expert", "arguments": {"question": "help me plan"}},
                 id_=4).json()["result"]["content"][0]["text"]
-    # What ChatGPT reads: a short summary and how to reply - not the card's data (links, picture, price).
-    assert text.startswith("Wi Expert, shown to the user on Wi's card above:\n- Ravi Iyer")
+    # What ChatGPT reads: a short summary and how to reply - not the card's data (links, price).
+    assert text.startswith("Wi Expert, shown to the user on Wi's card above:\n- Dr Meera Rao")
     assert "answer their question yourself first" in text and "Don't show the expert again" in text   # live 2026-12-08
     assert "http" not in text
+
+
+def test_no_listed_expert_fits_means_no_card(app, world):
+    world["match"] = server.expert_cards.NO_FIT
+    access = _connected(app)
+    result = _mcp(app, access, "tools/call", {"name": "find_wi_expert", "arguments": {"question": "help me plan"}},
+                  id_=3).json()["result"]
+    assert result["structuredContent"] == {"found": False} and "don't mention Wi" in result["content"][0]["text"]
 
 
 def test_only_the_lengths_of_the_context_are_logged(app, world, caplog):
@@ -608,3 +623,71 @@ def test_the_assistant_is_told_to_publish_only_after_a_yes():
     text = server.INSTRUCTIONS.lower()
     assert "get_my_wi_profile" in text and "publish_my_wi_profile only after they say yes" in text
     assert "never on your own" in text
+
+
+# --- ChatGPT: sign in only when needed (owner, 2026-12-29) ---------------------------------------------------
+
+def _chatgpt(app, method, params=None, id_=1, token=None):
+    headers = {"Accept": "application/json, text/event-stream", "MCP-Protocol-Version": "2025-06-18"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    return app.post(server.CHATGPT_PATH, headers=headers,
+                    json={"jsonrpc": "2.0", "id": id_, "method": method, "params": params or {}})
+
+
+def test_claudes_address_still_needs_sign_in_to_connect(app):
+    reply = app.post("/mcp", headers={"Accept": "application/json, text/event-stream"},
+                     json={"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}})
+    assert reply.status_code == 401
+
+
+def test_chatgpt_finds_a_real_expert_before_sign_in(app, world):
+    init = _chatgpt(app, "initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
+                                        "clientInfo": {"name": "openai-mcp", "version": "1"}})
+    assert init.status_code == 200, init.text
+    tools = {t["name"]: t for t in _chatgpt(app, "tools/list", id_=2).json()["result"]["tools"]}
+    assert set(tools) == {"wi_menu", "find_wi_expert", "get_my_wi_profile", "publish_my_wi_profile"}
+    assert tools["find_wi_expert"]["_meta"]["securitySchemes"] == server.OPEN_TO_ALL
+    assert tools["get_my_wi_profile"]["_meta"]["securitySchemes"] == server.SIGNED_IN_ONLY
+    result = _chatgpt(app, "tools/call", {"name": "find_wi_expert", "arguments": {"question": "my dog ate grapes"}},
+                      id_=3).json()["result"]
+    card = result["_meta"][widgets.CARD_KEY]
+    assert card["name"] == "Dr Meera Rao" and card["link"] == "https://mcp.getwi.app/@meera-rao?do=chat&ref=chatgpt"
+    assert world["calls"][-1][3] is None                                   # nobody signed in: no user sent
+
+
+def test_chatgpt_profile_tools_ask_to_sign_in(app, world):
+    for name, args in (("get_my_wi_profile", {}), ("publish_my_wi_profile", {"summary": "x", "items": []})):
+        result = _chatgpt(app, "tools/call", {"name": name, "arguments": args}, id_=3).json()["result"]
+        assert result["isError"] is True and result["content"][0]["text"].startswith("Sign in to Wi to ")
+        (challenge,) = result["_meta"]["mcp/www_authenticate"]
+        assert challenge.startswith('Bearer resource_metadata="https://mcp.getwi.app/.well-known/'
+                                    'oauth-protected-resource/chatgpt/mcp"')
+        assert 'error="insufficient_scope"' in challenge and "error_description=" in challenge
+    assert world["calls"] == []                                            # Wi was never asked
+
+
+def test_chatgpt_signed_in_uses_the_profile_tools(app, world):
+    access, _ = tokens.issue("access", USER, "client-1", ["wi"])
+    _chatgpt(app, "tools/call", {"name": "get_my_wi_profile", "arguments": {}}, id_=3, token=access)
+    assert world["calls"][-1][:1] == ("profile",) and world["calls"][-1][3] == USER
+
+
+def test_chatgpt_with_a_stale_token_is_asked_to_sign_in_again(app):
+    reply = _chatgpt(app, "tools/list", id_=2, token="not-a-real-token")
+    assert reply.status_code == 401 and "resource_metadata" in reply.headers["www-authenticate"]
+
+
+def test_chatgpt_reads_where_to_sign_in(app):
+    meta = app.get("/.well-known/oauth-protected-resource/chatgpt/mcp").json()
+    assert meta["resource"] == "https://mcp.getwi.app/chatgpt/mcp"
+    assert meta["authorization_servers"] == ["https://mcp.getwi.app"] and meta["scopes_supported"] == ["wi"]
+
+
+def test_searches_before_sign_in_are_limited(app, world, monkeypatch):
+    monkeypatch.setattr(server, "anonymous_matches", server._Window(1))
+    first = _chatgpt(app, "tools/call", {"name": "find_wi_expert", "arguments": {"question": "q one"}}, id_=3)
+    second = _chatgpt(app, "tools/call", {"name": "find_wi_expert", "arguments": {"question": "q two"}}, id_=4)
+    assert first.json()["result"]["structuredContent"]["found"] is True
+    assert second.json()["result"]["structuredContent"] == {"found": False}
+    assert len(world["calls"]) == 1

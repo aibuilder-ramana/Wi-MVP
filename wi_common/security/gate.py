@@ -56,6 +56,11 @@ class ExpertSummary(BaseModel):
 # against the answer's digest, so the card is still there after a reload.
 EXPERT_SUGGEST_PATH = "/internal/experts/suggest"
 EXPERT_SUGGESTIONS_PATH = "/internal/experts/suggestions"
+# The ChatGPT / Claude connector's "Find a Wi Expert" (owner, 2026-12-29: real listed
+# experts, also before sign-in): the listed expert who fits, or null. Nothing is kept
+# and no chat is opened - the card links to the expert's public page (/@handle),
+# where Chat and Book a call ask the person to sign in.
+EXPERT_MATCH_PATH = "/internal/experts/match"
 
 
 # After a researched answer when no listed expert fits (owner, 2026-12-15) - web and WhatsApp alike.
@@ -99,3 +104,22 @@ class ExpertCard(BaseModel):
 
 class ExpertCards(BaseModel):
     cards: list[ExpertCard]
+
+
+class MatchRequest(BaseModel):
+    question: str = Field(min_length=1, max_length=4000)
+    # What the assistant knows about the person and this request (persona, need), as text.
+    about: str = Field(default="", max_length=8000)
+
+
+class ExpertMatch(BaseModel):
+    """The listed expert who fits, for the connector's card."""
+    expert_id: uuid.UUID
+    slug: str                      # their public page: /@<slug>
+    name: str
+    first_name: str
+    headline: str | None
+    reason: str
+    years_experience: int | None
+    price: str | None
+    duration_minutes: int | None

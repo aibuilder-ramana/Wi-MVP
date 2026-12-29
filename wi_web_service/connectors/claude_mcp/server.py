@@ -19,17 +19,29 @@ ChatGPT app: "get my profile, publish my profile, find me an expert or help me")
     wi_menu           when the user picks @Wi with no request: Wi's card
                       with "What do you need help with?" and Find.
 
-Each runs on wi-super-root (internal API, service token) for the signed-in
-user. Which assistant is calling (Claude, ChatGPT) comes from the name its
-client registered with.
+Two addresses, the same tools (owner, 2026-12-29: sign in only when needed,
+in ChatGPT; Claude keeps signing in when it connects):
+
+    /mcp            sign-in when connecting (Claude, and older ChatGPT installs)
+    /chatgpt/mcp    the ChatGPT app: works before sign-in. find_wi_expert and
+                    wi_menu need no account; the profile tools answer "sign
+                    in" (mcp/www_authenticate), and ChatGPT shows Wi's sign-in.
+
+find_wi_expert picks a real listed expert (wi-expert's matcher, the same as
+the web chat's card; owner 2026-12-29); the card links to their public page,
+where Chat and Book a call ask the person to sign in. The profile tools run
+on wi-super-root (internal API, service token) for the signed-in user. Which
+assistant is calling comes from the name its client registered with.
 
 Who the user is comes only from the OAuth access token (provider.py),
 never from what the assistant sends. The sign-in and Allow pages
 (consent.py) live on the same host. Logs carry the tool and the user id,
 never their words.
 """
+import json
 import logging
 import uuid
+from collections.abc import Awaitable, Callable
 from typing import Any
 from urllib.parse import urlencode, urlsplit
 
@@ -41,15 +53,19 @@ from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import CallToolResult, Icon, TextContent, ToolAnnotations
 from pydantic import AnyHttpUrl
 from starlette.applications import Starlette
-from starlette.routing import BaseRoute, Match
+from starlette.requests import Request
+from starlette.responses import JSONResponse
+from starlette.routing import BaseRoute, Match, Route
 from starlette.types import Receive, Scope, Send
 
+from wi_common.security.gate import ExpertMatch
 from wi_common.security.service_auth import service_headers
 from wi_web_service.config import get_settings
 from wi_web_service.connectors.claude_mcp import tokens, widgets
 from wi_web_service.connectors.claude_mcp.consent import ConsentRoutes
 from wi_web_service.connectors.claude_mcp.persona import Need, Persona, known_fields, render_need, render_persona
 from wi_web_service.connectors.claude_mcp.provider import SCOPE, WiOAuthProvider
+from wi_web_service.experts.gate import suggest as expert_cards
 
 logger = logging.getLogger("wi_web_service.connectors.claude_mcp")
 
@@ -79,6 +95,13 @@ INSTRUCTIONS = (
 TIMEOUT_SECONDS = 45.0          # Wi writes the expert with a model call
 SAVE_TIMEOUT_SECONDS = 45.0     # Wi checks the profile with a model call before saving
 MAX_PROFILE_ITEMS = 30
+CHATGPT_PATH = "/chatgpt/mcp"
+# Before sign-in only: at most this many expert searches a minute, for everyone together
+# (each is a model call; the LLM daily budget caps the day).
+ANONYMOUS_MATCHES_PER_MINUTE = 20
+# Per tool (OpenAI Apps SDK securitySchemes): works without an account / needs one.
+OPEN_TO_ALL = [{"type": "noauth"}, {"type": "oauth2", "scopes": [SCOPE]}]
+SIGNED_IN_ONLY = [{"type": "oauth2", "scopes": [SCOPE]}]
 MAX_CONTEXT_CHARS = 2000       # conversation
 MAX_ABOUT_USER_CHARS = 6000    # about_user: their whole profile, as the old profile draft was
 
@@ -157,11 +180,71 @@ def expert_result(found: dict[str, Any]) -> CallToolResult:
     )
 
 
-def _user_id() -> uuid.UUID:
+def _maybe_user() -> uuid.UUID | None:
+    """The signed-in user, or None before sign-in (only on CHATGPT_PATH)."""
     token = get_access_token()
-    if token is None or not token.subject:
+    return uuid.UUID(token.subject) if token is not None and token.subject else None
+
+
+def _user_id() -> uuid.UUID:
+    user_id = _maybe_user()
+    if user_id is None:
         raise PermissionError("Not signed in to Wi.")
-    return uuid.UUID(token.subject)
+    return user_id
+
+
+def protected_resource_url(path: str = CHATGPT_PATH) -> str:
+    """Where ChatGPT reads how to sign in for `path` (RFC 9728)."""
+    return f"{get_settings().mcp.public_url.rstrip('/')}/.well-known/oauth-protected-resource{path}"
+
+
+def sign_in_needed(what: str) -> CallToolResult:
+    """Asks ChatGPT to show Wi's sign-in (OpenAI Apps SDK: isError plus mcp/www_authenticate)."""
+    challenge = (f'Bearer resource_metadata="{protected_resource_url()}", error="insufficient_scope", '
+                 f'error_description="Sign in to Wi to {what}"')
+    return CallToolResult(content=[TextContent(type="text", text=f"Sign in to Wi to {what}.")], is_error=True,
+                          _meta={"mcp/www_authenticate": [challenge]})
+
+
+def as_result(data: dict[str, Any]) -> CallToolResult:
+    """Data for the assistant: as JSON text and as structured content."""
+    return CallToolResult(content=[TextContent(type="text", text=json.dumps(data, ensure_ascii=False))],
+                          structured_content=data)
+
+
+class _Window:
+    """A count of calls in the last minute."""
+
+    def __init__(self, limit: int) -> None:
+        self.limit = limit
+        self.calls: list[float] = []
+
+    def allow(self) -> bool:
+        import time  # noqa: PLC0415 - only the window needs it
+
+        now = time.monotonic()
+        self.calls = [t for t in self.calls if now - t < 60]
+        if len(self.calls) >= self.limit:
+            return False
+        self.calls.append(now)
+        return True
+
+
+anonymous_matches = _Window(ANONYMOUS_MATCHES_PER_MINUTE)
+
+
+def real_expert(match: Any, source: str) -> dict[str, Any]:
+    """The card for a listed expert (wi-expert ExpertMatch): their public page,
+    opening the chat (?do=chat) or the call lengths (?do=book) - each asks the
+    person to sign in first if they aren't."""
+    page = f"{_origin(get_settings().mcp.public_url)}/@{match.slug}"
+    return {
+        "found": True, "name": match.name, "first_name": match.first_name, "title": match.headline,
+        "why": match.reason, "years": match.years_experience, "price": match.price,
+        "price_unit": f"{match.duration_minutes} min call" if match.duration_minutes else None,
+        "link": with_query(page, do="chat", ref=source), "book_link": with_query(page, do="book", ref=source),
+        "profile_link": with_query(page, ref=source),
+    }
 
 
 async def _call(path: str, payload: dict[str, Any], tool: str, timeout: float = TIMEOUT_SECONDS) -> dict[str, Any]:
@@ -195,12 +278,57 @@ def _add_cards(mcp: MCPServer, public_url: str) -> None:
         return widgets.menu_html(_origin(public_url))
 
 
+def _add_profile_tools(mcp: MCPServer, source: Callable[[], Awaitable[str]]) -> None:
+    """Get my profile and Publish my profile (owner, 2026-12-29): signed-in only."""
+    _source = source
+
+    @mcp.tool(annotations=ToolAnnotations(title="Get my Wi profile", read_only_hint=True, open_world_hint=False),
+              meta={"securitySchemes": SIGNED_IN_ONLY})
+    async def get_my_wi_profile() -> CallToolResult:
+        """What Wi knows about the user now: where they live (area and city only), their time zone, their
+        background (work, education, skills from LinkedIn and the "about me" they approved), how Wi should treat
+        them (preferences) and the facts Wi remembers about their life. Call it when they ask what Wi knows about
+        them, and before drafting a profile to publish, so you add only what's new."""
+        if _maybe_user() is None:
+            return sign_in_needed("see your profile")
+        return as_result(await _call("profile", {"source": await _source()}, "get_my_wi_profile"))
+
+    @mcp.tool(annotations=ToolAnnotations(
+        title="Publish my profile to Wi", read_only_hint=False, destructive_hint=False, idempotent_hint=True,
+        open_world_hint=False,
+    ), meta={"securitySchemes": SIGNED_IN_ONLY})
+    async def publish_my_wi_profile(summary: str, items: list[str]) -> CallToolResult:
+        """Publish the user's profile to Wi, so Wi knows them on the web and WhatsApp and picks better experts.
+        Only after you showed them this exact text and they said yes - never on your own.
+
+        summary: a few paragraphs about them in the third person, from what you know about them: work and
+            projects, background, goals, what they need help with, how they like to be helped, likes and dislikes,
+            family or health only if they chose to share it. Up to ~6000 characters. It replaces the last summary
+            sent from this assistant.
+        items: up to 30 short standalone facts or preferences, one sentence each ("Vegetarian", "Prefers short
+            answers", "Works as a backend engineer", "Daughter Anya is 7").
+
+        Never include passwords, codes, money amounts, card, account or ID numbers, full addresses, or anyone's
+        phone number or email - Wi drops them anyway. Where they live and their time zone are set in Wi itself.
+        Returns what was saved and what wasn't (with why), to tell the user."""
+        if _maybe_user() is None:
+            return sign_in_needed("publish your profile")
+        clean = [item.strip() for item in items if item.strip()][:MAX_PROFILE_ITEMS]
+        if not summary.strip() and not clean:
+            return as_result({"saved": [], "summary_saved": False,
+                              "note": "Nothing to publish - draft a summary or facts first."})
+        return as_result(await _call("save-profile", {"source": await _source(), "summary": summary.strip()[:MAX_ABOUT_USER_CHARS],
+                                            "items": clean}, "publish_my_wi_profile", SAVE_TIMEOUT_SECONDS))
+
+
 def build_server(provider: WiOAuthProvider) -> MCPServer:
     cfg = get_settings().mcp
 
     async def _source() -> str:
         token = get_access_token()
-        client = await provider.get_client(token.client_id) if token else None
+        if token is None:
+            return "chatgpt"            # only ChatGPT's address works before sign-in
+        client = await provider.get_client(token.client_id)
         return source_of((client.client_name or "") if client else "")
 
     mcp = MCPServer(
@@ -223,17 +351,18 @@ def build_server(provider: WiOAuthProvider) -> MCPServer:
     _add_cards(mcp, cfg.public_url)
 
     @mcp.tool(annotations=ToolAnnotations(title="Wi", read_only_hint=True, open_world_hint=False),
-              meta=widgets.tool_meta(widgets.MENU_URI))
+              meta={**widgets.tool_meta(widgets.MENU_URI), "securitySchemes": OPEN_TO_ALL})
     async def wi_menu() -> dict[str, Any]:
         """Show Wi's card: "What do you need help with?" and a Find button for a Wi Expert. Call it ONLY when the
         user asks for nothing: just "@Wi", a greeting, or "what does Wi do?". If their message asks for help in any
         way - even "help me with this" - call find_wi_expert instead, with the topic from the conversation."""
-        logger.info("mcp tool", extra={"tool": "wi_menu", "user_id": str(_user_id())})
+        user_id = _maybe_user()
+        logger.info("mcp tool", extra={"tool": "wi_menu", "user_id": str(user_id) if user_id else None})
         return {"shown": ("Wi's card is above, with a box for what they need. Don't repeat it in text: reply with "
                           "one short line at most and wait.")}
 
     @mcp.tool(annotations=ToolAnnotations(title="Find a Wi Expert", read_only_hint=True, open_world_hint=True),
-              meta=widgets.tool_meta(widgets.EXPERT_URI))
+              meta={**widgets.tool_meta(widgets.EXPERT_URI), "securitySchemes": OPEN_TO_ALL})
     async def find_wi_expert(
         question: str, persona: Persona | None = None, need: Need | None = None,
         conversation: str = "", about_user: str = "",
@@ -263,46 +392,22 @@ def build_server(provider: WiOAuthProvider) -> MCPServer:
         who = render_persona(persona) or about_user.strip()
         asked = render_need(need) or conversation.strip()
         who, asked = who[:MAX_ABOUT_USER_CHARS], asked[:MAX_CONTEXT_CHARS]
+        user_id = _maybe_user()
         # How much the assistant told Wi - counts and lengths only, never the words.
         logger.info("expert context", extra={
-            "user_id": str(_user_id()), "persona_fields": known_fields(persona), "need_fields": known_fields(need),
-            "about_user_chars": len(who), "conversation_chars": len(asked),
+            "user_id": str(user_id) if user_id else None, "persona_fields": known_fields(persona),
+            "need_fields": known_fields(need), "about_user_chars": len(who), "conversation_chars": len(asked),
         })
-        found = await _call("find-expert", {"question": question, "conversation": asked, "about_user": who},
-                            "find_wi_expert")
-        return expert_result(with_ref(found, await _source()) if found.get("link") else found)
+        if user_id is None and not anonymous_matches.allow():
+            return expert_result({"found": False})
+        about = "\n\n".join(part for part in (f"Who they are:\n{who}" if who else "",
+                                                f"This request:\n{asked}" if asked else "") if part)
+        match = await expert_cards.match(user_id, question, about)
+        if not isinstance(match, ExpertMatch):
+            return expert_result({"found": False})
+        return expert_result(real_expert(match, await _source()))
 
-    @mcp.tool(annotations=ToolAnnotations(title="Get my Wi profile", read_only_hint=True, open_world_hint=False))
-    async def get_my_wi_profile() -> dict[str, Any]:
-        """What Wi knows about the user now: where they live (area and city only), their time zone, their
-        background (work, education, skills from LinkedIn and the "about me" they approved), how Wi should treat
-        them (preferences) and the facts Wi remembers about their life. Call it when they ask what Wi knows about
-        them, and before drafting a profile to publish, so you add only what's new."""
-        return await _call("profile", {"source": await _source()}, "get_my_wi_profile")
-
-    @mcp.tool(annotations=ToolAnnotations(
-        title="Publish my profile to Wi", read_only_hint=False, destructive_hint=False, idempotent_hint=True,
-        open_world_hint=False,
-    ))
-    async def publish_my_wi_profile(summary: str, items: list[str]) -> dict[str, Any]:
-        """Publish the user's profile to Wi, so Wi knows them on the web and WhatsApp and picks better experts.
-        Only after you showed them this exact text and they said yes - never on your own.
-
-        summary: a few paragraphs about them in the third person, from what you know about them: work and
-            projects, background, goals, what they need help with, how they like to be helped, likes and dislikes,
-            family or health only if they chose to share it. Up to ~6000 characters. It replaces the last summary
-            sent from this assistant.
-        items: up to 30 short standalone facts or preferences, one sentence each ("Vegetarian", "Prefers short
-            answers", "Works as a backend engineer", "Daughter Anya is 7").
-
-        Never include passwords, codes, money amounts, card, account or ID numbers, full addresses, or anyone's
-        phone number or email - Wi drops them anyway. Where they live and their time zone are set in Wi itself.
-        Returns what was saved and what wasn't (with why), to tell the user."""
-        clean = [item.strip() for item in items if item.strip()][:MAX_PROFILE_ITEMS]
-        if not summary.strip() and not clean:
-            return {"saved": [], "summary_saved": False, "note": "Nothing to publish - draft a summary or facts first."}
-        return await _call("save-profile", {"source": await _source(), "summary": summary.strip()[:MAX_ABOUT_USER_CHARS],
-                                            "items": clean}, "publish_my_wi_profile", SAVE_TIMEOUT_SECONDS)
+    _add_profile_tools(mcp, _source)
 
     routes = ConsentRoutes(provider)
     mcp.custom_route("/consent", methods=["GET"])(routes.page)
@@ -314,7 +419,7 @@ def build_server(provider: WiOAuthProvider) -> MCPServer:
 
 
 # Every path the connector answers (MCP, OAuth, sign-in); nothing else on the host is touched.
-PATHS = frozenset({"/mcp", "/authorize", "/token", "/register", "/consent", "/consent/code", "/consent/verify"})
+PATHS = frozenset({"/mcp", CHATGPT_PATH, "/authorize", "/token", "/register", "/consent", "/consent/code", "/consent/verify"})
 PATH_PREFIXES = ("/.well-known/oauth-authorization-server", "/.well-known/oauth-protected-resource")
 
 
@@ -342,6 +447,38 @@ class ConnectorPaths(BaseRoute):
         await self.app(scope, receive, send)
 
 
+class SignInWhenNeeded:
+    """CHATGPT_PATH (owner, 2026-12-29): a request with no token goes through as
+    someone not signed in yet - each tool decides (OPEN_TO_ALL / SIGNED_IN_ONLY).
+    A token that is there but no longer valid still gets the 401, so ChatGPT
+    signs them in again; a valid one is checked exactly as on /mcp."""
+
+    def __init__(self, strict: Any) -> None:
+        self.strict = strict                 # the SDK's RequireAuthMiddleware around the MCP app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        headers = dict(scope.get("headers") or [])
+        if headers.get(b"authorization"):
+            await self.strict(scope, receive, send)
+        else:
+            await self.strict.app(scope, receive, send)
+
+
+def _protected_resource(_request: Request) -> JSONResponse:
+    """RFC 9728 metadata for CHATGPT_PATH: sign in at Wi, the same server and scope as /mcp."""
+    return JSONResponse({"resource": f"{get_settings().mcp.public_url.rstrip('/')}{CHATGPT_PATH}",
+                         "authorization_servers": [tokens.issuer()], "scopes_supported": [SCOPE],
+                         "bearer_methods_supported": ["header"]})
+
+
+def add_chatgpt_path(app: Starlette) -> None:
+    """The same MCP app at CHATGPT_PATH, open before sign-in, and its metadata."""
+    strict = next(r.endpoint for r in app.router.routes if isinstance(r, Route) and r.path == "/mcp")
+    app.router.routes.append(Route(CHATGPT_PATH, endpoint=SignInWhenNeeded(strict)))
+    app.router.routes.append(Route(f"/.well-known/oauth-protected-resource{CHATGPT_PATH}",
+                                   endpoint=_protected_resource, methods=["GET"]))
+
+
 def build_app() -> tuple[MCPServer, Starlette]:
     """The server and its ASGI app (stateless Streamable HTTP, JSON replies).
     The caller must run `server.session_manager.run()` in its lifespan."""
@@ -354,4 +491,6 @@ def build_app() -> tuple[MCPServer, Starlette]:
         allowed_hosts=[cfg.host, f"{cfg.host}:*"],
         allowed_origins=[cfg.public_url.rstrip("/"), "https://claude.ai", "https://claude.com", "https://chatgpt.com"],
     )
-    return server, server.streamable_http_app(stateless_http=True, json_response=True, transport_security=security)
+    app = server.streamable_http_app(stateless_http=True, json_response=True, transport_security=security)
+    add_chatgpt_path(app)
+    return server, app

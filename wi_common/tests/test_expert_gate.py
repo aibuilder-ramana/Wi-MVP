@@ -21,6 +21,7 @@ from starlette.routing import Match
 
 from wi_common.config import get_settings as common_settings
 from wi_common.security.gate import (
+    EXPERT_MATCH_PATH,
     EXPERT_SUGGEST_PATH,
     EXPERT_SUGGESTIONS_PATH,
     EXPERT_SUMMARY_PATH,
@@ -38,7 +39,8 @@ TOKEN = "gate-test-service-token"  # noqa: S105 - a test value
 STAYS_IN_THE_GATE = {("GET", "/c/{token}")}
 # What the gate itself calls on wi-expert (never forwarded from a browser).
 CALLED_BY_THE_GATE = {("POST", RESOLVE_LINK_PATH), ("GET", EXPERT_SUMMARY_PATH),
-                      ("POST", EXPERT_SUGGEST_PATH), ("GET", EXPERT_SUGGESTIONS_PATH)}
+                      ("POST", EXPERT_SUGGEST_PATH), ("GET", EXPERT_SUGGESTIONS_PATH),
+                      ("POST", EXPERT_MATCH_PATH)}         # the connector's expert (claude_mcp/server.py)
 
 
 class FakeExpert:
