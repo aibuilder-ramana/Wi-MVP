@@ -11,7 +11,7 @@ and the gate in front of wi-expert. One folder per job.
 | `auth/` | Who you are: WhatsApp code sign-in (`routes.py`, `otp.py`), phone sign-in, guests (free messages), sessions, Google sign-in, account merge, rate limits. |
 | `api/` | The JSON the user app calls: the chat with Wi, settings, connectors, WhatsApp number and verification, usage, account deletion. |
 | `circle/` | Circle search (people from your Gmail and Calendar). |
-| `connectors/` | Connecting outside services: `google_routes.py` (Gmail/Calendar consent and callback), `swiggy_routes.py`, `claude_mcp/` (the Claude connector). |
+| `connectors/` | Connecting outside services: `google_routes.py` (Gmail/Calendar consent and callback), `claude_mcp/` (the Claude connector). |
 | `experts/` | Everything expert: `gate/` (every expert route forwarded to wi-expert, `/c/` short links, the demo inbox), `signin.py` (expert Google sign-in), `whatsapp_pages.py` + `whatsapp_twin.py` (the `/expert/{token}` pages WhatsApp cards open). |
 | `fronts/` | Serving the two static web apps: `user_app.py` (site root), `expert_app.py` (`/experts`), `expert_share.py` (link previews for an expert's public page). |
 | `legacy/` | The old server-rendered pages (`app_ui.py`, `ui.py`, `pages/`, `routes.py`): fallbacks when a web app build is missing, and `/invite`, `/usage`, the connect pages. Retired one at a time. |

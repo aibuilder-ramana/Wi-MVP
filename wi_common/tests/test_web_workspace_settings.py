@@ -53,7 +53,6 @@ def _google(user_id, **fields):
     ("DELETE", "/api/me"),
     ("GET", "/api/me/invite"),
     ("GET", "/api/connectors/google/connect"),
-    ("GET", "/api/connectors/swiggy/connect"),
     ("GET", "/connect/google"),
 ])
 @requires_db

@@ -128,7 +128,7 @@ def test_an_allowlisted_origin_may_post(client, monkeypatch):
 
 @pytest.mark.parametrize("line", [
     'GET /connect/whatsapp/7f0c.2941.ab12cd HTTP/1.1" 200',
-    "https://beta.getwi.app/connect/swiggy/7f0c.2941.ab12cd",
+    "https://beta.getwi.app/connect/whatsapp/7f0c.2941.ab12cd",
     "/expert/Zx-9_kQ2/answer",
 ])
 def test_link_tokens_in_a_path_are_redacted(line):

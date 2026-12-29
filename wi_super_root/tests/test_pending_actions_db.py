@@ -127,9 +127,9 @@ async def test_nothing_waiting_says_so(db, nudges_off):
 
 async def test_with_no_item_named_the_only_waiting_item_is_the_one(db, nudges_off):
     user_id = await add_user(db)
-    await _add(db, user_id, "place_food_order", {"restaurant_name": "Meghana"})
+    await _add(db, user_id, "create_event", {"summary": "Dentist"})
     chosen = await _choose(db, user_id)
-    assert isinstance(chosen, PendingAgentAction) and chosen.kind == "place_food_order"
+    assert isinstance(chosen, PendingAgentAction) and chosen.kind == "create_event"
 
 
 async def test_two_drafts_of_the_same_kind_are_never_guessed_between(db, nudges_off):

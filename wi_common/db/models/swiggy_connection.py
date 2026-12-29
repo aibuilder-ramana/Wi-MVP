@@ -1,4 +1,9 @@
-"""A user's connected Swiggy account - the credential boundary for the
+"""REMOVED FEATURE (2026-12-29): Swiggy food ordering is gone from the code;
+this model stays only until the next schema cleanup batch drops the
+swiggy_connections table (docs/architecture/DATABASE_TABLES.md). Nothing
+reads or writes it.
+
+A user's connected Swiggy account - the credential boundary for the
 Builders Club MCP integration (search/cart/order/track food on their
 behalf). Mirrors GoogleConnection's shape, with one real difference:
 Swiggy's access token is short-lived (5 days) AND its refresh token

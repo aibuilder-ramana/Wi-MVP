@@ -5,10 +5,10 @@ from typing import Any
 import pytest
 
 from wi_web_service.auth import routes as code_signin
-from wi_web_service.connectors import google_routes, swiggy_routes
+from wi_web_service.connectors import google_routes
 from wi_web_service.legacy import routes as legacy_pages
 
-ROUTE_MODULES = (legacy_pages, google_routes, swiggy_routes, code_signin)
+ROUTE_MODULES = (legacy_pages, google_routes, code_signin)
 
 
 def patch_routes(monkeypatch: pytest.MonkeyPatch, name: str, value: Any) -> None:

@@ -5,7 +5,7 @@ Every change Wi makes for the user is first saved as a pending action
 (pending_agent_actions) and shown to them; nothing happens until they
 answer:
     drafts         send an email or reply, create/change/delete an event,
-                   answer an invite, place a food order, forget a memory
+                   answer an invite, forget a memory
     reminder       wi_nudges: "cancel it?", "this one or all future?",
     questions      "the 5th or the 12th?", "turn reminders on?", a
                    suggested reminder from an email deadline
@@ -70,7 +70,7 @@ QUESTION_KINDS = (AWAITING_KIND, CLARIFY_KIND, PLAN_OFFER_KIND, REPLY_CHECK_KIND
 
 # Every draft kind confirm_pending / cancel_pending carry out themselves.
 WRITE_KINDS = (
-    "send_email", "create_event", "update_event", "delete_event", "respond_event", "place_food_order", "forget_memory",
+    "send_email", "create_event", "update_event", "delete_event", "respond_event", "forget_memory",
 )
 
 # An event added at once (a hold, no attendees): waiting only for [Undo].
@@ -85,7 +85,6 @@ _LABELS = {
     "update_event": "calendar event change",
     "delete_event": "calendar event deletion",
     "respond_event": "invite reply",
-    "place_food_order": "food order",
     "forget_memory": "request to forget",
     UNDO_EVENT_KIND: "event just added",
     UNDO_MEMORY_KIND: "memory just saved",
@@ -212,8 +211,6 @@ def describe(action: PendingAgentAction) -> str:
     if action.kind == "respond_event":
         word = {"accepted": "accept", "declined": "decline", "tentative": "reply maybe to"}.get(str(p.get("response")), "answer")
         return f"to {word} the invite '{p.get('summary')}' at {p.get('start_iso')}"
-    if action.kind == "place_food_order":
-        return f"a food order from {p.get('restaurant_name', 'the restaurant')} totalling {p.get('to_pay', 'an unknown amount')}"
     if action.kind == "forget_memory":
         return f"to forget what Wi remembers: {p.get('summary', 'some memories')}"
     if action.kind == "delete_event":
@@ -435,8 +432,7 @@ def _short(value: Any, size: int) -> str:
 
 
 _AWAITING_TITLES = {"draft_send_email": "Your email", "draft_reply_email": "Your email reply",
-                    "draft_create_event": "Your calendar event", "draft_update_event": "Your event change",
-                    "search_food": "Your food order"}
+                    "draft_create_event": "Your calendar event", "draft_update_event": "Your event change"}
 
 
 def title(action: PendingAgentAction) -> str:  # noqa: PLR0911 - one name per kind
@@ -448,8 +444,6 @@ def title(action: PendingAgentAction) -> str:  # noqa: PLR0911 - one name per ki
         verb = {"create_event": "Event", "update_event": "Change", "delete_event": "Delete",
                 "respond_event": "Invite", UNDO_EVENT_KIND: "Added"}[kind]
         return f"{verb}: {p.get('summary') or 'event'}"
-    if kind == "place_food_order":
-        return f"Order: {p.get('restaurant_name') or 'food'}"
     if kind == AWAITING_KIND:
         return _AWAITING_TITLES.get(str(p.get("tool") or "")) or str(p.get("action") or "Your request").capitalize()
     if kind == CLARIFY_KIND:

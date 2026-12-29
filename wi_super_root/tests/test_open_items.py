@@ -464,16 +464,16 @@ async def test_two_answers_in_one_message_are_both_carried_out_and_the_message_r
 
 
 async def test_a_part_only_the_agent_can_finish_runs_it_once_first_then_the_rest_in_code(agent, store, monkeypatch):
-    food = store.add(pending.AWAITING_KIND, {"tool": "search_food", "action": "your food order", "question": "What would you like?"})
+    lookup = store.add(pending.AWAITING_KIND, {"tool": "find_free_slots", "action": "your free time", "question": "Which week?"})
     questions = _clarify(store)
 
     async def route(graph_, user_id, question):
-        return confirm.Decision("answer", item=pending.ref(food), answer=pending.DETAILS_ANSWER, context="your food order",
+        return confirm.Decision("answer", item=pending.ref(lookup), answer=pending.DETAILS_ANSWER, context="your free time",
                                 rest="what's on tomorrow?",
                                 more=(confirm.Decision("answer", pending.ref(questions), pending.JUST_SUGGEST_ANSWER),)), []
 
     monkeypatch.setattr(graph_module, "_route", route)
-    reply = await graph_module.ainvoke_agent(USER, "910000000000", "biryani. you decide the rest. what's on tomorrow?")
+    reply = await graph_module.ainvoke_agent(USER, "910000000000", "next week. you decide the rest. what's on tomorrow?")
     [seen] = agent.graph.seen                                                         # the agent once, on the whole message
     assert seen.startswith("[Pending-action classifier: DETAILS") and seen.endswith("what's on tomorrow?")
     assert [m.text for m in reply.messages] == ["answer", "answer to i want to prepare for lld"]

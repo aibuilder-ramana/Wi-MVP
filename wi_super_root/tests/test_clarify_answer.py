@@ -2,7 +2,7 @@
 to my landlord" -> "What should it say?" -> "say the rent will be late" is
 filled (one narrow call, stubbed here) and drafted with Yes / No without the
 agent - unless something only the agent can do is left (an address to look
-up, a food search), and a detail the user never wrote is never used."""
+up), and a detail the user never wrote is never used."""
 import uuid
 from datetime import datetime, timedelta
 from types import SimpleNamespace
@@ -121,9 +121,9 @@ def test_a_start_that_isnt_a_real_time_is_none():
     assert calendar_clarify.start_time("2099-01-02T17:00", zone, now).utcoffset() == timedelta(hours=5, minutes=30)
 
 
-async def test_food_a_failed_fill_and_an_empty_answer_go_to_the_agent(world):
-    food = {"tool": "search_food", "action": "your food order", "question": "What would you like?", "request": "order food"}
-    assert await clarify.answer(USER, food, "biryani", CONFIG) is None          # the search's results need the agent
+async def test_a_tool_code_cant_finish_a_failed_fill_and_an_empty_answer_go_to_the_agent(world):
+    lookup = {"tool": "find_free_slots", "action": "your free time", "question": "Which week?", "request": "when am I free"}
+    assert await clarify.answer(USER, lookup, "next week", CONFIG) is None       # no finisher in code: the agent
     world["filled"] = None
     assert await clarify.answer(USER, EMAIL, "say the rent will be late", CONFIG) is None
     world["filled"] = {"to": "landlord@example.test"}

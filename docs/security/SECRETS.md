@@ -21,7 +21,7 @@ the two disagree.
 | `DATABASE_URL` | wi-web-service, wi-super-root, wi-ingestion, wi-nudges-worker, llm-gateway, wi-expert | Postgres connection (includes the password) |
 | `CRITICALITY_LOG_HMAC_KEY` | wi-super-root | HMAC key for the prompt hash in classification logs |
 | `DATABASE_URL_SYNC` | wi-ingestion | Postgres connection for migrations at deploy |
-| `ENCRYPTION_KEY` | wi-web-service, wi-super-root, wi-ingestion, wi-expert | Encrypts / decrypts stored Google and Swiggy OAuth tokens |
+| `ENCRYPTION_KEY` | wi-web-service, wi-super-root, wi-ingestion, wi-expert | Encrypts / decrypts stored Google OAuth tokens |
 | `EXPERT_SIGNING_KEY` | wi-expert | Signs the expert's Google state and the twin's challenge tokens (its own key: wi-expert never holds `SESSION_SECRET_KEY`) |
 | `EXA_API_KEY` | wi-super-root | Exa web search for research questions, under the $5/day budget |
 | `GOOGLE_CLIENT_SECRET` | wi-web-service, wi-super-root, wi-ingestion, wi-expert | Google OAuth code exchange and token refresh |

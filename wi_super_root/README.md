@@ -90,7 +90,7 @@ agent/               the one LangGraph agent
       window.py               how much of it each part sees (agent: summary + last 10 turns;
                               clarification: last 3; reply router 2) - the only reader
       retention.py            every 6 h: old turns become a summary, ended memories deleted
-  connections/         the user's linked accounts, one file each: google.py swiggy.py linkedin.py,
+  connections/         the user's linked accounts, one file each: google.py linkedin.py,
                        and their tools: google_tool.py (connect_account), linkedin_tool.py
                        (connect_linkedin, career_context)
   tools/               grouped by folder; the agent sees one flat list
@@ -98,7 +98,6 @@ agent/               the one LangGraph agent
     answers/             get_answer - the only answer tool (thin: calls agent/answers/run.py)
     google/              email_tool.py calendar_tool.py
     reminders/           manage_reminders (the wi_nudges package)
-    food/                Swiggy: search, menu, cart, order, track
 
 onboarding/          signup.py: a new number's first message creates the account (plain code)
 demo/                Circle and Wi Expert carousels (demo numbers only)

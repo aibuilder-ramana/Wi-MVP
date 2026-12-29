@@ -50,7 +50,7 @@ POLICY: dict[str, Secret] = {
     "DATABASE_URL_SYNC": Secret(_only(INGESTION), "Postgres connection for migrations at deploy"),
     # wi-expert: the Google OAuth code builds its encryption at import, so the
     # service cannot start without the key (and Calendar will store tokens with it).
-    "ENCRYPTION_KEY": Secret(_only(WEB, SUPER_ROOT, INGESTION, EXPERT), "Encrypts / decrypts stored Google and Swiggy OAuth tokens"),
+    "ENCRYPTION_KEY": Secret(_only(WEB, SUPER_ROOT, INGESTION, EXPERT), "Encrypts / decrypts stored Google OAuth tokens"),
     "EXPERT_SIGNING_KEY": Secret(_only(EXPERT), "Signs the expert's Google state and the twin's challenge tokens"),
     "EXA_API_KEY": Secret(_only(SUPER_ROOT), "Exa web search for research questions, under the daily budget"),
     "GOOGLE_CLIENT_SECRET": Secret(_only(WEB, SUPER_ROOT, INGESTION, EXPERT), "Google OAuth client: code exchange and token refresh"),

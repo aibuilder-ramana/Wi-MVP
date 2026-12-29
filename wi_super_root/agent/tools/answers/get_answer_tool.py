@@ -3,7 +3,7 @@ from the web - only the tool the model calls. Everything behind it is in
 agent/answers/ (run.py runs its steps: clarify first, score, research or
 the quick answer).
 
-Only questions reach it: greetings, reminders, email, calendar and food
+Only questions reach it: greetings, reminders, email and calendar
 never call get_answer.
 """
 from typing import Annotated, Any

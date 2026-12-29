@@ -1,6 +1,6 @@
 """wi_web_service sign-in end to end through the real FastAPI app: OTP send and
 verify (including rate limits and expired codes), sessions (forged, expired,
-deleted user, logout) and the Google / Swiggy OAuth callbacks (state checks).
+deleted user, logout) and the Google OAuth callback (state checks).
 
 The database, WhatsApp and Google are faked; the session, OTP and rate-limit
 code is the real thing.
@@ -21,9 +21,9 @@ from wi_common.security.whatsapp_signing import mint_token
 from wi_common.tests.web_routes import patch_routes
 from wi_meta import Sent
 from wi_web_service import main
-from wi_web_service.auth import guest, invites, oauth, otp, phone_signin, session, store, swiggy_oauth
+from wi_web_service.auth import guest, invites, oauth, otp, phone_signin, session, store
 from wi_web_service.config import get_settings
-from wi_web_service.connectors import google_routes, swiggy_routes
+from wi_web_service.connectors import google_routes
 
 PHONE = "+918000000001"
 USER_ID = uuid.uuid4()
@@ -353,7 +353,7 @@ def test_an_expired_or_forged_connect_link_is_refused(client):
     assert session.SESSION_COOKIE not in response.cookies
 
 
-@pytest.mark.parametrize("page", ["/connect/whatsapp", "/connect/swiggy"])
+@pytest.mark.parametrize("page", ["/connect/whatsapp"])
 def test_opening_a_connect_link_only_shows_a_continue_button(client, page):
     """A WhatsApp link preview (a GET) must not spend the token or sign anyone
     in - and the GET never carries the token: it is in the #fragment."""
@@ -364,7 +364,7 @@ def test_opening_a_connect_link_only_shows_a_continue_button(client, page):
         assert "window.location.hash" in response.text and "history.replaceState" in response.text
 
 
-@pytest.mark.parametrize("old", ["/connect/whatsapp/", "/connect/swiggy/"])
+@pytest.mark.parametrize("old", ["/connect/whatsapp/"])
 def test_no_route_takes_a_link_token_in_the_path_any_more(client, old):
     """CASA 2.1.1: the old /connect/whatsapp/<token> shape is gone."""
     token = mint_token("connect", USER_ID)
@@ -390,30 +390,6 @@ def test_a_connect_link_works_only_once(client, monkeypatch):
     client.cookies.clear()
     again = client.post("/connect/whatsapp", data={"token": token}, follow_redirects=False)
     assert again.status_code == 400 and session.SESSION_COOKIE not in again.cookies
-
-
-def test_a_google_link_token_cannot_be_used_for_swiggy(client):
-    response = client.post("/connect/swiggy", data={"token": mint_token("connect", USER_ID)}, follow_redirects=False)
-    assert response.status_code == 400
-
-
-# --- Swiggy OAuth -------------------------------------------------------------------
-
-@pytest.mark.parametrize("cookies", [
-    {},
-    {swiggy_routes.SWIGGY_STATE_COOKIE: "other"},
-    {swiggy_routes.SWIGGY_STATE_COOKIE: "s"},                                    # no verifier / user
-], ids=["no-state-cookie", "state-mismatch", "no-verifier"])
-def test_the_swiggy_callback_refuses_anything_but_our_own_round_trip(client, monkeypatch, cookies):
-    complete = AsyncMock()
-    monkeypatch.setattr(swiggy_oauth, "complete_connection", complete)
-    for name, value in cookies.items():
-        client.cookies.set(name, value)
-
-    response = client.get("/auth/swiggy/callback", params={"code": "c", "state": "s"}, follow_redirects=False)
-
-    assert response.status_code == 400
-    complete.assert_not_awaited()
 
 
 def test_signing_out_clears_the_cookie_with_secure_and_httponly(client):

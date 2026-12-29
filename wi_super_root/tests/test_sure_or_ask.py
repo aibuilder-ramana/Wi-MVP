@@ -149,7 +149,6 @@ def test_every_kind_has_a_short_name():
         pending.AWAITING_KIND: ({"tool": "draft_send_email"}, "Your email"),
         pending.CLARIFY_KIND: ({"request": "best school"}, "Q: best school"),
         pending.PLAN_OFFER_KIND: ({"question": "learn guitar"}, "Plan: learn guitar"),
-        "place_food_order": ({"restaurant_name": "Truffles"}, "Order: Truffles"),
     }
     for kind, (payload, title) in names.items():
         assert pending.title(SimpleNamespace(kind=kind, payload=payload)) == title

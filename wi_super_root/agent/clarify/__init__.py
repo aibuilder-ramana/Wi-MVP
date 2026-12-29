@@ -6,7 +6,6 @@ use case, each with its own strategy:
                         flips the answer and is costly to guess, Just suggest
     email.py            an email: who it goes to, what it says
     calendar.py         an event: what it is, when
-    food.py             a food order: what to order
     missing_details.py  shared: ask, keep the request waiting, fill the
                         fields from the answer, recall what was given
     (reminders still ask inside wi_nudges; they move to reminder.py next)

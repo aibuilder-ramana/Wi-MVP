@@ -1,8 +1,8 @@
-"""The connection helpers every Google / Swiggy / LinkedIn tool leans on,
+"""The connection helpers every Google / LinkedIn tool leans on,
 against a real Postgres: finding the active connection, what a failed token
 refresh does to it (REAUTH_REQUIRED, once), the connect / reconnect prompts
 (template first, plain link when the template send fails), and saving a
-LinkedIn profile. Google, Swiggy, Meta and the LinkedIn lookup are faked."""
+LinkedIn profile. Google, Meta and the LinkedIn lookup are faked."""
 import uuid
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -14,13 +14,11 @@ from sqlalchemy import select
 from wi_common.db.models import (
     GoogleConnection,
     GoogleConnectionStatus,
-    SwiggyConnection,
-    SwiggyConnectionStatus,
     User,
 )
 from wi_common.security.whatsapp_signing import verify_token
 from wi_meta import Rejected, Sent
-from wi_super_root.agent.connections import google, linkedin, swiggy
+from wi_super_root.agent.connections import google, linkedin
 from wi_super_root.tests._pg import add_user, bound_database, needs_db
 
 pytestmark = needs_db
@@ -28,7 +26,7 @@ pytestmark = needs_db
 
 @pytest_asyncio.fixture
 async def db():
-    async with bound_database(GoogleConnection, SwiggyConnection) as manager:
+    async with bound_database(GoogleConnection) as manager:
         yield manager
 
 
@@ -220,104 +218,6 @@ async def test_no_button_is_sent_without_a_phone_number(db, monkeypatch):
     assert fake.calls == []
 
 
-# --- Swiggy --------------------------------------------------------------------------
-
-async def _swiggy(db, user_id, expires_in, access="old-access", refresh="old-refresh",
-                  status=SwiggyConnectionStatus.ACTIVE):
-    connection_id = uuid.uuid4()
-    async with db.session() as session:
-        session.add(SwiggyConnection(
-            id=connection_id, user_id=user_id, status=status,
-            encrypted_access_token=swiggy.encryption.encrypt({"access_token": access}),
-            encrypted_refresh_token=swiggy.encryption.encrypt({"refresh_token": refresh}),
-            access_token_expires_at=datetime.now(UTC) + expires_in,
-        ))
-    return connection_id
-
-
-class FakeSwiggyOAuth:
-    def __init__(self, tokens):
-        self.tokens = tokens
-        self.refreshed_with = []
-
-    async def refresh_access_token(self, refresh_token):
-        self.refreshed_with.append(refresh_token)
-        return self.tokens
-
-
-@pytest.fixture
-def mcp_calls(monkeypatch):
-    calls = []
-
-    async def call_tool(server, tool_name, arguments, access_token, retryable=True):
-        calls.append((server, tool_name, arguments, access_token, retryable))
-        return {"ok": True}
-
-    monkeypatch.setattr(swiggy, "_mcp_call_tool", call_tool)
-    return calls
-
-
-async def test_swiggy_not_connected(db):
-    user_id = await add_user(db)
-    assert await swiggy.authed_swiggy(user_id) == (None, None)
-
-
-async def test_a_still_fresh_swiggy_token_is_used_without_refreshing(db, monkeypatch, mcp_calls):
-    user_id = await add_user(db)
-    await _swiggy(db, user_id, timedelta(hours=1))
-    oauth = FakeSwiggyOAuth(tokens=None)
-    monkeypatch.setattr(swiggy, "oauth_manager", oauth)
-    call_tool, connection = await swiggy.authed_swiggy(user_id)
-    assert await call_tool("food", "search_restaurants", {"q": "dosa"}, retryable=False) == {"ok": True}
-    assert mcp_calls == [("food", "search_restaurants", {"q": "dosa"}, "old-access", False)]
-    assert oauth.refreshed_with == []
-
-
-async def test_a_token_about_to_expire_is_refreshed_and_the_rotated_tokens_saved(db, monkeypatch, mcp_calls):
-    """Swiggy rotates its refresh token on every use: both new tokens must be
-    stored, or the next refresh would replay a dead one."""
-    user_id = await add_user(db)
-    connection_id = await _swiggy(db, user_id, timedelta(minutes=2))   # inside the 5-minute buffer
-    new_expiry = datetime.now(UTC) + timedelta(hours=1)
-    oauth = FakeSwiggyOAuth(SimpleNamespace(access_token="new-access", refresh_token="new-refresh",
-                                            expires_at=new_expiry))
-    monkeypatch.setattr(swiggy, "oauth_manager", oauth)
-
-    call_tool, _ = await swiggy.authed_swiggy(user_id)
-    await call_tool("food", "get_cart", {})
-    assert oauth.refreshed_with == ["old-refresh"]
-    assert mcp_calls[-1][3] == "new-access"
-    async with db.session() as session:
-        row = await session.get(SwiggyConnection, connection_id)
-    assert swiggy.encryption.decrypt(row.encrypted_access_token) == {"access_token": "new-access"}
-    assert swiggy.encryption.decrypt(row.encrypted_refresh_token) == {"refresh_token": "new-refresh"}
-    assert row.access_token_expires_at == new_expiry and row.last_token_refresh_at is not None
-
-
-async def test_a_failed_swiggy_refresh_requires_reauth_once(db, monkeypatch):
-    user_id = await add_user(db)
-    connection_id = await _swiggy(db, user_id, timedelta(minutes=-10))
-    monkeypatch.setattr(swiggy, "oauth_manager", FakeSwiggyOAuth(tokens=None))
-    call_tool, connection = await swiggy.authed_swiggy(user_id)
-    assert call_tool is None and connection.id == connection_id
-    async with db.session() as session:
-        assert (await session.get(SwiggyConnection, connection_id)).status == SwiggyConnectionStatus.REAUTH_REQUIRED
-    await swiggy._record_refresh_failure(connection_id)   # already flagged: no-op
-    await swiggy._record_refresh_failure(uuid.uuid4())    # vanished: no-op
-    assert await swiggy.authed_swiggy(user_id) == (None, None)
-
-
-async def test_swiggy_connect_and_reconnect_links(db):
-    user_id = uuid.uuid4()
-    first = await swiggy.not_connected_message(user_id, None)
-    again = await swiggy.not_connected_message(user_id, SimpleNamespace(id="c"))
-    assert first.startswith("You haven't connected your Swiggy account yet - connect here: ")
-    assert again.startswith("Your Swiggy connection needs to be refreshed - reconnect here: ")
-    token = first.rsplit("/connect/swiggy#", 1)[1]
-    assert verify_token("connect_swiggy", token) == user_id
-    assert verify_token("connect", token) is None   # not usable as a Google connect link
-
-
 # --- LinkedIn ------------------------------------------------------------------------
 
 async def test_no_linkedin_on_file(db):
@@ -389,7 +289,6 @@ def test_linkedin_summary_formats_every_field():
 
 async def test_google_connection_query_returns_none_for_unknown_user(db):
     assert await google._load_active_connection(uuid.uuid4()) is None
-    assert await swiggy._load_active_connection(uuid.uuid4()) is None
     async with db.session() as session:
         assert (await session.execute(select(GoogleConnection))).first() is None
 

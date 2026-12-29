@@ -1,8 +1,8 @@
 """The shared part of a tool asking for details it can't act without (an
-email's recipient and content, an event's time, what to order) - kept
+email's recipient and content, an event's time) - kept
 waiting like a draft, so the request isn't lost if the user says something
 else first. Each use case keeps its own rules in its own file (email.py,
-calendar.py, food.py); this is what they share:
+calendar.py); this is what they share:
 
 1. ask(): the tool's question goes to the user exactly as written, and an
    "awaiting_details" item is saved (pending_agent_actions, like a draft)
@@ -13,7 +13,7 @@ calendar.py, food.py); this is what they share:
 3. The answer is handled in code (agent/clarify/__init__.answer): fill()
    - one narrow fast-model call - turns it into the tool's fields, and the
    use case drafts (shown with Yes / No) or asks ONCE more for what is still
-   missing. What code can't finish (a recipient to look up, a food search)
+   missing. What code can't finish (a recipient to look up)
    goes to the agent with a note, and the agent calls the tool again:
    recall() gives it what was already given, done() finishes the request.
 
