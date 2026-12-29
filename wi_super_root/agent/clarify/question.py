@@ -30,8 +30,9 @@ Code then decides, so the rules hold whatever the model says:
 - each missing fact gets a priority, CHANGES x COST (0-9). Asked: only
   those at ASK_FROM or above - the answer flips on it and a wrong guess
   costs at least medium - highest first, at most MAX_QUESTIONS[complexity]
-  (1 for a simple question, 5 for a plan, 10 for a goal - owner, 2026-12-29:
-  "max 10", big asks only), all in ONE message, each
+  (10, whatever its size - owner, 2026-12-29: "max 10, don't limit it to
+  simple question, plan or goal"; a plain fact asks nothing), all in ONE
+  message, each
   with its likely answers. Everything else is assumed and the answer says
   so in one line: a question answerable on sensible assumptions is
   answered now;
@@ -87,9 +88,11 @@ URGENT_FOLLOW_UPS = 2
 MAX_MISSING = 12
 
 # How big the request is -> at most how many questions, in the one message.
-# Owner, 2026-12-29: at most 10, and only for the big asks; still only the
-# questions that change the answer (ASK_FROM).
-MAX_QUESTIONS = {"instant": 0, "simple": 1, "multi_step": 5, "goal": 10}
+# Owner, 2026-12-29: at most 10 whatever the size ("don't limit it to simple
+# question, plan or goal"); still only the questions that change the answer
+# (ASK_FROM). A plain fact ("instant") is answered straight away.
+MOST_QUESTIONS = 10
+MAX_QUESTIONS = {"instant": 0, "simple": MOST_QUESTIONS, "multi_step": MOST_QUESTIONS, "goal": MOST_QUESTIONS}
 COMPLEXITIES = tuple(MAX_QUESTIONS)
 RELATIONS = ("new", "follow_up", "clarification_answer")
 INTENTS = ("factual", "explanation", "how_to", "comparison", "decision_support", "planning", "other")
