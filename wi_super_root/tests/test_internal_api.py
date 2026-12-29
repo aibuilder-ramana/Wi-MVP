@@ -34,6 +34,12 @@ def replay(monkeypatch):
         return sent.reply
 
     monkeypatch.setattr(api.db_manager, "session", lambda: FakeSession())
+    async def newest(user_id):
+        return sent.connection
+
+    sent.connection = SimpleNamespace(granted_scopes=[
+        "https://www.googleapis.com/auth/gmail.readonly", "https://www.googleapis.com/auth/calendar.events"])
+    monkeypatch.setattr(api, "newest_connection", newest)
     monkeypatch.setattr(api, "_last_human_message", last_question)
     monkeypatch.setattr(api, "ainvoke_agent", ainvoke)
     monkeypatch.setattr(api, "send_text_message", lambda to, body: sent.texts.append(body) or "wamid.x")
@@ -55,6 +61,22 @@ async def test_a_replayed_answer_with_buttons_goes_out_as_one_interactive_messag
     assert result["replayed"] is True
     assert replay.buttons == [("Set?", [{"id": "nudge:cf:abc:y", "title": "Yes"}])]
     assert "Set?" not in replay.texts
+
+
+async def test_a_grant_missing_a_box_says_so_instead_of_youre_connected(replay, monkeypatch):
+    """Live 2026-12-29: "You're connected!" and then, on the next ask, Connect Google again."""
+    replay.connection = SimpleNamespace(granted_scopes=["https://www.googleapis.com/auth/gmail.send"])
+    prompts = []
+
+    async def prompt(user_id, text):
+        prompts.append(text)
+        return "sent"
+
+    monkeypatch.setattr(api, "send_connect_prompt", prompt)
+    result = await api.google_connected(api.GoogleConnectedRequest(user_id=str(uuid.uuid4())))
+    assert result == {"notified": True, "replayed": False}
+    assert prompts == [api.MISSING_PERMISSION]
+    assert api.CONNECTED_MESSAGE not in replay.texts
 
 
 # ------------------------------------------- which question, if any, is replayed
