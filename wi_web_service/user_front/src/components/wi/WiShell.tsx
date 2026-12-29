@@ -26,7 +26,7 @@ import { AccountChip } from "./Account";
 import { EXPERT_CHATS_CHANGED, expertChatHref, getExpertChats, type ExpertChatSummary } from "@/lib/api/experts";
 import { ChatterProvider, isMember, useChatter } from "./ChatterContext";
 import { ChatStoreProvider } from "./ChatStore";
-import { WebChatRow } from "./WebChatRow";
+import { Conversations } from "./Conversations";
 import { TitleContext, type ShellTitle } from "./ShellTitle";
 import { WaitingProvider } from "./WaitingContext";
 
@@ -225,13 +225,18 @@ function Menu({
         </div>
       )}
 
-      <ul className={cn("m-0 flex list-none flex-col gap-px p-0", collapsed && "items-center")}>
-        {member && !collapsed ? (
-          <WebChatRow onNavigate={onNavigate} />
-        ) : (
+      {/* Conversations and experts scroll; the links and account below stay put. */}
+      <div className={cn("-mx-1 flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-1", collapsed && "items-center")}>
+      {member && !collapsed ? (
+        // One conversation per topic, past ones listed (owner, 2026-12-29).
+        <div className="flex flex-col gap-4">
+          <Conversations onNavigate={onNavigate} />
+        </div>
+      ) : (
+        <ul className={cn("m-0 flex list-none flex-col gap-px p-0", collapsed && "items-center")}>
           <NavRow href="/" label="Chat with Wi" Icon={MessageCircleIcon} collapsed={collapsed} onNavigate={onNavigate} />
-        )}
-      </ul>
+        </ul>
+      )}
 
 
 
@@ -263,8 +268,7 @@ function Menu({
           </ul>
         </section>
       )}
-
-      <div className="flex-1" />
+      </div>
 
       {member && (
         <ul className={cn("m-0 flex list-none flex-col gap-px p-0", collapsed && "items-center")}>

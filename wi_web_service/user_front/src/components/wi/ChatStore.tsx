@@ -29,13 +29,20 @@ export const nextKey = () => `m${++counter}`;
 /** What one expert chat had when you left it. */
 export type ExpertChatCache = { messages: ExpertMessage[]; profile: ExpertProfile | null; scrollTop?: number };
 
-/** What the web chat had when you left it. */
-export type WiChatCache = { messages: WiChatMessage[]; loaded: boolean; scrollTop?: number };
+/** What one web chat had when you left it. `left`: the chat it was split from
+ * (a different topic), named at its top. */
+export type WiChatCache = {
+  messages: WiChatMessage[];
+  loaded: boolean;
+  scrollTop?: number;
+  chat?: WebChat;
+  left?: { id: string; title: string } | null;
+};
 
 type Store = {
-  /** The user's one web chat (its name, for the menu); null until their first message makes it. */
-  webChat: WebChat | null;
-  refreshWebChat: () => void;
+  /** The user's web chats - one topic each - newest activity first (the menu's Conversations). */
+  chats: WebChat[];
+  refreshChats: () => void;
   wiChat: (key: string) => WiChatCache | undefined;
   keepWiChat: (key: string, value: Partial<WiChatCache>) => void;
   expertChat: (chatId: string) => ExpertChatCache | undefined;
@@ -45,15 +52,15 @@ type Store = {
 const StoreContext = createContext<Store | null>(null);
 
 export function ChatStoreProvider({ children, enabled }: { children: ReactNode; enabled: boolean }) {
-  const [webChat, setWebChat] = useState<WebChat | null>(null);
-  const refreshWebChat = useCallback(() => {
-    void getConversations().then((chats) => setWebChat(chats[0] ?? null), () => {});
+  const [chats, setChats] = useState<WebChat[]>([]);
+  const refreshChats = useCallback(() => {
+    void getConversations().then(setChats, () => {});
   }, []);
   useEffect(() => {
     if (!enabled) return;
-    const timer = window.setTimeout(refreshWebChat, 0);
+    const timer = window.setTimeout(refreshChats, 0);
     return () => window.clearTimeout(timer);
-  }, [enabled, refreshWebChat]);
+  }, [enabled, refreshChats]);
   const wiChats = useRef(new Map<string, WiChatCache>());
   const experts = useRef(new Map<string, ExpertChatCache>());
 
@@ -70,7 +77,7 @@ export function ChatStoreProvider({ children, enabled }: { children: ReactNode; 
   }, []);
 
   return (
-    <StoreContext.Provider value={{ webChat, refreshWebChat, wiChat, keepWiChat, expertChat, keepExpertChat }}>
+    <StoreContext.Provider value={{ chats, refreshChats, wiChat, keepWiChat, expertChat, keepExpertChat }}>
       {children}
     </StoreContext.Provider>
   );

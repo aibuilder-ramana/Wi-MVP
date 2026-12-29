@@ -31,6 +31,7 @@ from enum import StrEnum
 class Feature(StrEnum):
     AGENT_REPLY = "agent.reply"
     AGENT_CONFIRMATION = "agent.confirmation"
+    AGENT_TOPIC = "agent.topic"            # web chat: does a message start a new conversation?
     # A tool's missing details, filled from the user's answer (agent/clarify/).
     AGENT_CLARIFY = "agent.clarify"
     AGENT_GENERAL_KNOWLEDGE = "agent.general_knowledge"
