@@ -104,9 +104,11 @@ COST = {"low": 1, "medium": 2, "high": 3}
 ASK_FROM = 6
 MAX_OPTIONS = 3
 # Owner, 2026-12-29: "options are truncated" - they were cut at 20 characters
-# (WhatsApp's button limit, "Mentorship opportuni"). The text keeps the whole
-# option; only a WhatsApp button title is shortened (open_items._title), and a
-# tap still answers with the whole option.
+# (WhatsApp's button limit, "Mentorship opportuni"). Then: "reduce the text
+# instead of cut" - the model words each option short (at most 20 characters,
+# fits a WhatsApp button whole). One that is still longer is kept whole up to
+# OPTION_CHARS here; a WhatsApp button title drops whole words to fit
+# (open_items._title), and a tap still answers with the whole option.
 OPTION_CHARS = 40
 
 
@@ -150,7 +152,7 @@ Return JSON:
                       "medium": wasted effort, the plan has to be redone;
                       "low": easy to correct in the next message,
     "ask": a short plain question for that one fact, without the options; never "What about ...?", never contact details,
-    "options": 2-3 likely answers, a few words each (under 40 characters), the most likely first,
+    "options": 2-3 likely answers, the most likely first, each as SHORT as it can be said - 1 to 3 words, at most 20 characters ("Mentorship", not "Mentorship opportunities"; "Under 5", not "Younger than five years old"): shorten the wording, never cut a word,
     "assume": what to assume if they skip it - from what is known where you can}}
   Leave out anything already known or inferable.
   Ask only for facts the user is expected to know. Do not ask the user for current facts Wi can research, such as current rules, prices, deadlines, admissions requirements or market conditions.
@@ -452,7 +454,7 @@ Return JSON:
   {{"fact": short_snake_case,
     "cost_if_wrong": "high" (bad advice, harm to health, money or legal standing), "medium" (wasted effort) or "low" (easy to correct next message),
     "ask": a short plain question for that one fact, without the options,
-    "options": 2-3 likely answers, a few words each (under 40 characters), the most likely first,
+    "options": 2-3 likely answers, the most likely first, each as SHORT as it can be said - 1 to 3 words, at most 20 characters ("Mentorship", not "Mentorship opportunities"; "Under 5", not "Younger than five years old"): shorten the wording, never cut a word,
     "assume": what to assume if they skip it - the most likely reading}}"""
 
 _DIFFER_ITEM: dict[str, Any] = {

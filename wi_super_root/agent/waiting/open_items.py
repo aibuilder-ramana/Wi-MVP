@@ -79,8 +79,25 @@ def option_buttons(ref: str, options: Sequence[str]) -> list[ReplyButton]:
 
 
 def _title(text: str) -> str:
-    text = " ".join(str(text).split())
-    return text if len(text) <= TITLE_MAX else text[:TITLE_MAX - 1] + "…"
+    """A WhatsApp button title (20 characters at most): shortened by whole
+    words, never cut mid-word (owner, 2026-12-29: "reduce the text instead of
+    cut"); a single word that is too long is the only thing cut."""
+    words = str(text).split()
+    title = ""
+    for word in words:
+        longer = f"{title} {word}".strip()
+        if len(longer) > TITLE_MAX:
+            break
+        title = longer
+    if title != " ".join(words):
+        kept = title.split()
+        while len(kept) > 1 and kept[-1].lower().strip(",;:-") in _DANGLING:
+            kept.pop()                       # never end on "and", "of", ...
+        title = " ".join(kept).rstrip(",;:-")
+    return title or " ".join(words)[:TITLE_MAX]
+
+
+_DANGLING = frozenset({"a", "an", "and", "at", "by", "for", "from", "in", "of", "on", "or", "the", "to", "with"})
 
 
 def parse_tap(text: str) -> tuple[str, str] | None:

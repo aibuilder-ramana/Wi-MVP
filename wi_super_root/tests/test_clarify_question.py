@@ -732,3 +732,17 @@ def test_a_very_long_option_is_cut_at_a_word_and_never_breaks_the_list():
     assert clarify_question._option_text("Yes (twice) / maybe") == "Yes twice, maybe"
     cut = clarify_question._option_text("A remote role at a large company with good mentoring")
     assert len(cut) <= clarify_question.OPTION_CHARS and not cut.endswith(" ") and "mentoring" not in cut
+
+
+def test_options_are_asked_for_short_and_buttons_drop_whole_words():
+    """Owner, 2026-12-29: "can we reduce the text instead of cut": the model words options in at most
+    20 characters; a longer one on a WhatsApp button loses whole words, never half of one."""
+    from wi_super_root.agent.waiting import open_items
+
+    assert clarify_question._PROMPT.count("at most 20 characters") >= 1
+    assert open_items._title("Mentorship opportunities") == "Mentorship"
+    assert open_items._title("Specific resources") == "Specific resources"
+    assert open_items._title("Online courses and bootcamps") == "Online courses"
+    assert open_items._title("Supercalifragilisticexpialidocious") == "Supercalifragilistic"
+    (button,) = open_items.option_buttons("ab12cd34", ["Mentorship opportunities"])
+    assert button["title"] == "Mentorship" and "…" not in button["title"]
