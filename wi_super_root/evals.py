@@ -110,6 +110,12 @@ CASES: list[EvalCase] = [
         Turn("i am looking to switch my career, can you please help.",
              expect_any_of=["get_answer"]),
     ]),
+    EvalCase("no_questions_says_what_wi_knew", [
+        # Owner, 2026-12-29: every question reads their background, and when Wi asks
+        # nothing because of it, the answer opens by saying what it knew and assumed.
+        # Needs the eval user's LinkedIn on file; read the first line by hand.
+        Turn("Which programming language should I learn next?", expect_any_of=["get_answer"]),
+    ]),
     EvalCase("advice_goes_to_get_answer", [
         # One answer tool: the criticality score inside it decides research
         # or the quick answer, so advice and facts both go here.

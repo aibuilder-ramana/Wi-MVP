@@ -27,12 +27,13 @@ import logging
 import re
 import time
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
 from sqlalchemy import func, select
 
-from wi_common.db.models import User
+from wi_common.db.models import User, UserProfileImport
 from wi_common.db.session import db_manager
 from wi_common.utils.timezones import e164, phone_timezone, valid_timezone
 
@@ -245,6 +246,71 @@ async def load(user_id: uuid.UUID, tz_name: str | None) -> Identity:
     location = Location(row[0], row[1], row[2]) if row[1] else None
     headline = (row[3] or {}).get("headline") if isinstance(row[3], dict) else None
     return Identity(location, tz_name, str(headline)[:120] if headline else None)
+
+
+# --- their background, for every question ------------------------------------------------
+# Owner, 2026-12-29: "every question read your background - without it how will
+# we define personalized answers". Until then only the LinkedIn headline was in
+# every message; the rest of LinkedIn waited for a career question, and the
+# "about me" they approved in Claude or ChatGPT for "what do you know about me".
+# Read once per message into the agent's prompt and the helpers (clarify,
+# criticality) - never into `profile`, which reaches the web-search model.
+BACKGROUND_EXPERIENCE = 4         # most recent roles
+BACKGROUND_SKILLS = 12
+BACKGROUND_SUMMARY_CHARS = 400
+BACKGROUND_IMPORT_CHARS = 800     # each approved "about me"
+BACKGROUND_MAX_CHARS = 2000
+
+
+def background_lines(linkedin: dict[str, Any] | None, imported: Sequence[str] = ()) -> list[str]:
+    """Their work and education (LinkedIn), and what they approved about
+    themselves in Claude or ChatGPT, as short lines - never their name."""
+    data = linkedin if isinstance(linkedin, dict) else {}
+    lines: list[str] = []
+    for entry in (data.get("work_experience") or [])[:BACKGROUND_EXPERIENCE]:
+        if isinstance(entry, dict) and (role := " at ".join(str(b) for b in (entry.get("title"), entry.get("company")) if b)):
+            lines.append(f"Work experience: {role}" + (f" ({entry['dates']})" if entry.get("dates") else ""))
+    for entry in (data.get("education") or [])[:2]:
+        if isinstance(entry, dict) and (school := ", ".join(str(b) for b in (entry.get("degree"), entry.get("school")) if b)):
+            lines.append(f"Education: {school}")
+    if skills := [str(x) for x in (data.get("skills") or [])[:BACKGROUND_SKILLS] if x]:
+        lines.append("Skills: " + ", ".join(skills))
+    if summary := " ".join(str(data.get("summary") or "").split()):
+        lines.append("LinkedIn summary: " + summary[:BACKGROUND_SUMMARY_CHARS])
+    lines += ["About them (they approved it): " + t[:BACKGROUND_IMPORT_CHARS]
+              for t in (" ".join(x.split()) for x in imported) if t]
+    return _capped(lines)
+
+
+def _capped(lines: list[str]) -> list[str]:
+    kept, size = [], 0
+    for line in lines:
+        if size + len(line) > BACKGROUND_MAX_CHARS:
+            break
+        kept.append(line)
+        size += len(line) + 1
+    return kept
+
+
+async def background(user_id: uuid.UUID) -> str:
+    """Never raises: a failed read only means less context."""
+    try:
+        async with db_manager.session() as session:
+            linkedin = (await session.execute(select(User.linkedin_profile).where(User.id == user_id))).scalar_one_or_none()
+            imported = (await session.execute(
+                select(UserProfileImport.summary).where(UserProfileImport.user_id == user_id)
+                .order_by(UserProfileImport.updated_at.desc())
+            )).scalars().all()
+    except Exception:
+        logger.warning("could not read the user's background", exc_info=True)
+        return ""
+    return "\n".join(background_lines(linkedin, [t for t in imported if t]))
+
+
+def background_section(text: str) -> str:
+    """For the agent's prompt."""
+    return (f"\n\nTheir background (use it to fit every answer to them, and pass what matters in get_answer's "
+            f"details):\n{text}") if text else ""
 
 
 def prompt_section(identity_text: str | None) -> str:

@@ -130,14 +130,28 @@ def test_when_wi_already_knows_them_the_answer_says_so():
     assert check.ask == () and check.from_profile == ("current_role",)
     note = check.details_note()
     assert "details they gave: goal: switch my career" in note
-    assert "what Wi already knows about them, so it asked nothing - open the answer with one short line" in note
-    assert "current_role: backend engineer on AI systems" in note.split("already knows")[1]
+    assert "what Wi already knows about them and used: current_role: backend engineer on AI systems" in note
+    assert clarify_question.NO_QUESTIONS_OPENING in note
 
 
 def test_known_from_the_profile_but_still_asking_says_nothing_about_knowing():
     profile = "Works as a backend engineer. Lives in Pune, India."
     check = clarify_question.parse(_raw(known=[_known("role", "backend engineer", "profile")]), "Plan a holiday", profile)
-    assert check.ask and "already knows" not in check.details_note()
+    assert check.ask and clarify_question.NO_QUESTIONS_OPENING not in check.details_note()
+
+
+def test_assuming_without_asking_also_says_so_first():
+    """Owner, 2026-12-29: "we have not asked clarification questions, tell me that"."""
+    check = clarify_question.parse(_raw(complexity="instant"), "Plan a holiday", "")
+    assert check.ask == () and check.assumed
+    assert clarify_question.NO_QUESTIONS_OPENING not in check.details_note()      # a plain fact: just the answer
+    cheap = [_m("budget", "detail", "low", "What budget?", "mid-range")]
+    one = clarify_question.parse(_raw(complexity="multi_step", missing=cheap), "Plan a holiday", "")
+    assert one.ask == () and one.assumed and clarify_question.NO_QUESTIONS_OPENING in one.details_note()
+    # Right after they answered Wi's questions, it doesn't say it asked none.
+    answered = clarify_question.parse(_raw(known=[_known("destination", "Kerala")], answers=True), "Kerala, 4 days",
+                                      PROFILE, asked_topic="family trip")
+    assert answered.ask == () and clarify_question.NO_QUESTIONS_OPENING not in answered.details_note()
 
 
 def test_a_new_message_that_doesnt_answer_is_asked_again():

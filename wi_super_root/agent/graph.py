@@ -427,9 +427,13 @@ async def _turn_inputs(config: RunnableConfig, question: str) -> dict[str, Any]:
     preferences = await user_preferences.load(user_id)
     recall = await user_memory.recall(user_id, memory_context.user_text(question))
     # The same, as plain lines, for the helpers (clarification, criticality).
-    known = memory_context.about_user_text(identity.text(), preferences, recall.texts)
+    # background: their work, education and approved "about me", for every question
+    # (not only career ones) - kept out of `profile`, which reaches the web-search model.
+    background = await user_identity.background(user_id)
+    known = memory_context.about_user_text("\n".join(t for t in (identity.text(), background) if t), preferences, recall.texts)
     return {"user_id": user_id, "from_number": from_number, "timezone": tz_name, "profile": identity.text(),
-            "about_user": known, "memory": user_preferences.prompt_section(preferences) + user_memory.prompt_section(recall)}
+            "about_user": known, "memory": user_identity.background_section(background)
+            + user_preferences.prompt_section(preferences) + user_memory.prompt_section(recall)}
 
 
 async def _run_agent(graph: Any, config: RunnableConfig, content: str) -> AgentReply:

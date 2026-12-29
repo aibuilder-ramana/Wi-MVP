@@ -192,6 +192,13 @@ class Question:
         return f"{self.ask} ({' / '.join(self.options)})" if self.options else self.ask
 
 
+# The answer's first line when Wi asked nothing (details_note).
+NO_QUESTIONS_OPENING = ("Wi asked no questions: open the answer with one short line that says so and why - "
+                        "what Wi already knows about them that it used, and what it assumed - in plain words "
+                        "to them (\"I know you're a backend engineer in Pune, so I didn't need to ask; I've "
+                        "assumed ...\")")
+
+
 @dataclass(frozen=True)
 class Check:
     topic: str                                       # the kind of question, a generic label
@@ -216,22 +223,25 @@ class Check:
 
     def details_note(self) -> str:
         """For the answer: what is known, what to assume (and say so), and
-        whether it may be an emergency."""
+        whether it may be an emergency. When nothing is asked about a real
+        question (not a plain fact), the answer opens by saying why (owner,
+        2026-12-29: "make user feel like we know about you"): what Wi
+        already knew about them, and what it assumed."""
         parts = []
         if self.urgent:
             parts.append("possible emergency")
         given = [(k, v) for k, v in self.known if k not in self.from_profile]
         if given:
             parts.append("details they gave: " + "; ".join(f"{k}: {v}" for k, v in given))
-        if self.from_profile and not self.ask:
-            # Owner, 2026-12-29: when Wi needn't ask because it already knows them, say so,
-            # so they feel known ("I know you're a backend engineer, so I didn't need to ask").
-            parts.append("what Wi already knows about them, so it asked nothing - open the answer with one short "
-                         "line saying what you know and used: "
+        if self.from_profile:
+            parts.append("what Wi already knows about them and used: "
                          + "; ".join(f"{k}: {v}" for k, v in self.known if k in self.from_profile))
         if self.assumed:
             parts.append("not given - assume and say so in one line: "
                          + "; ".join(f"{q.key}: {q.assume}" for q in self.assumed))
+        # Not after they answered Wi's own questions, and not for a plain fact.
+        if not self.ask and not self.asked_before and (self.from_profile or self.assumed) and self.complexity != "instant":
+            parts.append(NO_QUESTIONS_OPENING)
         return "[" + " | ".join(parts) + "]" if parts else ""
 
     def follow_up_text(self) -> str:
