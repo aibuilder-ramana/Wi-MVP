@@ -299,7 +299,7 @@ async def _ask_check(decision: Decision, items: Sequence[Item], user_id: uuid.UU
 
 # The [It's for that] button names what it is for, so the choice is plain (titles: 20 characters at most).
 _FOR_TOOL = {"draft_send_email": "For the email", "draft_reply_email": "For the email", "draft_create_event": "For the event",
-             "draft_update_event": "For the event", "search_food": "For the order"}
+             "draft_update_event": "For the event"}
 _FOR_KIND = {pending.CLARIFY_KIND: "It's my answer", pending.PLAN_OFFER_KIND: "Yes, make a plan",
              "send_email": "For the email", "create_event": "For the event"}
 

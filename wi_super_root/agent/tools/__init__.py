@@ -1,13 +1,6 @@
 from wi_super_root.agent.connections.google_tool import connect_account
 from wi_super_root.agent.connections.linkedin_tool import career_context, connect_linkedin
 from wi_super_root.agent.tools.answers.get_answer_tool import get_answer
-from wi_super_root.agent.tools.food.swiggy_tool import (
-    add_to_food_cart,
-    draft_place_food_order,
-    get_food_menu,
-    search_food,
-    track_my_food_order,
-)
 from wi_super_root.agent.tools.google.calendar_tool import (
     draft_create_event,
     draft_delete_event,
@@ -32,7 +25,7 @@ from wi_super_root.agent.tools.user.sign_up_tool import sign_up_first
 # Tools grouped by folder: user/ (what Wi knows about the user, connecting
 # accounts), answers/ (get_answer: web search or Exa research,
 # chosen by the criticality score - plain functions, not tools), google/ (Gmail, Calendar),
-# reminders/, food/ (Swiggy). The agent sees one flat list.
+# reminders/. The agent sees one flat list.
 #
 # find_people (wi_personfinder: who in your Gmail/Calendar can help) was
 # removed from the agent 2026-11-29; the package and its consumer remain.
@@ -72,11 +65,6 @@ BASE_TOOLS = [
     about_me,
     remember,
     forget,
-    search_food,
-    get_food_menu,
-    add_to_food_cart,
-    draft_place_food_order,
-    track_my_food_order,
 ]
 
 # Added only for numbers allowed to use reminders (graph.get_agent_graph).

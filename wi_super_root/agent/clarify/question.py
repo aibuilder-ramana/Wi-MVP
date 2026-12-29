@@ -3,8 +3,8 @@ only for what would change the answer AND is costly to guess - once - and
 assume (and say) the rest.
 
 It runs only from get_answer (agent/tools/answers/get_answer_tool.py), so
-preferences, small talk, facts and actions (email, calendar, reminders,
-food - they have their own drafts and confirmations) are never asked
+preferences, small talk, facts and actions (email, calendar, reminders -
+they have their own drafts and confirmations) are never asked
 about here. It runs before any criticality score (get_answer scores the
 complete question afterwards).
 

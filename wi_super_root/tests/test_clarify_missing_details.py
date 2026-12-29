@@ -1,5 +1,5 @@
 """Each action tool asks for what it can't act without (agent/clarify/
-email.py, calendar.py, food.py), and the request waits for the answer
+email.py, calendar.py), and the request waits for the answer
 (clarify/missing_details.py) - so "Send an email to my landlord" -> "What should it
 say?" -> something else -> "say I'm moving out" still finishes the email.
 Plus: drafts wait 15 minutes, and answers to questions asked a few turns
@@ -16,10 +16,8 @@ from wi_super_root.agent.answers import steps
 from wi_super_root.agent.clarify import calendar as calendar_clarify
 from wi_super_root.agent.clarify import calendar as event_details
 from wi_super_root.agent.clarify import email as email_clarify
-from wi_super_root.agent.clarify import food as food_clarify
 from wi_super_root.agent.clarify import missing_details
 from wi_super_root.agent.reply import router as confirm
-from wi_super_root.agent.tools.food import swiggy_tool as sw
 from wi_super_root.agent.tools.google import calendar_tool as cal
 from wi_super_root.agent.tools.google import email_tool as mail
 from wi_super_root.agent.waiting import store as pending
@@ -87,12 +85,6 @@ async def test_an_event_without_an_end_lasts_30_minutes(saved):
     assert kind == "create_event" and payload["end_iso"] == "2026-12-05T15:30:00+05:30"
 
 
-async def test_food_with_nothing_named_asks_what(saved, monkeypatch):
-    monkeypatch.setattr(sw, "_not_enabled", lambda config: False)
-    text, artifact = await sw.search_food.coroutine(config=CONFIG, state=STATE)
-    assert text == food_clarify.REQUIRED[0].ask and artifact["kind"] == missing_details.TOOL_QUESTION_KIND
-
-
 async def test_content_the_user_never_wrote_is_not_accepted(saved):
     """Live: "Send an email to test@example.com" -> the agent made up a body and drafted it."""
     state = {"messages": [HumanMessage("Send an email to test@example.com")]}
@@ -117,7 +109,6 @@ def test_said_by_user_checks_their_own_recent_words():
 def test_each_use_case_keeps_its_rules_in_its_own_file():
     assert [d.key for d in email_clarify.REQUIRED] == ["to", "body"]
     assert [d.key for d in calendar_clarify.REQUIRED] == ["summary", "start_iso"]
-    assert [d.key for d in food_clarify.REQUIRED] == ["query"]
 
 
 # --- the request waits, and comes back when the details arrive -------------------

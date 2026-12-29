@@ -11,7 +11,6 @@ import pytest
 
 from wi_common.db.models import PendingActionStatus
 from wi_nudges import NudgeReply, NudgeStatus
-from wi_super_root.agent.tools.food import swiggy_tool
 from wi_super_root.agent.tools.reminders.reminders_tool import REMINDER_ARTIFACT_KIND
 from wi_super_root.agent.waiting import drafts as tools
 
@@ -57,7 +56,6 @@ def world(monkeypatch):
     monkeypatch.setattr(tools.pending, "claim", claim)
     monkeypatch.setattr(tools.db_manager, "session", session)
     monkeypatch.setattr(tools, "_executors", lambda: {k: executor(k) for k in tools.CANCELLED})
-    monkeypatch.setattr(swiggy_tool, "_not_enabled", lambda _config: False)
     monkeypatch.setattr(tools.nudges_service, "answer_pending", answer_pending)
     return state
 
@@ -106,13 +104,6 @@ async def test_a_message_from_the_lookup_is_returned_and_nothing_happens(world):
     assert (await tools.carry_out(config=CONFIG))[0] == world.found
     assert (await tools.cancel(config=CONFIG))[0] == world.found
     assert world.executed == [] and world.commits == 0 and world.answered == []
-
-
-async def test_a_food_order_needs_food_ordering_on_for_the_number(world, monkeypatch):
-    monkeypatch.setattr(swiggy_tool, "_not_enabled", lambda _config: True)
-    world.found = _action("place_food_order")
-    assert (await tools.carry_out(config=CONFIG))[0] == "Food ordering isn't turned on for this number yet."
-    assert world.executed == []
 
 
 async def test_a_failure_is_an_ordinary_reply(world):

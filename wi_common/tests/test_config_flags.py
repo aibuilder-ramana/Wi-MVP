@@ -23,7 +23,6 @@ def _flags(**kwargs) -> FeatureFlags:
 
 @pytest.mark.parametrize("enabled_field,allowlist_field,method", [
     ("personfinder_enabled", "personfinder_phone_allowlist", "personfinder_enabled_for"),
-    ("swiggy_connectors_enabled", "swiggy_phone_allowlist", "swiggy_enabled_for"),
     ("langgraph_agent_enabled", "langgraph_agent_phone_allowlist", "agent_enabled_for"),
     ("whatsapp_onboarding_enabled", "whatsapp_onboarding_phone_allowlist", "whatsapp_onboarding_enabled_for"),
 ])

@@ -48,7 +48,7 @@ each table is written or read. Feature flags are production's.
 | Table | What it is for | Written by | Read by |
 |---|---|---|---|
 | `google_connections` | Each connected Google account: the encrypted refresh token, granted scopes and status (`ACTIVE` / `REAUTH_REQUIRED`) | wi-web-service (OAuth callback) | wi-ingestion (sync), wi-super-root (Gmail and Calendar tools), wi-nudges-worker, account deletion |
-| `swiggy_connections` | The connected Swiggy account's encrypted tokens | wi-web-service (Swiggy OAuth) | wi-super-root (`swiggy_tool`) |
+| `swiggy_connections` | Unused since Swiggy was removed (2026-12-29); dropped in the next schema cleanup batch | nothing | nothing |
 
 **Example:** you ask Wi on WhatsApp "what's on my calendar tomorrow". The Calendar tool loads your `google_connections` row, decrypts the refresh token, gets an access token, and calls Google.
 
@@ -248,7 +248,7 @@ Still to decide (below):
 | `topic_aliases` | No code writes it; only read | If it's empty in production, the reads return nothing and it can go |
 | `expertise_*` (6 tables) | Demo data only (seed scripts), not built from real users' mail | Keep while the Circle demo is shown. Remove together with the Circle page and carousel |
 | `expert_recommendations` | Wi Expert is a demo (mock experts and payment) | Keep while the demo runs. Expired rows could be deleted |
-| `swiggy_connections` | Swiggy is switched on but not working right now | Keep unless Swiggy is dropped |
+| `swiggy_connections` | Swiggy was removed from the code on 2026-12-29; nothing reads or writes it | Drop in the next schema cleanup batch |
 | `waitlist_entries` | Only useful while sign-ups are invite-only | Keep while invite-only |
 
 **Tables that grow and are never trimmed** (not unnecessary, but candidates for a retention sweep): `nudge_audit_events`, `inbound_messages`, `query_events` (previews are already blanked after 30 days).

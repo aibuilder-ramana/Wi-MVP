@@ -39,12 +39,7 @@ from wi_super_root.whatsapp.reply import AgentReply
 # shown to the user and confirmed first; and again 2026-11-18 for
 # set_timezone - the user's own time zone, used to read "4pm"; and
 # about_me - what Wi has on file about the user, from their own row; and
-# 2026-11-19, when search_food/get_food_menu/add_to_food_cart and the
-# draft/confirm/cancel_place_food_order trio plus track_my_food_order
-# were added for real Swiggy ordering - off by default everywhere via
-# FeatureFlags.swiggy_connectors_enabled, but still permanent, unflagged
-# BASE_TOOLS: the tool itself
-# checks the flag/allowlist, not this list; and 2026-11-28, when the
+# 2026-11-19 Swiggy food tools (removed 2026-12-29 with all of Swiggy); and 2026-11-28, when the
 # WhatsApp formatting rule was added, and set_location - where the user
 # lives, area and city only; and 2026-11-29, research_with_sources - the
 # agent decides on Exa research from the criticality score; and later on
@@ -68,14 +63,14 @@ from wi_super_root.whatsapp.reply import AgentReply
 # meetings) and inviting / adding people to meetings (W-001 to W-003).
 # 2026-12-18: career questions are answered first; LinkedIn is offered after, never asked instead.
 # 2026-12-29: ...and answered through get_answer (questions, research, an expert), never by the agent.
-ORIGINAL_AGENT_PROMPT_SHA256 = "560ef3daf685cf476ffab14ca7d7741af404b7be76e6aaf63295c4b2c25c2ea4"
+# 2026-12-29: Swiggy food ordering removed from the prompt.
+ORIGINAL_AGENT_PROMPT_SHA256 = "b74ce2b8a2f2ae6a428400b0ede8b43add79447c326dc454d6cb3882bffee810"
 ORIGINAL_TOOL_NAMES = [
     "get_answer", "connect_account", "career_context", "connect_linkedin", "get_recent_emails",
     "search_emails", "draft_send_email", "get_upcoming_events", "find_events",
     "draft_create_event", "draft_update_event", "draft_delete_event",
     "draft_reply_email", "find_free_slots", "draft_respond_to_invite",
     "update_profile", "about_me", "remember", "forget",
-    "search_food", "get_food_menu", "add_to_food_cart", "draft_place_food_order", "track_my_food_order",
 ]
 
 

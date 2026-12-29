@@ -134,7 +134,6 @@ def test_reminder_questions_offer_their_own_answers():
     ("send_email", {"to": "a@x.test", "subject": "Hi"}, "an email to a@x.test with subject 'Hi'"),
     ("send_email", {"to": "a@x.test", "thread_id": "t1", "replying_to": "Ravi"}, "a reply to Ravi, sent to a@x.test"),
     ("respond_event", {"response": "accepted", "summary": "Sync", "start_iso": "9am"}, "to accept the invite 'Sync' at 9am"),
-    ("place_food_order", {"restaurant_name": "Meghana", "to_pay": "₹420"}, "a food order from Meghana totalling ₹420"),
     ("delete_event", {"summary": "Gym", "start_iso": "a"}, "deleting the calendar event 'Gym' at a"),
     ("forget_memory", {"summary": "Vegetarian"}, "to forget what Wi remembers: Vegetarian"),
     ("nudge_cancel", {"question": "Cancel \"gym\"?"}, "reminder question: Cancel \"gym\"?"),

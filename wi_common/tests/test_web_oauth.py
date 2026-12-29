@@ -1,8 +1,7 @@
-"""Google and Swiggy consent flows (wi_web_service/auth/oauth.py,
-auth/swiggy_oauth.py and their routes in main.py) against a disposable
-Postgres: building the consent URL (local, no network), then the callback's
-token exchange (faked - Google and Swiggy are never called) and the real
-User / GoogleConnection / SwiggyConnection upserts it does."""
+"""The Google consent flow (wi_web_service/auth/oauth.py and its routes in
+main.py) against a disposable Postgres: building the consent URL (local, no
+network), then the callback's token exchange (faked - Google is never
+called) and the real User / GoogleConnection upserts it does."""
 import uuid
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -16,17 +15,14 @@ from wi_common.config import get_settings as get_data_access_settings
 from wi_common.db.models import (
     GoogleConnection,
     GoogleConnectionStatus,
-    SwiggyConnection,
-    SwiggyConnectionStatus,
     User,
 )
 from wi_common.security.whatsapp_signing import mint_token
-from wi_common.swiggy.oauth import SwiggyTokens
 from wi_common.tests.test_web_live_db import client, live_db, requires_db, run, sign_in  # noqa: F401 - fixtures
 from wi_common.tests.web_routes import patch_routes
 from wi_web_service import main
-from wi_web_service.auth import oauth, swiggy_oauth
-from wi_web_service.connectors import google_routes, swiggy_routes
+from wi_web_service.auth import oauth
+from wi_web_service.connectors import google_routes
 
 GMAIL_SCOPE = "https://www.googleapis.com/auth/gmail.readonly"
 
@@ -193,96 +189,3 @@ def test_a_full_google_round_trip_lands_on_the_workspace(client, live_db, google
     notify.assert_awaited_once_with(str(asha.id))
 
 
-# --- Swiggy -----------------------------------------------------------------------------
-
-@pytest.fixture
-def swiggy_on(monkeypatch):
-    monkeypatch.setattr(get_data_access_settings().feature_flags, "swiggy_connectors_enabled", True)
-
-
-def test_swiggy_is_off_unless_enabled():
-    with pytest.raises(ValueError, match="not available yet"):
-        swiggy_oauth.build_authorization_url("https://app.test/swiggy/cb", "s")
-
-
-def test_the_swiggy_consent_url_carries_state_and_a_pkce_challenge(swiggy_on):
-    url, verifier = swiggy_oauth.build_authorization_url("https://app.test/swiggy/cb", "the-state")
-    query = parse_qs(urlparse(url).query)
-    assert query["state"] == ["the-state"] and query["code_challenge_method"] == ["S256"]
-    assert verifier not in url
-    assert swiggy_oauth.generate_state() != swiggy_oauth.generate_state()
-
-
-@pytest.fixture
-def swiggy_says(monkeypatch):
-    tokens = SwiggyTokens(access_token="access-1", refresh_token="refresh-1",
-                          expires_at=datetime.now(UTC) + timedelta(hours=1), scope="order cart search")
-    exchange = AsyncMock(return_value=tokens)
-    monkeypatch.setattr(swiggy_oauth.oauth_manager, "exchange_code_for_tokens", exchange)
-    return exchange
-
-
-@requires_db
-def test_connecting_swiggy_twice_keeps_one_encrypted_connection(live_db, swiggy_says):  # noqa: F811
-    asha = live_db.user(phone_number="+918000000001")
-    first = run(swiggy_oauth.complete_connection("c1", "https://app.test/cb", "v", asha.id))
-    live_db.sql("UPDATE swiggy_connections SET status = 'REAUTH_REQUIRED'")
-    second = run(swiggy_oauth.complete_connection("c2", "https://app.test/cb", "v", asha.id))
-
-    assert second.id == first.id
-    (stored,) = live_db.scalars(select(SwiggyConnection))
-    assert stored.status == SwiggyConnectionStatus.ACTIVE and stored.granted_scopes == ["cart", "order", "search"]
-    assert swiggy_oauth.encryption.decrypt(stored.encrypted_access_token) == {"access_token": "access-1"}
-    assert "refresh-1" not in stored.encrypted_refresh_token
-
-
-@requires_db
-def test_a_swiggy_round_trip_from_a_whatsapp_link(client, live_db, swiggy_on, swiggy_says):  # noqa: F811
-    asha = live_db.user(phone_number="+918000000001")
-    start = client.post("/connect/swiggy", data={"token": mint_token("connect_swiggy", asha.id)}, follow_redirects=False)
-    assert start.status_code == 303
-    assert start.cookies[swiggy_routes.SWIGGY_USER_ID_COOKIE] == str(asha.id)
-    state = start.cookies[swiggy_routes.SWIGGY_STATE_COOKIE]
-
-    done = client.get("/auth/swiggy/callback", params={"code": "c", "state": state}, follow_redirects=False)
-
-    assert done.status_code == 303 and done.headers["location"] == "/workspace"   # the link signed them in
-    assert swiggy_says.await_args.args[0] == "c"
-    assert [c.user_id for c in live_db.scalars(select(SwiggyConnection))] == [asha.id]
-
-
-@requires_db
-def test_connecting_swiggy_from_the_workspace(client, live_db, swiggy_on):  # noqa: F811
-    asha = live_db.user(phone_number="+918000000001")
-    response = sign_in(client, asha.id).get("/api/connectors/swiggy/connect", follow_redirects=False)
-    assert response.status_code == 307 and response.cookies[swiggy_routes.SWIGGY_USER_ID_COOKIE] == str(asha.id)
-
-
-@requires_db
-def test_swiggy_disabled_is_a_400(client, live_db):  # noqa: F811
-    sign_in(client, live_db.user(phone_number="+918000000001").id)
-    response = client.get("/api/connectors/swiggy/connect", follow_redirects=False)
-    assert response.status_code == 400 and "not available" in response.json()["detail"]
-
-
-@pytest.mark.parametrize("params", [{"error": "access_denied"}, {"state": "s"}], ids=["swiggy-error", "no-code"])
-def test_the_swiggy_callback_refuses_errors_and_missing_codes(client, params):  # noqa: F811
-    assert client.get("/auth/swiggy/callback", params=params, follow_redirects=False).status_code == 400
-
-
-def test_a_swiggy_refusal_during_the_exchange_is_a_400_and_signed_out_lands_on_login(client, monkeypatch):  # noqa: F811
-    for name, value in {swiggy_routes.SWIGGY_STATE_COOKIE: "s", swiggy_routes.SWIGGY_PKCE_VERIFIER_COOKIE: "v",
-                        swiggy_routes.SWIGGY_USER_ID_COOKIE: str(uuid.uuid4())}.items():
-        client.cookies.set(name, value)
-    monkeypatch.setattr(swiggy_oauth, "complete_connection", AsyncMock(side_effect=ValueError("bad code")))
-    response = client.get("/auth/swiggy/callback", params={"code": "c", "state": "s"}, follow_redirects=False)
-    assert response.status_code == 400 and "bad code" in response.text
-
-    monkeypatch.setattr(swiggy_oauth, "complete_connection", AsyncMock())
-    patch_routes(monkeypatch, "get_signed_in_user_or_none", AsyncMock(return_value=None))
-    response = client.get("/auth/swiggy/callback", params={"code": "c", "state": "s"}, follow_redirects=False)
-    assert response.status_code == 303 and response.headers["location"] == "/login"
-
-
-def test_an_expired_swiggy_link_is_refused(client):  # noqa: F811
-    assert client.post("/connect/swiggy", data={"token": "not-a-token"}, follow_redirects=False).status_code == 400

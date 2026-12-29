@@ -8,7 +8,7 @@ agent tool, no note for the model to follow.
 
 Doing the real write stays with each domain: email_tool.send_email,
 calendar_tool.create_event / update_event / delete_event /
-respond_to_invite, swiggy_tool.place_food_order,
+respond_to_invite,
 memory_tool.forget_memories; a reminder question is answered by wi_nudges
 (service.answer_pending), whose reply goes to the user exactly as returned.
 """
@@ -41,7 +41,6 @@ CANCELLED = {
     "update_event": "Cancelled - the event was not changed.",
     "delete_event": "Cancelled - the event was not deleted.",
     "respond_event": "Okay - the invite was left unanswered.",
-    "place_food_order": "Cancelled - the order was not placed.",
     "forget_memory": "Okay - I'll keep remembering it.",
 }
 
@@ -49,7 +48,6 @@ CANCELLED = {
 def _executors() -> dict[str, _Execute]:
     # Imported here: each domain's tool module saves its drafts through
     # agent.waiting.store, so importing them at the top would be a cycle.
-    from wi_super_root.agent.tools.food import swiggy_tool  # noqa: PLC0415
     from wi_super_root.agent.tools.google import calendar_tool, email_tool  # noqa: PLC0415
     from wi_super_root.agent.tools.user import memory_tool  # noqa: PLC0415
     return {
@@ -58,7 +56,6 @@ def _executors() -> dict[str, _Execute]:
         "update_event": calendar_tool.update_event,
         "delete_event": calendar_tool.delete_event,
         "respond_event": calendar_tool.respond_to_invite,
-        "place_food_order": swiggy_tool.place_food_order,
         memory_tool.FORGET_KIND: memory_tool.forget_memories,
     }
 
@@ -146,10 +143,6 @@ async def carry_out(config: RunnableConfig, item: str = "", answer: str = "y") -
                 if action.kind == undo_send.KIND and undo_send.window_seconds() > 0:
                     # Undo for email: sent when the window ends, not now.
                     return await undo_send.queue(action, str(config["configurable"].get("from_number") or ""))
-                if action.kind == "place_food_order":
-                    from wi_super_root.agent.tools.food import swiggy_tool  # noqa: PLC0415 - see _executors
-                    if swiggy_tool._not_enabled(config):
-                        return "Food ordering isn't turned on for this number yet.", None
                 return await _executors()[action.kind](action, session, user_id)
         return await _answer_reminder(action, answer or "y", config)
     except Exception:

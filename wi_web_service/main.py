@@ -163,15 +163,13 @@ async def health_check() -> dict[str, str]:
     return {"status": "healthy", "service": "wi-web-service", "commit": build_commit()}
 
 
-# The site's own routes: sign-in by code, connecting Google and Swiggy, the home and the old pages.
+# The site's own routes: sign-in by code, connecting Google, the home and the old pages.
 from wi_web_service.auth.routes import router as code_signin_router  # noqa: E402
 from wi_web_service.connectors.google_routes import router as google_connect_router  # noqa: E402
-from wi_web_service.connectors.swiggy_routes import router as swiggy_connect_router  # noqa: E402
 from wi_web_service.legacy.routes import router as legacy_pages_router  # noqa: E402
 
 app.include_router(legacy_pages_router)
 app.include_router(google_connect_router)
-app.include_router(swiggy_connect_router)
 app.include_router(code_signin_router)
 
 

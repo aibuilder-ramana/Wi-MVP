@@ -7,7 +7,7 @@
   (agent/memory/chat/window.py). A score at or above
   RESEARCH_THRESHOLD gets Exa research and, after the reply, the Circle and
   Wi Expert cards; anything else (lower, failed, never asked) gets the quick
-  web answer and no cards. Greetings, reminders, email, calendar and food
+  web answer and no cards. Greetings, reminders, email and calendar
   never call the service.
 - "shadow": the message is classified at the start of the turn and only
   recorded; carousels are computed as without it.

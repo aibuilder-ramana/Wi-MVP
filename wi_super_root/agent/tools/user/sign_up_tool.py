@@ -1,7 +1,7 @@
 """sign_up_first: what a visitor (a website guest, wi_web_service/auth/guest.py)
 gets instead of any tool past an answer. Owner, 2026-12-16: a visitor has 3
-free messages for questions; reminders, email, calendar, experts, LinkedIn,
-food or anything Wi should keep need an account first, and signing up is the
+free messages for questions; reminders, email, calendar, experts, LinkedIn
+or anything Wi should keep need an account first, and signing up is the
 WhatsApp code. Only the visitor agent has this tool (graph.VISITOR_TOOLS),
 and it has no other tool that acts or keeps anything.
 
@@ -23,7 +23,6 @@ _WHAT = {
     "calendar": "use your calendar",
     "expert": "connect you with an expert",
     "linkedin": "use your LinkedIn",
-    "food": "order food",
     "memory": "remember things for you",
 }
 
@@ -41,8 +40,8 @@ async def sign_up_first(needs: str) -> tuple[str, dict[str, Any]]:
     """The person hasn't signed up yet. Call this - and nothing else - when
     they ask for anything beyond an answer to a question: a reminder or
     nudge, anything with their email or Gmail, their calendar or a meeting,
-    talking to or booking an expert, LinkedIn, ordering food, remembering
+    talking to or booking an expert, LinkedIn, remembering
     something about them, or connecting any account. `needs` is one of:
-    reminders, email, calendar, expert, linkedin, food, memory, other.
+    reminders, email, calendar, expert, linkedin, memory, other.
     Its reply goes to them exactly as returned."""
     return sign_up_prompt(needs)

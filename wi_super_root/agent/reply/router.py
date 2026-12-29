@@ -60,7 +60,7 @@ ACK_MAX_CHARS = 200
 WORDS_FOUND = 0.6             # share of an answer's words that must be in the message
 SURE_ENOUGH = 90              # below this, Wi asks which item (or something new) instead of acting
 
-_PROMPT = """A personal WhatsApp assistant, Wi, may be waiting for the user's answer to some things: drafts it showed them (an email, a calendar event, a food order...), questions it asked (about a reminder, details it needs, clarifying questions before answering) or an offer. You get the waiting items (newest first, maybe none; some marked "(timed out ...)" - asked a while ago and never answered, still waiting), what each possible answer to each item means, the last few messages, and the user's new message. Decide what the new message is.
+_PROMPT = """A personal WhatsApp assistant, Wi, may be waiting for the user's answer to some things: drafts it showed them (an email, a calendar event...), questions it asked (about a reminder, details it needs, clarifying questions before answering) or an offer. You get the waiting items (newest first, maybe none; some marked "(timed out ...)" - asked a while ago and never answered, still waiting), what each possible answer to each item means, the last few messages, and the user's new message. Decide what the new message is.
 
 "decision":
 - "answer" - it answers one or more waiting items: "yes", "send it", "book it", "go ahead", "no", "cancel", "the second one", "all future ones", a thumbs-up, the details Wi asked for, "just suggest", in any language or wording. "answers" has one entry per item it answers.

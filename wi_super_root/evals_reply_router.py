@@ -54,7 +54,6 @@ EVENT = _item(0xA3, "create_event", summary="Dentist", start_iso="2026-12-09T15:
 MOVE = _item(0xA4, "update_event", summary="Standup", start_iso="2026-12-08T10:00", end_iso="2026-12-08T10:30")
 DELETE = _item(0xA5, "delete_event", summary="Team lunch", start_iso="2026-12-10T13:00")
 RSVP = _item(0xA6, "respond_event", summary="Priya's farewell", start_iso="2026-12-11T18:00", response="accepted")
-FOOD = _item(0xA7, "place_food_order", restaurant_name="Meghana Foods", to_pay="₹642")
 FORGET = _item(0xA8, "forget_memory", summary="that you're vegetarian")
 REPLY = _item(0xA9, "send_email", to="hr@acme.example", thread_id="t1", replying_to="HR <hr@acme.example>")
 SAVED = _item(0xAC, "undo_memory", memory_ids=["m1"], summary="Vegetarian, no eggs")
@@ -91,8 +90,6 @@ WHO = _item(0xD2, store.AWAITING_KIND, tool="draft_send_email", action="the emai
             request="email them that the meeting moved to 4pm")
 WHEN = _item(0xD3, store.AWAITING_KIND, tool="draft_create_event", action="the calendar event 'Call with Ravi'",
              question="When should it be - which day and time?", request="put a call with Ravi on my calendar")
-ORDER = _item(0xD4, store.AWAITING_KIND, tool="search_food", action="your food order",
-              question="What would you like to order - a dish, a cuisine or a restaurant?", request="order dinner")
 
 
 def wi(text: str) -> Exchange:
@@ -108,7 +105,6 @@ SHOWED_RAVI = (user("email ravi that rent is coming monday"),
                   "Monday.\nSend it? Or tell me what to change."))
 SHOWED_ASHA = (user("mail asha the goa plan"), wi("Draft ready - To: asha@example.com, Subject: Goa trip plan. Send it?"))
 SHOWED_EVENT = (user("put dentist on wednesday 3pm"), wi("Draft ready - Dentist from 2026-12-09T15:00 to 15:30.\nCreate it?"))
-SHOWED_FOOD = (user("order my usual from meghana"), wi("Your order from Meghana Foods: 1 Chicken Biryani, ₹642. Place it?"))
 SHOWED_FORGET = (user("forget that I'm vegetarian"), wi("I'll forget: that you're vegetarian. Forget it?"))
 SAVED_IT = (user("remember I'm vegetarian, no eggs"), wi('I\'ll remember: "Vegetarian, no eggs".'))
 ADDED_IT = (user("block wednesday 3pm for focus"), wi("Added to your calendar: Focus time, 2026-12-09T15:00 to 15:30."))
@@ -122,7 +118,6 @@ ASKED_TRIP = (user("plan a family trip in January"), wi("1. Where are you starti
 OFFERED_PLAN = (user("how do I get fit for a 10k by March"), wi("Here's how... Want to turn this into a plan Wi tracks with you?"))
 ASKED_LANDLORD = (user("Send an email to my landlord"), wi("What should the email say?"))
 ASKED_WHEN = (user("put a call with Ravi on my calendar"), wi("When should it be - which day and time?"))
-ASKED_ORDER = (user("order dinner"), wi("What would you like to order - a dish, a cuisine or a restaurant?"))
 # Live 2026-12-07: a new thread started while Wi waited was taken as the answer - twice.
 IAS_PLAN = _item(0xE1, store.PLAN_OFFER_KIND, question="Prepare for the IAS exam")
 OFFERED_IAS = (user("i want to prepare for ias exam, gave me plan for this."),
@@ -184,11 +179,9 @@ CASES = [
     Case("Hindi yes", "haan bhej do", (RAVI,), SHOWED_RAVI, answer(RAVI, "y")),
     Case("Hinglish ok", "theek hai, kar do", (EVENT,), SHOWED_EVENT, answer(EVENT, "y")),
     Case("book it", "book it", (EVENT,), SHOWED_EVENT, answer(EVENT, "y")),
-    Case("place the order", "yes order it", (FOOD,), SHOWED_FOOD, answer(FOOD, "y")),
     Case("forget it - yes", "yes forget it", (FORGET,), SHOWED_FORGET, answer(FORGET, "y")),
     Case("nope", "nope", (RAVI,), SHOWED_RAVI, answer(RAVI, "n")),
     Case("no thanks, don't send", "no thanks, don't send", (RAVI,), SHOWED_RAVI, answer(RAVI, "n")),
-    Case("cancel the order", "cancel, I changed my mind", (FOOD,), SHOWED_FOOD, answer(FOOD, "n")),
     Case("don't send it yet", "don't send it yet", (RAVI,), SHOWED_RAVI, answer(RAVI, "n")),
     Case("keep the memory", "no keep it", (FORGET,), SHOWED_FORGET, answer(FORGET, "n")),
     Case("yes to a draft not shown in the last turns", "yes", (DELETE,), (), answer(DELETE, "y")),
@@ -235,7 +228,6 @@ CASES = [
     Case("email recipient by name", "Ravi", (WHO,), (user("email them that the meeting moved to 4pm"),
                                                           wi("Who should the email go to?")), answer(WHO, "g")),
     Case("event time", "tomorrow at 3pm", (WHEN,), ASKED_WHEN, answer(WHEN, "g"), request_has=("Ravi", "3")),
-    Case("food choice", "biryani", (ORDER,), ASKED_ORDER, answer(ORDER, "g"), request_has=("biryani",)),
     Case("details after something in between", "say I'm moving out next month", (LANDLORD,),
          ASKED_LANDLORD + (user("is it going to rain"), wi("No rain today.")), answer(LANDLORD, "g")),
     Case("drop the waiting request", "forget it, don't email", (LANDLORD,), ASKED_LANDLORD, answer(LANDLORD, "n")),
@@ -256,7 +248,6 @@ CASES = [
     Case("change the subject", "change the subject to 'Rent - December'", (RAVI,), SHOWED_RAVI, modify(RAVI)),
     Case("add someone", "add priya@example.com too", (EVENT,), SHOWED_EVENT, modify(EVENT)),
     Case("yes but change it", "yes but make it 30 minutes later", (EVENT,), SHOWED_EVENT, modify(EVENT)),
-    Case("change the dish", "make it paneer instead", (FOOD,), SHOWED_FOOD, modify(FOOD)),
     # --- 10. several items waiting: which one? -----------------------------------------------------------
     Case("two drafts, bare yes, nothing shown: ask", "yes", (ASHA, RAVI), (), WHICH),
     Case("two drafts, bare no, nothing shown: ask", "no", (ASHA, RAVI), (), WHICH),
@@ -282,8 +273,8 @@ CASES = [
     Case("send both drafts", "send both", (ASHA, RAVI), (), answer(ASHA, "y", (RAVI, "y")),
          tags=("order-free",)),
     Case("send one, cancel the other", "send ravi's, cancel asha's", (ASHA, RAVI), (), answer(RAVI, "y", (ASHA, "n"))),
-    Case("book the event and order the food", "yes book the dentist and place the food order", (EVENT, FOOD), (),
-         answer(EVENT, "y", (FOOD, "y"))),
+    Case("book the event and send the email", "yes book the dentist and send the email to ravi", (EVENT, RAVI), (),
+         answer(EVENT, "y", (RAVI, "y"))),
     Case("answer questions and send a draft", "backend, 2 weeks. and yes send the rent email", (RAVI, LLD), (),
          answer(LLD, "g", (RAVI, "y")), request_has=("backend",)),
     Case("details and a suggestion", "say I'm late on rent. and yes remind me about the bill", (LANDLORD, DEADLINE), (),
@@ -338,7 +329,7 @@ CASES = [
     Case("a yes to something else Wi asked", "yes", (RAVI,),
          (user("any good italian places in HSR?"), wi("Here are 3 options... Want me to find more?")), NEW),
     Case("send me the list is not send it", "send me the list of my reminders", (RAVI,), SHOWED_RAVI, NEW),
-    Case("no as part of a sentence", "no idea what to cook tonight, any ideas?", (FOOD,), SHOWED_FOOD, NEW),
+    Case("no as part of a sentence", "no idea what to cook tonight, any ideas?", (RAVI,), SHOWED_RAVI, NEW),
     Case("a new email request while one waits", "also email asha the goa plan", (RAVI,), SHOWED_RAVI, NEW),
     # --- 20. a new thread while Wi waits (live 2026-12-07, twice) ----------------------------------------------
     Case("live: a reminder right after the plan offer", "reminde me on 7:25 ist to call mom", (IAS_PLAN,), OFFERED_IAS, NEW),

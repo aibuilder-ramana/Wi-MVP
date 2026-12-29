@@ -19,7 +19,7 @@ def test_query_strings_are_cut_from_urls_and_request_paths(text, expected):
 
 
 def test_the_uvicorn_access_line_is_masked_in_every_field():
-    line = mask_fields({"message": '1.2.3.4 - "GET /auth/swiggy/callback?code=abc&state=def HTTP/1.1" 200'})
+    line = mask_fields({"message": '1.2.3.4 - "GET /auth/callback?code=abc&state=def HTTP/1.1" 200'})
     assert "abc" not in line["message"] and "?<redacted>" in line["message"]
 
 

@@ -10,7 +10,7 @@ Query strings are cut from every URL and request path in the text
 search terms, and request lines (uvicorn's access log, httpx) include them.
 
 So is the last path segment of /expert/... share links, and of the old
-/connect/whatsapp/<token> and /connect/swiggy/<token> shape (connect links
+/connect/whatsapp/<token> shape (connect links
 now carry their token in the #fragment, which never reaches a server):
 a log line or trace must never hold a usable link (CASA 2.1.1, 6.5.1).
 The same for the short chat links /c/<token> (wi_web_service expert chats),
@@ -27,7 +27,7 @@ _WA_ID = re.compile(r"\b(whatsapp:)?\+?\d{7,11}(\d{4})\b(?![\-:])")
 _QUERY = re.compile(r"((?:\b[a-zA-Z][a-zA-Z0-9+.\-]*://|(?<![\w/.:?=&%-])/)[^\s?#\"'<>]*)\?[^\s#\"'<>]+")
 QUERY_REDACTED = "?<redacted>"
 # Paths whose last segment is a bearer token.
-_PATH_TOKEN = re.compile(r"(/(?:connect/whatsapp|connect/swiggy|expert)/)[^\s/?#\"'<>]+")
+_PATH_TOKEN = re.compile(r"(/(?:connect/whatsapp|expert)/)[^\s/?#\"'<>]+")
 # /c/<token>: only a token-shaped segment (16+ URL-safe characters), so an
 # unrelated "/c/" in text is left alone.
 _CHAT_LINK_TOKEN = re.compile(r"(/c/)[A-Za-z0-9_\-]{16,}")
