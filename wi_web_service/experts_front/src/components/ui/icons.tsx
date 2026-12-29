@@ -34,6 +34,8 @@ import {
   Pause,
   Pencil,
   Pin,
+  MapPin,
+  ExternalLink,
   PinOff,
   Plug,
   Plus,
@@ -104,6 +106,8 @@ export const CheckCheckIcon = wi(CheckCheck);
 export const ArrowLeftIcon = wi(ArrowLeft);
 export const MoreVerticalIcon = wi(EllipsisVertical);
 export const PinIcon = wi(Pin);
+export const MapPinIcon = wi(MapPin);
+export const ExternalLinkIcon = wi(ExternalLink);
 export const PinOffIcon = wi(PinOff);
 export const SendIcon = wi(Send);
 export const BotIcon = wi(Bot);

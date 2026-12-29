@@ -34,7 +34,8 @@ export function tabsFor(session: SessionState, counts: TabCounts, features?: Fea
   const twin: TabItem = TWIN.soon ? TWIN : toTeach > 0
     ? { ...TWIN, badge: toTeach, badgeLabel: `${toTeach} to teach` }
     : TWIN;
-  return features?.calendar ? [CHATS, twin, CALENDAR, PROFILE] : [CHATS, twin, PROFILE, SETTINGS];
+  // Profile first (owner, 2026-12-29).
+  return features?.calendar ? [PROFILE, CHATS, twin, CALENDAR] : [PROFILE, CHATS, twin, SETTINGS];
 }
 
 /** The tab a page belongs to, on the tab screens only (a phone shows the tab bar there).

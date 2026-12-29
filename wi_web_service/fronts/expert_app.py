@@ -111,8 +111,8 @@ def _moved(path: str, request: Request) -> str | None:
     """Where an old address of the expert app lives now (owner, 2026-12-17: one
     redirect from the server, never a chain in the browser), or None."""
     first = path.strip("/").split("/")[0]
-    if first == "":
-        return "/experts/chats"
+    if first == "":                           # Profile is the first tab (owner, 2026-12-29)
+        return "/experts/me"
     if first == "chat":                       # /chat?c=<id> -> /chats/<id>
         chat_id = request.query_params.get("c", "")
         return f"/experts/chats/{quote(chat_id, safe='')}" if chat_id and chat_id != "wi" else "/experts/chats"
@@ -126,7 +126,8 @@ def _moved(path: str, request: Request) -> str | None:
 
 @router.api_route("/experts", methods=["GET", "HEAD"], include_in_schema=False)
 async def expert_front_root() -> Response:
-    return RedirectResponse("/experts/chats", status_code=302)
+    # The first tab: Profile (owner, 2026-12-29).
+    return RedirectResponse("/experts/me", status_code=302)
 
 
 @router.api_route("/@{rest:path}", methods=["GET", "HEAD"], include_in_schema=False)

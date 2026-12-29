@@ -43,9 +43,9 @@ def test_front_is_404_when_the_flag_is_off(monkeypatch, tmp_path):
     assert response.json()["detail"] == "Not Found"
 
 
-def test_root_goes_to_the_chats_and_pages_carry_microphone_and_no_store(front):
+def test_root_goes_to_the_profile_and_pages_carry_microphone_and_no_store(front):
     root = front.get("/experts", follow_redirects=False)
-    assert root.status_code == 302 and root.headers["location"] == "/experts/chats"
+    assert root.status_code == 302 and root.headers["location"] == "/experts/me"     # Profile is the first tab
     response = front.get("/experts/chats")
     assert response.status_code == 200 and "CHATS" in response.text
     # StrictCSPMiddleware hardens the HTML with a fresh nonce.
