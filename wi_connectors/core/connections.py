@@ -8,7 +8,7 @@ import uuid
 
 from wi_common.config import get_settings
 from wi_common.google import GoogleOAuthManager
-from wi_common.google.oauth import RefreshedGoogleToken
+from wi_common.google.oauth import InvalidGoogleGrant, RefreshedGoogleToken
 from wi_connectors.config import get_settings as get_ingestion_settings
 from wi_connectors.core import persistence, sources
 from wi_connectors.core.connector import BaseConnector, ConnectorConfig
@@ -30,11 +30,15 @@ async def connect(user_id: uuid.UUID, source_names: list[str]) -> dict[str, Base
             continue
 
         # One access token covers every source on this connection.
-        token = await oauth.refresh_access_token(
-            connection.id, connection.encrypted_refresh_token, connection.granted_scopes,
-        )
-        if not token:
+        try:
+            token = await oauth.refresh_access_token(
+                connection.id, connection.encrypted_refresh_token, connection.granted_scopes,
+                raise_on_invalid_grant=True,
+            )
+        except InvalidGoogleGrant:
             await _mark_reauth_required_once(connection.id, user_id)
+            continue
+        if not token:
             continue
 
         for name in wanted:

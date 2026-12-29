@@ -48,7 +48,7 @@ from wi_super_root.agent.answers import run as answers
 from wi_super_root.agent.answers.run import ANSWER_ARTIFACT_KIND, RESEARCH_ARTIFACT_KIND
 from wi_super_root.agent.clarify.missing_details import TOOL_QUESTION_KIND
 from wi_super_root.agent.clarify.question import CLARIFY_ARTIFACT_KIND
-from wi_super_root.agent.connections.google import CONNECT_ARTIFACT_KIND
+from wi_super_root.agent.connections.google import CONNECT_ARTIFACT_KIND, UNAVAILABLE_ARTIFACT_KIND
 from wi_super_root.agent.connections.linkedin_tool import LINKEDIN_ARTIFACT_KIND
 from wi_super_root.agent.llm import build_chat_model
 from wi_super_root.agent.memory import user_attributes as user_identity
@@ -218,7 +218,7 @@ def recursion_limit(max_tool_rounds: int) -> int:
 
 _VERBATIM_ARTIFACT_KINDS = {
     REMINDER_ARTIFACT_KIND, LINKEDIN_ARTIFACT_KIND, CONNECT_ARTIFACT_KIND, RESEARCH_ARTIFACT_KIND, CLARIFY_ARTIFACT_KIND,
-    ANSWER_ARTIFACT_KIND, TOOL_QUESTION_KIND, DRAFT_ARTIFACT_KIND,
+    ANSWER_ARTIFACT_KIND, TOOL_QUESTION_KIND, DRAFT_ARTIFACT_KIND, UNAVAILABLE_ARTIFACT_KIND,
 }
 
 

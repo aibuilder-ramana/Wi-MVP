@@ -417,8 +417,9 @@ async def mark_connection_reauth_required(connection_id: uuid.UUID) -> bool:
     pass that hits the same still-broken connection.
     """
     async with db_manager.session() as session:
-        conn = await session.get(GoogleConnection, connection_id)
-        if conn is None or conn.status == GoogleConnectionStatus.REAUTH_REQUIRED:
+        # Serialize overlapping syncs so only the first one sends a notification.
+        conn = await session.get(GoogleConnection, connection_id, with_for_update=True)
+        if conn is None or conn.status != GoogleConnectionStatus.ACTIVE:
             return False
         conn.status = GoogleConnectionStatus.REAUTH_REQUIRED
         await session.commit()

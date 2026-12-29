@@ -75,7 +75,8 @@ def world(monkeypatch):
         connection=SimpleNamespace(google_email="me@example.test", granted_scopes=[GMAIL_SEND_SCOPE]),
     )
 
-    async def authed_service(_user, api, version, account=""):
+    async def authed_service(_user, api, version, account="", *, sending=False):
+        assert sending
         assert (api, version) == ("gmail", "v1")
         return (state.gmail, state.connection) if state.connected else (None, None)
 

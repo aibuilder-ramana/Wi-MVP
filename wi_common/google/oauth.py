@@ -20,6 +20,7 @@ from typing import Any, Dict, List, Optional, Tuple, TypedDict, cast
 # must be set before Flow is ever constructed below.
 os.environ.setdefault("OAUTHLIB_RELAX_TOKEN_SCOPE", "1")
 
+from google.auth.exceptions import RefreshError
 from google.auth.transport.requests import Request
 from google.oauth2 import id_token as google_id_token
 from google.oauth2.credentials import Credentials
@@ -31,6 +32,10 @@ from wi_common.db.models import GoogleConnection
 from wi_common.security.encryption import TokenEncryption
 
 logger = logging.getLogger("wi_common.google.oauth")
+
+
+class InvalidGoogleGrant(Exception):
+    """Google explicitly rejected the refresh grant. The user must reconnect."""
 
 
 def granted_scopes(creds: Credentials) -> list[str]:
@@ -340,16 +345,21 @@ class GoogleOAuthManager:
         connection_id: uuid.UUID,
         encrypted_refresh_token: str,
         scopes: list[str],
+        *,
+        raise_on_invalid_grant: bool = False,
     ) -> RefreshedGoogleToken | None:
         """Refresh the access token. `scopes` is the connection's saved
         grant, kept for callers; it is never sent to Google - see
-        refresh_access_token_sync.
+        refresh_access_token_sync. Only callers responsible for changing
+        connection state opt into InvalidGoogleGrant. Watch and expert
+        callers still receive None on any failure.
 
         The OAuth client is synchronous, so the blocking refresh runs in a
         worker thread and never holds the event loop.
         """
         return await asyncio.to_thread(
             self.refresh_access_token_sync, connection_id, encrypted_refresh_token, scopes,
+            raise_on_invalid_grant=raise_on_invalid_grant,
         )
 
     def refresh_access_token_sync(
@@ -357,6 +367,8 @@ class GoogleOAuthManager:
         connection_id: uuid.UUID,
         encrypted_refresh_token: str,
         scopes: list[str],
+        *,
+        raise_on_invalid_grant: bool = False,
     ) -> RefreshedGoogleToken | None:
         """The blocking refresh; call it from a worker thread (or via
         refresh_access_token) so a slow Google never freezes the loop.
@@ -386,9 +398,19 @@ class GoogleOAuthManager:
                 'refresh_token': creds.refresh_token,
                 'expiry': creds.expiry.isoformat() if creds.expiry else None
             }
-        except Exception:
-            logger.exception("Token refresh failed for %s", connection_id)
-            return None
+        except RefreshError as exc:
+            # google-auth puts the token endpoint's parsed response in args[1].
+            # Never infer revocation from free text or log the response body.
+            response = exc.args[1] if len(exc.args) > 1 else None
+            if isinstance(response, dict) and response.get("error") == "invalid_grant" and not exc.retryable:
+                logger.warning("Google rejected refresh grant for %s", connection_id)
+                if raise_on_invalid_grant:
+                    raise InvalidGoogleGrant from None
+            else:
+                logger.warning("Google refresh request failed for %s (retryable=%s)", connection_id, exc.retryable)
+        except Exception as exc:  # noqa: BLE001 - unexpected failures never invalidate a grant
+            logger.error("Google refresh failed for %s (%s)", connection_id, type(exc).__name__)
+        return None
 
     def get_credentials(self, connection: 'GoogleConnection', access_token: str) -> Credentials:
         """Build a Credentials object for an already-refreshed access token.

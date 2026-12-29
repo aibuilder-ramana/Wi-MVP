@@ -239,6 +239,37 @@ async def test_refresh_failures_return_none(google, monkeypatch, status, body):
     google.status, google.body = status, body
     assert await GoogleOAuthManager().refresh_access_token("conn-1", _encrypted(), []) is None
     assert google.calls, "must fail at Google, not before"
+    if body["error"] != "invalid_grant":
+        assert await GoogleOAuthManager().refresh_access_token(
+            "conn-1", _encrypted(), [], raise_on_invalid_grant=True,
+        ) is None
+
+
+@pytest.mark.asyncio
+async def test_only_structured_invalid_grant_requires_reconnect(google, caplog):
+    google.status = 400
+    google.body = {"error": "invalid_grant", "error_description": "sensitive detail"}
+    with pytest.raises(google_oauth.InvalidGoogleGrant):
+        await GoogleOAuthManager().refresh_access_token("conn-1", _encrypted(), [], raise_on_invalid_grant=True)
+    assert "sensitive detail" not in caplog.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("error", ["invalid_scope", "invalid_client", "temporarily_unavailable"])
+async def test_other_errors_never_require_reconnect(google, error):
+    google.status = 400
+    google.body = {"error": error, "error_description": "invalid_grant"}
+    assert await GoogleOAuthManager().refresh_access_token(
+        "conn-1", _encrypted(), [], raise_on_invalid_grant=True,
+    ) is None
+
+
+@pytest.mark.asyncio
+async def test_refresh_timeout_does_not_require_reconnect(google):
+    google.error = requests.exceptions.Timeout()
+    assert await GoogleOAuthManager().refresh_access_token(
+        "conn-1", _encrypted(), [], raise_on_invalid_grant=True,
+    ) is None
 
 
 @pytest.mark.asyncio
@@ -250,7 +281,9 @@ async def test_refresh_network_failure_returns_none(google):
 
 @pytest.mark.asyncio
 async def test_refresh_with_an_undecryptable_token_returns_none_without_calling_google(google):
-    assert await GoogleOAuthManager().refresh_access_token("conn-1", "not-a-fernet-token", []) is None
+    assert await GoogleOAuthManager().refresh_access_token(
+        "conn-1", "not-a-fernet-token", [], raise_on_invalid_grant=True,
+    ) is None
     assert google.calls == []
 
 

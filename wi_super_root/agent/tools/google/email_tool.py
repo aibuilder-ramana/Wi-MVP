@@ -274,10 +274,12 @@ async def draft_reply_email(
 async def send_email(action: PendingAgentAction, session: AsyncSession, user_id: uuid.UUID) -> tuple[str, dict[str, Any] | None]:
     """The confirmed email draft (waiting/drafts.py): sends
     the real email or reply, from the account the draft names."""
-    service, connection = await authed_service(user_id, "gmail", "v1", account=action.payload.get("account", ""))
+    service, connection = await authed_service(
+        user_id, "gmail", "v1", account=action.payload.get("account", ""), sending=True,
+    )
     if service is None:
         return await not_connected_message(user_id, connection)
-    scopes = connection.granted_scopes if connection is not None else []
+    scopes = getattr(connection, "granted_scopes", None) or []
     if GMAIL_SEND_SCOPE not in scopes and GMAIL_MODIFY_SCOPE not in scopes:
         return "Can't send right now - connected, but without permission to send email. Reconnect to grant it.", None
 

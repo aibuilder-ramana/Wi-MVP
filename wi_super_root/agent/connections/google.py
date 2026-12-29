@@ -13,6 +13,7 @@ directly.
 import asyncio
 import logging
 import uuid
+from enum import Enum
 from typing import Any, Optional, Tuple
 
 from sqlalchemy import select
@@ -20,6 +21,7 @@ from sqlalchemy import select
 from wi_common.db.models import GoogleConnection, GoogleConnectionStatus, User
 from wi_common.db.session import db_manager
 from wi_common.google import GoogleOAuthManager
+from wi_common.google.oauth import InvalidGoogleGrant
 from wi_common.security.whatsapp_signing import mint_token
 from wi_meta import MetaWhatsAppClient, MetaWhatsAppConfig
 from wi_super_root.agent.memory.chat.threads import on_web
@@ -66,6 +68,8 @@ CONNECT_TEXT = "Connect your Google account so Wi can read your email and calend
 # top of that template every time (confirmed live 2026-11-05, reported
 # as an unwanted second message alongside the real connect button).
 CONNECT_ARTIFACT_KIND = "connect_prompt"
+# Only genuine connect prompts are replayed after a later Google connection.
+UNAVAILABLE_ARTIFACT_KIND = "google_unavailable"
 
 
 async def active_connections(user_id: uuid.UUID) -> list[GoogleConnection]:
@@ -93,22 +97,10 @@ def same_account(connection: GoogleConnection, account: str) -> bool:
 
 
 async def _record_refresh_failure(connection_id: uuid.UUID) -> None:
-    """A real refresh failure used to be a single log line
-    (GoogleOAuthManager.refresh_access_token's own logger.exception) with
-    nothing persisted - lost the moment this service next redeploys.
-    Flipping status to REAUTH_REQUIRED here is itself the persisted
-    record: it's what the next find-an-active-connection query actually
-    acts on, and TimestampMixin's updated_at auto-bumps on this same
-    write, so "did this fail, and roughly when" is answerable straight
-    off the connection row - no separate event table needed for a
-    single-column signal. Transition-only (skips the write if already
-    REAUTH_REQUIRED), same reasoning as wi_connectors/sync/connections.py's
-    own _mark_reauth_required_once: don't touch the row again on every
-    single message hitting the same still-broken connection.
-    """
+    """Only record a confirmed invalid_grant on an active connection."""
     async with db_manager.session() as session:
-        connection = await session.get(GoogleConnection, connection_id)
-        if connection is None or connection.status == GoogleConnectionStatus.REAUTH_REQUIRED:
+        connection = await session.get(GoogleConnection, connection_id, with_for_update=True)
+        if connection is None or connection.status != GoogleConnectionStatus.ACTIVE:
             return
         connection.status = GoogleConnectionStatus.REAUTH_REQUIRED
         await session.commit()
@@ -148,13 +140,15 @@ async def account_to_use(user_id: uuid.UUID, wanted: str) -> tuple[str, str | No
     return (connections[0].google_email if len(connections) > 1 else ""), None
 
 
+class GoogleUnavailable(Enum):
+    RETRY_LATER = "retry_later"
+
+
 async def authed_service(
-    user_id: uuid.UUID, service_name: str, version: str, account: str = "",
-) -> tuple[Any | None, GoogleConnection | None]:
-    """Returns (service, connection), or (None, None)/(None, connection) if
-    no active connection exists or the token refresh failed - callers
-    check for None rather than catching an exception, since "not
-    connected" is routine, not exceptional, for this tool.
+    user_id: uuid.UUID, service_name: str, version: str, account: str = "", *, sending: bool = False,
+) -> tuple[Any | None, GoogleConnection | GoogleUnavailable | None]:
+    """Return the service and connection. On failure pass the second value
+    to not_connected_message so a temporary error never asks for consent.
     """
     connections = await active_connections(user_id)
     if account.strip():
@@ -163,36 +157,44 @@ async def authed_service(
         connections = [c for c in connections if same_account(c, account)]
     if not connections:
         return None, None
-    return await _service_for(connections[0], service_name, version)
+    return await _service_for(connections[0], service_name, version, sending=sending)
 
 
 async def authed_services(
     user_id: uuid.UUID, service_name: str, version: str,
-) -> tuple[list[tuple[Any, GoogleConnection]], GoogleConnection | None]:
+) -> tuple[list[tuple[Any, GoogleConnection]], GoogleConnection | GoogleUnavailable | None]:
     """A service for every connected account, the primary first - for
-    reading across all of them (W-012). ([], connection) when none works:
-    `connection` is one that needs reconnecting, for not_connected_message."""
+    reading across all of them (W-012). If none work, prefer a temporary
+    failure over asking to reconnect another account."""
     working: list[tuple[Any, GoogleConnection]] = []
-    broken: GoogleConnection | None = None
+    broken: GoogleConnection | GoogleUnavailable | None = None
     for connection in await active_connections(user_id):
-        service, _ = await _service_for(connection, service_name, version)
+        service, result = await _service_for(connection, service_name, version)
         if service is None:
-            broken = broken or connection
+            if broken is None or result is GoogleUnavailable.RETRY_LATER:
+                broken = result
         else:
             working.append((service, connection))
     return working, (None if working else broken)
 
 
-async def _service_for(connection: GoogleConnection, service_name: str, version: str) -> tuple[Any | None, GoogleConnection]:
-    if not can_read(connection, service_name):
+async def _service_for(
+    connection: GoogleConnection, service_name: str, version: str, *, sending: bool = False,
+) -> tuple[Any | None, GoogleConnection | GoogleUnavailable]:
+    # The send tool checks gmail.send before executing. It does not need inbox access.
+    if not (service_name == "gmail" and sending) and not can_read(connection, service_name):
         return None, connection
     manager = GoogleOAuthManager()
-    token_data = await manager.refresh_access_token(
-        connection.id, connection.encrypted_refresh_token, connection.granted_scopes,
-    )
-    if token_data is None:
+    try:
+        token_data = await manager.refresh_access_token(
+            connection.id, connection.encrypted_refresh_token, connection.granted_scopes,
+            raise_on_invalid_grant=True,
+        )
+    except InvalidGoogleGrant:
         await _record_refresh_failure(connection.id)
         return None, connection
+    if token_data is None:
+        return None, GoogleUnavailable.RETRY_LATER
     service = manager.build_service(connection, token_data["access_token"], service_name, version)
     return service, connection
 
@@ -277,7 +279,9 @@ def web_connect_prompt(reconnect: bool = False, connection: GoogleConnection | N
                   "buttons": [{"id": "connect:google", "title": title, "url": WEB_CONNECT_PATH}]}
 
 
-async def not_connected_message(user_id: uuid.UUID, connection: GoogleConnection | None) -> tuple[str, dict[str, Any]]:
+async def not_connected_message(
+    user_id: uuid.UUID, connection: GoogleConnection | GoogleUnavailable | None,
+) -> tuple[str, dict[str, Any]]:
     """Shared reply for every tool's `service is None` case - a real,
     clickable one-click connect/reconnect prompt (same mechanism as
     WhatsApp-first onboarding's connect step), not a dead sentence.
@@ -294,6 +298,9 @@ async def not_connected_message(user_id: uuid.UUID, connection: GoogleConnection
     text is empty: the template is already the whole reply, and without
     this the model would still add its own sentence on top of it.
     """
+    if isinstance(connection, GoogleUnavailable):
+        text = "I'm having trouble reaching Google right now. Please try again in a moment."
+        return text, {"kind": UNAVAILABLE_ARTIFACT_KIND, "text": text}
     if on_web():
         return web_connect_prompt(reconnect=connection is not None, connection=connection)
     sent = await send_connect_prompt(user_id, prompt_text(connection))
