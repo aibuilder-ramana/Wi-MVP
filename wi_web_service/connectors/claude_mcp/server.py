@@ -519,6 +519,8 @@ def add_chatgpt_path(app: Starlette) -> None:
     before sign-in since 2026-12-29). Its 401 points at CHATGPT_PATH's own metadata, so
     ChatGPT signs in for the address it is connecting to."""
     strict = next(r.endpoint for r in app.router.routes if isinstance(r, Route) and r.path == "/mcp")
+    if not isinstance(strict, RequireAuthMiddleware):     # the SDK guards /mcp with it
+        raise RuntimeError("/mcp is not behind the SDK's sign-in check")
     signed_in = RequireAuthMiddleware(strict.app, strict.required_scopes, AnyHttpUrl(protected_resource_url()))
     app.router.routes.append(Route(CHATGPT_PATH, endpoint=signed_in))
     app.router.routes.append(Route(f"/.well-known/oauth-protected-resource{CHATGPT_PATH}",
