@@ -35,7 +35,7 @@ from wi_web_service.connectors.claude_mcp.provider import WiOAuthProvider, is_ge
 logger = logging.getLogger("wi_web_service.connectors.claude_mcp.consent")
 
 # What the Allow page says the connection does - and doesn't.
-DOES = "Wi finds you the right expert for what you're working on: a real professional you can chat with or book a call with."
+DOES = "Wi finds you the right expert for what you're working on: a real professional you can chat with or book a consultation with."
 SHARES = "{app} shares only what matters for your request, so Wi can choose well."
 NEVER = "It can't read your email, calendar or WhatsApp chats, and it can't book or pay for anything."
 

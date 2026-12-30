@@ -289,7 +289,7 @@ _EXPERT_SCRIPT = """
     root.textContent = '';
     root.appendChild(Wi.brand('Wi Expert'));
     root.appendChild(el('h1', null, first ? 'You’re introduced to ' + first : 'You’re introduced'));
-    root.appendChild(el('p', 'sub', (first || 'The expert') + ' has your message. Keep talking there, and book a call when you’re ready.'));
+    root.appendChild(el('p', 'sub', (first || 'The expert') + ' has your message. Keep talking there, and book a consultation when you’re ready.'));
     var row = el('div', 'row');
     var open = el('button', 'primary', first ? 'Open chat with ' + first : 'Open your chat');
     open.onclick = function () { Wi.openLink(link); };
@@ -378,7 +378,7 @@ _MENU_SCRIPT = """
   var search = el('div', 'search');
   var box = el('input', 'ask'); box.placeholder = 'e.g. preparing for a system design interview'; box.maxLength = 300;
   var find = el('button', 'primary', 'Find an expert');
-  var status = el('p', 'note', 'Wi picks the right person for you and says why. Chat or book a call on Wi.');
+  var status = el('p', 'note', 'Wi picks the right person for you and says why. Chat or book a consultation on Wi.');
   function go() {
     var what = box.value.trim();
     if (!what) { box.focus(); return; }

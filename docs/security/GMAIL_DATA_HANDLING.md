@@ -89,7 +89,9 @@ extraction and answering. Controls:
 | Calendar channel id and its secret token | Until disconnect (replaced every few days) |
 | Encrypted Google refresh token | Until disconnect or account deletion |
 | LLM usage per user: day, feature, model, token counts and estimated cost (`llm_usage`, no prompt or reply text) | Until account deletion (rows cascade with the user) |
-| WhatsApp conversation with Wi, including what Wi read from email or calendar to answer (agent checkpoints) | 30 days. Older turns become a short summary (preferences and open tasks only: never email text, numbers or addresses), and their checkpoints are deleted (`wi_super_root/agent/memory/chat/retention.py`, every 6 hours) |
+| Conversation with Wi (WhatsApp and web chats, agent checkpoints) | Until account deletion (owner decision, 2026-12-30). What Wi read from email or calendar is not kept with it: after 30 days those tool results, and Wi's replies built from them, are replaced by a short note and the older checkpoints that held them are deleted (`wi_super_root/agent/memory/chat/retention.py`, every 6 hours) |
+| Memories Wi saves about the user (`user_memories`, `user_preferences`) | Until the user removes them ("forget") or deletes the account. Saved when the user asks, or automatically from the user's own messages only (`wi_super_root/agent/memory/extraction.py`): never from email, calendar or web content, and never codes, account numbers, amounts or addresses |
+| Answers to Wi's clarifying questions (`clarification_answers`) | Until account deletion. The user's answer to each question ("Not sure" included), never email or calendar text |
 | Drafts waiting for the user's YES (`pending_agent_actions`) | Until they expire (60 minutes), deleted a day later |
 | Message log for reply times and errors (`query_events`) | Counts and timings until account deletion; the first 200 characters of the message and any error text, 30 days |
 

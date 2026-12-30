@@ -82,7 +82,7 @@ def card(profile: dict[str, Any]) -> tuple[str, str, str]:
     first = str(profile.get("first_name") or name)
     description = " · ".join(b for b in bits if b)
     description = f"{description}. " if description else ""
-    description += f"Chat with {first} or book a call on Wi."
+    description += f"Chat with {first} or book a consultation on Wi."
     avatar = (profile.get("avatar") or {}).get("url")
     if isinstance(avatar, str) and avatar.startswith("/api/public/experts/"):
         avatar = f"{_site()}{avatar}"  # an uploaded photo, served by this site

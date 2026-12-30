@@ -1,4 +1,4 @@
-"""Book a call straight from Wi's expert card (owner, 2026-12-19): the booking
+"""Book a consultation straight from Wi's expert card (owner, 2026-12-19): the booking
 sheet over the main chat, with no trip through the expert chat.
 
     GET  /api/experts/{expert_id}/booking-options   lengths and free times, with Google's busy times

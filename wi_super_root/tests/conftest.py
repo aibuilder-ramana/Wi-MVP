@@ -161,3 +161,17 @@ def _no_live_cv_reading_for_the_expert_search(monkeypatch):
         return {}
 
     monkeypatch.setattr(enrich, "_cv_facts", none)
+
+
+@pytest.fixture(autouse=True)
+def _no_memory_side_writes(monkeypatch):
+    """Automatic memory (agent/memory/extraction.py) is off in tests unless a
+    test turns it on with its model stubbed; answers to Wi's questions
+    (clarify/answers_store.py) are not written unless a test asks."""
+    from wi_super_root.agent.clarify import answers_store  # noqa: PLC0415 - imports the models
+
+    monkeypatch.setattr(get_settings().agent, "memory_extraction_enabled", False)
+
+    async def nothing(*_args, **_kwargs):
+        return None
+    monkeypatch.setattr(answers_store, "record", nothing)

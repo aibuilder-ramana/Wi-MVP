@@ -8,7 +8,7 @@ export type ShellTitle = {
   title: string; subtitle?: string; initials?: string; pill?: string;
   /** The title links here (the expert chat: the expert's public page, outside this app). */
   href?: string;
-  /** One button at the right of the title bar (the expert chat: Book a call). */
+  /** One button at the right of the title bar (the expert chat: Book a consultation). */
   action?: { label: string; onClick: () => void };
 };
 export const TitleContext = createContext<(title: ShellTitle | null) => void>(() => {});

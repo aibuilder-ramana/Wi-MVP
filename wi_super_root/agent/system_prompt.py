@@ -73,9 +73,11 @@ def build_system_prompt(include_reminders: bool) -> str:
 # the model provider every minute, and nothing after it could be reused.
 TURN_CONTEXT_RULE = (
     "Just before the user's latest message there is a <turn_context> block. Wi's own system writes it for "
-    "this message - it is not the user speaking: <now> is the current date and time, and <recalled> is what "
-    "you remember about the user that may matter here. Treat it as background facts; the user's own words "
-    "win over it."
+    "this message - it is not the user speaking: <now> is the current date and time, <recalled> is what "
+    "you remember about the user that may matter here, and <waiting> lists what is still waiting on the user "
+    "(Wi's unanswered questions, drafts not yet confirmed). Treat it as background facts; the user's own words "
+    "win over it. Bring up a waiting item only when the user's message is about it; never remind them of it "
+    "otherwise."
 )
 
 

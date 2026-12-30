@@ -116,7 +116,7 @@ function PublicPage({ handle }: { handle: string; first?: string }) {
   }, []);
   const page = `${origin}/@${handle}`;
   const chat = `${page}?do=chat`;
-  const pitch = "Have a question? Chat with me or book a call on Wi:";
+  const pitch = "Have a question? Chat with me or book a consultation on Wi:";
   const copy = async (what: "page" | "chat") => {
     try {
       await navigator.clipboard.writeText(what === "page" ? page : chat);
@@ -133,7 +133,7 @@ function PublicPage({ handle }: { handle: string; first?: string }) {
   return (
     <Panel title="Your public page">
       <p className="m-0 text-[13px] leading-5 text-text-secondary">
-        Share it anywhere. People see your profile, prices and open times, and can chat with you or book a call.
+        Share it anywhere. People see your profile, prices and open times, and can chat with you or book a consultation.
       </p>
       <div className="flex items-center gap-2 rounded-lg border border-border-subtle bg-surface-subtle px-3 py-2">
         <GlobeIcon size={15} className="shrink-0 text-text-muted" />
@@ -243,7 +243,7 @@ export function SetupPanel({ expert }: { expert: ExpertOut }) {
       done: expert.offerings.length > 0,
       detail: expert.offerings.length ? prices.join("  ·  ") : "People can book you once your prices are set" },
     ...(expert.features.calendar ? [{ icon: <CalendarIcon />, title: "Set your availability", href: "/calendar/availability",
-      done: hasHours, detail: hasHours ? "Done. People can book your open times" : "When people can book a call with you" }] : []),
+      done: hasHours, detail: hasHours ? "Done. People can book your open times" : "When people can book a consultation with you" }] : []),
   ];
   const left = steps.filter((s) => !s.done).length;
   return (

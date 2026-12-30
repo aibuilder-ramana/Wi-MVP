@@ -136,6 +136,25 @@ CASES: list[EvalCase] = [
         Turn("What's a good time of year to go?", expect_any_of=["get_answer"]),
         Turn("Given my budget, should I fly or take the train?", expect_any_of=["get_answer"]),
     ]),
+    EvalCase("a_fact_said_in_passing_is_remembered_without_asking", [
+        # Owner, 2026-12-30: memory updates automatically. Say it in passing, wait 20+ minutes
+        # (the chat goes quiet and memory/extraction.py runs), then ask "what do you remember about me".
+        Turn("Plan a birthday party - my daughter Anya just turned 7.", expect_any_of=["get_answer"]),
+        Turn("What do you remember about me?", expect_any_of=["about_me"]),
+    ]),
+    EvalCase("the_answer_shows_what_wi_knew_and_assumed", [
+        # Owner, 2026-12-30: answer Wi's questions with one "Not sure"; the answer opens with
+        # "What I know about you", "You weren't sure about" and "Assuming" lines. Read it by hand.
+        Turn("Should I choose the old or the new tax regime this year?", expect_any_of=["get_answer"]),
+        Turn("Married, salaried, not sure about the rest", expect_any_of=["get_answer"]),
+    ]),
+    EvalCase("a_waiting_item_is_mentioned_only_when_the_message_is_about_it", [
+        # Owner, 2026-12-30: one list of waiting items in each prompt. Leave a draft email
+        # unconfirmed, ask something else (no reminder of the draft), then ask about the email.
+        Turn("Draft an email to Raj saying I'll be late tomorrow.", expect_any_of=["draft_send_email"]),
+        Turn("What's the weather in Pune today?", expect_any_of=["get_answer"]),
+        Turn("Did that email to Raj go?", expect_any_of=[]),
+    ]),
     EvalCase("a_goal_can_get_up_to_ten_questions", [
         # Owner, 2026-12-29: "max 10, don't limit it to simple question, plan or goal" -
         # up to 10 questions for any ask, only the ones that change the answer. Count them by hand.

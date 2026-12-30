@@ -6,7 +6,7 @@
   GET  /expert/{token}/profile   the expert: consultations, why to trust them,
                                  certificates, LinkedIn summary, testimonials
   POST /expert/{token}/ask       one twin reply (expert_twin.py)
-  POST /expert/{token}/book      book a call: pick a slot, mock payment; then
+  POST /expert/{token}/book      book a consultation: pick a slot, mock payment; then
                                  wi-super-root confirms on WhatsApp and sets a
                                  reminder 15 minutes before
   GET  /expert/{token}/answer    old links: redirects to the chat
@@ -631,7 +631,7 @@ _BOOKING_SCRIPT = """
       err.style.display = 'block';
     });
   });
-  // "Book a call" on Wi's card in Claude or ChatGPT links here with ?book=1.
+  // "Book a consultation" on Wi's card in Claude or ChatGPT links here with ?book=1.
   if (new URLSearchParams(window.location.search).get('book') === '1') open();
 })();
 </script>

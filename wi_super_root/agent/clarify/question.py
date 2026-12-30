@@ -214,11 +214,9 @@ class Question:
         return f"{self.ask} ({' / '.join(self.options)})" if self.options else self.ask
 
 
-# The answer's first line when Wi asked nothing (details_note).
-NO_QUESTIONS_OPENING = ("Wi asked no questions: open the answer with one short line that says so and why - "
-                        "what Wi already knows about them that it used, and what it assumed - in plain words "
-                        "to them (\"I know you're a backend engineer in Pune, so I didn't need to ask; I've "
-                        "assumed ...\")")
+# What Wi used is shown by code above the answer (Check.shown_block, owner 2026-12-30),
+# so the answer itself doesn't repeat it.
+SHOWN_NOTE = "Wi shows the user what it knew and assumed above the answer: don't repeat it"
 
 
 @dataclass(frozen=True)
@@ -231,6 +229,7 @@ class Check:
     ask: tuple[Question, ...] = ()                   # sent now, in one message
     assumed: tuple[Question, ...] = ()               # not known and not asked: assumed in the answer
     follow_ups: tuple[Question, ...] = ()            # urgent: asked after the answer
+    unsure: tuple[Question, ...] = ()                # asked, and their answer didn't give it ("Not sure")
     asked_before: bool = False
     high_stakes: bool = False                        # the first reading says a misread is costly
     second_reading: str = ""                         # "" not run; added, nothing or failed
@@ -259,12 +258,26 @@ class Check:
             parts.append("what Wi already knows about them and used: "
                          + "; ".join(f"{k}: {v}" for k, v in self.known if k in self.from_profile))
         if self.assumed:
-            parts.append("not given - assume and say so in one line: "
-                         + "; ".join(f"{q.key}: {q.assume}" for q in self.assumed))
-        # Not after they answered Wi's own questions, and not for a plain fact.
-        if not self.ask and not self.asked_before and (self.from_profile or self.assumed) and self.complexity != "instant":
-            parts.append(NO_QUESTIONS_OPENING)
+            parts.append("not given - assume: " + "; ".join(f"{q.key}: {q.assume}" for q in self.assumed))
+        if self.shown_block():
+            parts.append(SHOWN_NOTE)
         return "[" + " | ".join(parts) + "]" if parts else ""
+
+    def shown_block(self) -> str:
+        """Shown to the user above the answer (owner, 2026-12-30: when Wi uses what it
+        knows or assumes, show it): what Wi knows about them, what they weren't sure
+        about, and what it assumed. Built by code from this check, never written by
+        the model. "" for a plain fact or when nothing was used."""
+        if self.ask or self.urgent or self.complexity == "instant":   # an emergency: the steps come first
+            return ""
+        lines = []
+        if self.known:
+            lines.append("*What I know about you:* " + "; ".join(f"{_label(k)}: {v}" for k, v in self.known))
+        if self.unsure:
+            lines.append("*You weren't sure about:* " + "; ".join(_label(q.key) for q in self.unsure))
+        if assumed := [q for q in self.assumed if q.assume.strip()]:
+            lines.append("*Assuming:* " + "; ".join(q.assume.strip() for q in assumed))
+        return "\n".join(lines)
 
     def follow_up_text(self) -> str:
         if not self.follow_ups:
@@ -429,7 +442,10 @@ def parse(
 
 
 def _decide(base: Check, missing: tuple[Question, ...]) -> Check:
-    if base.asked_before or MAX_QUESTIONS[base.complexity] == 0:
+    if base.asked_before:
+        # They answered Wi's questions: what is still missing and would have been asked, they weren't sure of.
+        return _replace(base, ask=(), assumed=missing, unsure=tuple(q for q in missing if q.priority >= ASK_FROM))
+    if MAX_QUESTIONS[base.complexity] == 0:
         return _replace(base, ask=(), assumed=missing)
     if base.urgent:
         return _replace(base, ask=(), assumed=missing, follow_ups=missing[:URGENT_FOLLOW_UPS])
@@ -516,7 +532,12 @@ def widened(first: Check, raw: str) -> Check:
 def answered(check: Check) -> Check:
     """The user just answered these questions (an open item said so): ask
     nothing more, assume what's still missing."""
-    return _replace(check, ask=(), assumed=(*check.ask, *check.assumed), asked_before=True)
+    return _replace(check, ask=(), assumed=(*check.ask, *check.assumed), unsure=check.ask, asked_before=True)
+
+
+def _label(key: str) -> str:
+    """A fact's key as words: "filing_status" -> "filing status"."""
+    return key.replace("_", " ").strip()
 
 
 def _replace(check: Check, **changes: Any) -> Check:

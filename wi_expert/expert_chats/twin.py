@@ -75,7 +75,7 @@ MAX_SOURCE_CHARS = 8_000
 MAX_ABOUT_YOU_CHARS = 4_000
 MAX_ANSWER_TOKENS = 1_500
 MOCK_CANNOT = "#cannot"
-# A waiting user message with this makes the mock give its answer (no question): the chat moves to "Book a call".
+# A waiting user message with this makes the mock give its answer (no question): the chat moves to "Book a consultation".
 MOCK_ANSWER = "#answer"
 WI_HISTORY_RULE = (
     "Before this chat, the user talked with Wi (the assistant that brought them here). Use that conversation so "
@@ -151,7 +151,7 @@ def finish_text(first_name: str) -> str:
 
 
 def done_text(first_name: str) -> str:
-    return f"Book a call with {first_name} to continue."
+    return f"Book a consultation with {first_name} to continue."
 
 
 # At most this many clarifying questions in one reply, each with at most MAX_OPTIONS choices.
@@ -305,7 +305,7 @@ class Reply:
     grounding: str = "general"
     used_source_ids: tuple[str, ...] = ()
     # Clarifying questions (the user app asks them above the message box, like Wi's).
-    # None of them: the twin gave its answer, and the chat moves to "Book a call".
+    # None of them: the twin gave its answer, and the chat moves to "Book a consultation".
     questions: tuple[Question, ...] = ()
 
 
@@ -359,7 +359,7 @@ async def _save(turn: Turn, reply: Reply | None) -> tuple[ExpertChat | None, lis
             n = chat.twin_turns + 1
             plan = rules.plan_twin_message(n=n, twin_stop_at=chat.twin_stop_at,
                                            asks_questions=bool(reply.questions), cannot_answer=reply.cannot_answer)
-            # The last message asks nothing more: the user books a call to continue.
+            # The last message asks nothing more: the user books a consultation to continue.
             questions = () if plan.finish else reply.questions
             message.status = "done"
             message.body = (reply.text + (f"\n\n{questions_text(questions)}" if questions else "")
@@ -624,7 +624,7 @@ answering: put up to {MAX_QUESTIONS} short questions in "questions", each with 2
 Never ask again what the user already answered, also when the answer was "not sure" or "don't know": then \
 assume what is most likely and say what you assumed.
 - When you have what you need, give your answer with "questions" empty. That is your last message here: after \
-it the user books a call with {name} to go further, so make it complete and useful on its own.{handoff}
+it the user books a consultation with {name} to go further, so make it complete and useful on its own.{handoff}
 - If several user messages are new, answer them together in one reply.{first}
 - cannot_answer: true only when you can't answer well here: the question needs {name} personally, depends on \
 details only a consultation can cover, or goes beyond what is known about {name} in {area}. Then say so honestly, \

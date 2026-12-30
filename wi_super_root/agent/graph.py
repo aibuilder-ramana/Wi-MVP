@@ -51,6 +51,7 @@ from wi_super_root.agent.clarify.question import CLARIFY_ARTIFACT_KIND
 from wi_super_root.agent.connections.google import CONNECT_ARTIFACT_KIND, UNAVAILABLE_ARTIFACT_KIND
 from wi_super_root.agent.connections.linkedin_tool import LINKEDIN_ARTIFACT_KIND
 from wi_super_root.agent.llm import build_chat_model
+from wi_super_root.agent.memory import extraction as memory_extraction
 from wi_super_root.agent.memory import user_attributes as user_identity
 from wi_super_root.agent.memory import user_memories as user_memory
 from wi_super_root.agent.memory import user_preferences as user_preferences
@@ -140,6 +141,8 @@ def turn_context(state: AgentState, now: datetime | None = None) -> str:
     parts = [f"<now>{now_text(now, state.get('timezone'))}</now>"]
     if recalled := (state.get("recalled") or "").strip():
         parts.append(f"<recalled>\n{recalled}\n</recalled>")
+    if waiting := (state.get("waiting") or "").strip():
+        parts.append(f"<waiting>\n{waiting}\n</waiting>")
     return "<turn_context>\n" + "\n".join(parts) + "\n</turn_context>"
 
 
@@ -465,7 +468,21 @@ async def _turn_inputs(config: RunnableConfig, question: str) -> dict[str, Any]:
     # recalled: what matched this message (the turn context).
     return {"user_id": user_id, "from_number": from_number, "timezone": tz_name, "profile": identity.text(),
             "about_user": known, "memory": user_identity.background_section(background)
-            + user_preferences.prompt_section(preferences), "recalled": user_memory.prompt_section(recall).strip()}
+            + user_preferences.prompt_section(preferences), "recalled": user_memory.prompt_section(recall).strip(),
+            "waiting": await _waiting_text(user_id)}
+
+
+async def _waiting_text(user_id: uuid.UUID) -> str:
+    """What still waits on the user, one line each (titles only, no email text), for
+    the turn context. Never raises: a failed read only means less context."""
+    if not get_agent_settings().agent.open_items_enabled:
+        return ""
+    try:
+        items = await open_items.waiting_list(user_id)
+    except Exception:
+        logger.warning("could not read the waiting list", exc_info=True)
+        return ""
+    return "\n".join(f"- {item.title}" for item in items[:8])
 
 
 async def _run_agent(graph: Any, config: RunnableConfig, content: str) -> AgentReply:
@@ -473,10 +490,12 @@ async def _run_agent(graph: Any, config: RunnableConfig, content: str) -> AgentR
     # account's history persist as one thread across separate webhook
     # calls AND across channels (memory/chat/checkpoints.py).
     inputs = await _turn_inputs(config, content)
-    result = await graph.ainvoke(
-        # Stamped with the time it arrived, so chat retention knows its age (messages.py).
-        {"messages": [thread_messages.user_message(content)], **inputs}, config=config,
-    )
+    # Stamped with the time it arrived, so chat retention knows its age (messages.py).
+    message = thread_messages.user_message(content)
+    result = await graph.ainvoke({"messages": [message], **inputs}, config=config)
+    # What they said may be worth keeping: read once the chat goes quiet (memory/extraction.py).
+    if memory_context.user_text(content):
+        await memory_extraction.note_turn(config["configurable"]["user_id"], thread_messages.stamped_time(message))
     log_tools_used(result.get("messages") or [])
     # No "... still waiting - want to finish it?" after the answer (owner,
     # 2026-12-15: don't show it). What waits stays on the waiting list.

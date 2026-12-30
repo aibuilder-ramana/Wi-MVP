@@ -42,7 +42,7 @@ type View = "chat" | "length" | "pay" | "done";
 type Pick = { message: ChatMessage; option: SlotOption };
 
 // The first message of a chat opened by picking a call length (no question yet).
-const bookText = (minutes: number) => `Hi, I'd like to book a ${minutes}-min call.`;
+const bookText = (minutes: number) => `Hi, I'd like to book a ${minutes}-min consultation.`;
 
 const selectedChip = "bg-tint-selected text-brand-blue shadow-[inset_0_0_0_1.5px_var(--brand-blue)]";
 const FAST_POLL_MS = 2000;
@@ -116,7 +116,7 @@ function ExpertChat({ chatId, expert = "", book }: {
   const [pick, setPick] = useState<Pick | null>(null);
   const [booked, setBooked] = useState<ChatMessage | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  // Came from "Book a call" on Wi's card: open the booking step once there is a chat to book in.
+  // Came from "Book a consultation" on Wi's card: open the booking step once there is a chat to book in.
   const [wantsBooking, setWantsBooking] = useState(book);
   // No chat yet (from the public page): the expert's id, for the first message to open one.
   const [expertId, setExpertId] = useState("");
@@ -124,12 +124,12 @@ function ExpertChat({ chatId, expert = "", book }: {
   const readSeq = useRef(0);
 
   const first = profile?.first_name ?? "";
-  // One header (owner, 2026-12-18): the expert's name links to their page, Book a call at the right.
+  // One header (owner, 2026-12-18): the expert's name links to their page, Book a consultation at the right.
   const canBookNow = (!!chatId || !!expertId) && !!profile?.offerings.length;
   const bookNow = useCallback(() => setView("length"), []);
   useShellTitle(profile?.name ?? "", profile?.headline ?? undefined, profile?.avatar.initials, undefined, {
     href: profile?.slug ? expertProfileHref(profile.slug) : undefined,
-    actionLabel: canBookNow && view === "chat" ? "Book a call" : undefined,
+    actionLabel: canBookNow && view === "chat" ? "Book a consultation" : undefined,
     onAction: bookNow,
   });
 
@@ -329,7 +329,7 @@ function ExpertChat({ chatId, expert = "", book }: {
   const canBook = (!!chatId || !!expertId) && profile.offerings.length > 0;
   const profileHref = profile.slug ? expertProfileHref(profile.slug) : null;
   // The assistant gave its answer (or its 10th message): free text closes and the user
-  // books a call to continue (owner, 2026-12-30). Booked: they can write again.
+  // books a consultation to continue (owner, 2026-12-30). Booked: they can write again.
   const closed = messages.some((m) => m.kind === "system" && m.meta.event === "twin_done") && !hasBooking;
   // Its clarifying questions, asked above the message box until answered (the way Wi asks).
   const last = messages[messages.length - 1];
@@ -338,7 +338,7 @@ function ExpertChat({ chatId, expert = "", book }: {
 
   return (
     <div className="flex min-h-0 flex-1">
-      <section aria-label={view === "chat" ? `Chat with ${first}` : "Book a call"} className="flex min-w-0 flex-1 flex-col">
+      <section aria-label={view === "chat" ? `Chat with ${first}` : "Book a consultation"} className="flex min-w-0 flex-1 flex-col">
         {view === "chat" && (
           <>
             <div className="flex-1 overflow-y-auto">
@@ -373,10 +373,10 @@ function ExpertChat({ chatId, expert = "", book }: {
             <div className="sticky bottom-0 bg-surface-card px-4 pb-4 pt-2 sm:px-6">
               {closed ? (
                 <div className="mx-auto flex max-w-[680px] flex-col items-center gap-2.5 rounded-[20px] border border-border-control bg-surface-card px-4 py-4 text-center">
-                  <p className="m-0 text-[15px] leading-6 text-ink">To go further with your own situation, book a call with {first}.</p>
+                  <p className="m-0 text-[15px] leading-6 text-ink">To go further with your own situation, book a consultation with {first}.</p>
                   {canBook && (
                     <button type="button" onClick={() => setView("length")} className={cn(buttonPrimary, "rounded-pill")}>
-                      Book a call
+                      Book a consultation
                     </button>
                   )}
                 </div>
@@ -416,7 +416,7 @@ function ExpertChat({ chatId, expert = "", book }: {
                 </form>
                 </>
               )}
-              <p className="m-0 mx-auto mt-2 max-w-[680px] text-center text-xs text-text-muted">{first} reads this chat before your call.</p>
+              <p className="m-0 mx-auto mt-2 max-w-[680px] text-center text-xs text-text-muted">{first} reads this chat before your consultation.</p>
             </div>
           </>
         )}
@@ -487,14 +487,14 @@ function ExpertChat({ chatId, expert = "", book }: {
         {offering && (
           <div className="flex flex-col gap-2.5 rounded-xl border border-border-subtle bg-surface-card p-3.5">
             <span className="text-[13px] font-semibold">
-              {offering.price} · {offering.duration_minutes}-min call
+              {offering.price} · {offering.duration_minutes}-min consultation
             </span>
-            {/* Book a call is in the header (one button on every screen size). */}
+            {/* Book a consultation is in the header (one button on every screen size). */}
             {hasBooking ? (
-              <span className="text-xs text-success">Call booked. Details are in the chat.</span>
+              <span className="text-xs text-success">Consultation booked. Details are in the chat.</span>
             ) : (
               <span className="text-xs text-text-muted">
-                {profile.offerings.length > 1 ? `Also ${profile.offerings.slice(1).map((o) => `${o.duration_minutes} min`).join(", ")}.` : "Video call."}
+                {profile.offerings.length > 1 ? `Also ${profile.offerings.slice(1).map((o) => `${o.duration_minutes} min`).join(", ")}.` : "Video consultation."}
               </span>
             )}
           </div>
@@ -539,12 +539,12 @@ function NewChatIntro({ profile, href, canBook, onBook }: { profile: ExpertProfi
         {profile.headline && <span className="text-[13px] text-text-secondary">{profile.headline}</span>}
       </div>
       <p className="m-0 max-w-[420px] text-[13px] leading-5 text-text-secondary">
-        Ask {first} your question below. {first} replies here, and you can book a call any time.
+        Ask {first} your question below. {first} replies here, and you can book a consultation any time.
       </p>
       <div className="flex flex-wrap justify-center gap-2">
         {canBook && (
           <button type="button" onClick={onBook} className={cn(buttonPrimary, "rounded-pill")}>
-            Book a call
+            Book a consultation
           </button>
         )}
         {href && (
@@ -592,7 +592,7 @@ function MessageRow({ message: m, first, asking, onBook, onPick }: {
       )}
       {m.sender === "twin" && m.meta.offer_one_to_one && onBook && (
         <button type="button" onClick={onBook} className={cn(buttonPrimary, "mt-1 self-start rounded-pill")}>
-          Book a call
+          Book a consultation
         </button>
       )}
       {m.kind === "slots" && !!m.meta.options?.length && (
@@ -649,7 +649,7 @@ function PickLength({ first, offerings, onBack, onPick }: { first: string; offer
   return (
     <div className="flex-1 overflow-y-auto">
       <div className="flex w-full max-w-[680px] flex-col gap-5 px-4 py-6 sm:px-8">
-        <StepHeader onBack={onBack} back="Back to chat" title={`Book a call with ${first}`} sub={`Pick a length; ${first} then offers three times in the chat.`} />
+        <StepHeader onBack={onBack} back="Back to chat" title={`Book a consultation with ${first}`} sub={`Pick a length; ${first} then offers three times in the chat.`} />
         <div className="flex flex-col gap-2">
           {offerings.map((o) => (
             <button
@@ -695,7 +695,7 @@ function Pay({
   return (
     <div className="flex-1 overflow-y-auto">
       <div className="flex w-full max-w-[680px] flex-col gap-5 px-4 py-6 sm:px-8">
-        <StepHeader onBack={onBack} back="Back to chat" title={price ? `Pay ${price}` : "Confirm your call"} sub={`${pick.option.label} with ${name}.`} />
+        <StepHeader onBack={onBack} back="Back to chat" title={price ? `Pay ${price}` : "Confirm your consultation"} sub={`${pick.option.label} with ${name}.`} />
         <div role="radiogroup" aria-label="Pay with" className="flex flex-col gap-2">
           {PAY_OPTIONS.map((o) => (
             <button

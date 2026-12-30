@@ -1,5 +1,5 @@
 "use client";
-// Book a call straight from Wi's expert card (owner, 2026-12-19): a sheet over the
+// Book a consultation straight from Wi's expert card (owner, 2026-12-19): a sheet over the
 // main chat, no trip through the expert chat. The call length, one of the next open
 // times (shown in the user's own time), and a note: the user's question, which they
 // can edit, is exactly what the expert sees. One tap books (lib/api/experts.ts
@@ -103,7 +103,7 @@ export function BookingSheet({ expertId, suggestionId, firstName, headline, ques
         setNotice("That time was just taken. Pick another one.");
         refresh();                              // the taken time is gone before Book is on again
       } else if (e instanceof ApiError && e.code === "too_many_bookings") {
-        setNotice(`You already have the most upcoming calls with ${first}. Message them to change one.`);
+        setNotice(`You already have the most upcoming consultations with ${first}. Message them to change one.`);
       } else {
         setNotice(e instanceof ApiError ? e.message : "Couldn't book. Please try again.");
       }
@@ -144,7 +144,7 @@ export function BookingSheet({ expertId, suggestionId, firstName, headline, ques
         ) : (
           <>
             <div className="flex flex-col gap-1 pr-8">
-              <h2 id="wi-book-title" className="m-0 text-[20px] font-semibold leading-7 text-ink">Book a call with {first}</h2>
+              <h2 id="wi-book-title" className="m-0 text-[20px] font-semibold leading-7 text-ink">Book a consultation with {first}</h2>
               {headline && <p className="m-0 text-[13.5px] text-text-secondary">{headline}</p>}
             </div>
 
@@ -161,7 +161,7 @@ export function BookingSheet({ expertId, suggestionId, firstName, headline, ques
             ) : (
               <>
                 {expert.offerings.length > 1 && (
-                  <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Call length">
+                  <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Consultation length">
                     {expert.offerings.map((o) => (
                       <button key={o.duration_minutes} type="button" role="radio" aria-checked={o.duration_minutes === minutes}
                               onClick={() => {
