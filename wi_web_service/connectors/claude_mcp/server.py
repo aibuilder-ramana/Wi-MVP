@@ -22,8 +22,8 @@ ChatGPT app: "get my profile, publish my profile, find me an expert or help me")
 Two addresses, the same tools, both signing in when the app is added (owner,
 2026-12-30, replacing 2026-12-29's "sign in only when needed" for ChatGPT):
 
-    /mcp            Claude, and older ChatGPT installs
-    /chatgpt/mcp    the ChatGPT app (its own sign-in metadata)
+    /mcp            every app: the one link handed out (owner, 2026-12-30)
+    /chatgpt/mcp    kept for earlier ChatGPT installs (its own sign-in metadata)
 
 find_wi_expert picks a real listed expert (wi-expert's matcher, the same as
 the web chat's card; owner 2026-12-29); the card links to their public page,
