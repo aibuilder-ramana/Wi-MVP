@@ -31,15 +31,15 @@ OTHER_TOPIC = "Also, remind me to pay rent on Friday."
 AFTER = "a message to Wi after the chat opened"
 RULE = "Before this chat, the user talked with Wi (the assistant that brought them here)."
 
-# sha256 of the prompts for CONTEXT, taken before the handoff was added: with
-# no Wi history they must not change by a single byte.
+# sha256 of the prompts for CONTEXT without the handoff (retaken 2026-12-30 for the
+# clarify-then-book rules, W-169): with no Wi history they must not change by a single byte.
 CONTEXT = twin.TwinContext(
     "Pedro Expert", "Pedro", {"headline": "Vet", "expertise": ["dogs"]}, "I walk dogs.", "Source text.",
     [twin.ExpertiseFact("Dog walker", "no credential needed", True)], "Dog walker", "my dog limps",
     [twin.HistoryItem("user", "My dog limps", True), twin.HistoryItem("twin", "Rest it.", False)])
 BEFORE_HANDOFF = {
-    "system_first": "6022a518e3ec63b8d258effd0114243e3852304b722f28e1dc75b98eff08de5e",
-    "system_later": "96f557f99af85b3da319c0a4becd9f2687ff10e3ce1020bf5e6c99dc8e4df85c",
+    "system_first": "8f6295832eda207d943b5375827425608da6150c420b9060bfccd38dd1a2b792",
+    "system_later": "22c7f15850551f36158f011250305376f9f1b7deb216bcffac9587601964d5f3",
     "user": "276de7b923c7221f9e544bac0a7eda33fc2db5fce97a0c505339ce6e50ab04f2",
 }
 
@@ -57,7 +57,8 @@ def handoff_on(monkeypatch):
 @pytest.fixture
 def live(monkeypatch):
     monkeypatch.setattr(get_settings().app, "expert_twin_mode", "live")
-    fake = FakeClient(json.dumps({"text": "Let's look at Rex's walks.", "cannot_answer": False}))
+    fake = FakeClient(json.dumps({"text": "Let's look at Rex's walks.", "cannot_answer": False,
+                                  "questions": [{"ask": "How old is Rex?", "options": ["Puppy", "Adult", "Senior"]}]}))
     monkeypatch.setattr(twin, "_client", lambda user_id: fake)
     return fake
 
