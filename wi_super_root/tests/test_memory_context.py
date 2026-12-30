@@ -27,11 +27,22 @@ def _thread(turns, with_tool=True):
 
 # --- the agent's window -------------------------------------------------------------
 
-def test_the_agent_gets_the_summary_and_the_last_ten_turns():
+def test_the_agent_gets_the_summary_and_the_turns_from_a_start_that_moves_every_ten():
+    # Owner, 2026-12-30: the window's start moves every 10 turns, not every turn, so what the
+    # model sees reads the same from message to message (10 to 19 turns).
     window = context.agent_window(_thread(15))
     assert thread_messages.is_summary(window[0])
     questions = [m.content for m in window if isinstance(m, HumanMessage)]
-    assert questions == [f"question {n}" for n in range(6, 16)]
+    assert questions == [f"question {n}" for n in range(1, 16)]                 # 15 turns: all of them
+    later = [m.content for m in context.agent_window(_thread(25)) if isinstance(m, HumanMessage)]
+    assert later == [f"question {n}" for n in range(11, 26)]                    # 25 turns: from turn 11
+
+
+def test_the_window_start_moves_only_every_ten_turns():
+    starts = [context.window_start(n) for n in range(1, 42)]
+    assert starts[:19] == [0] * 19 and starts[19:29] == [10] * 10 and starts[29:39] == [20] * 10
+    for n in range(1, 60):
+        assert 1 <= n - context.window_start(n) <= 19 and (n < 10 or n - context.window_start(n) >= 10)
 
 
 def test_every_tool_call_keeps_its_result_and_only_recent_results_are_sent_in_full():
@@ -55,7 +66,7 @@ def test_the_agent_prompt_uses_the_window():
     prompt = graph_module._prompt_with_date(False)
     sent = prompt({"messages": _thread(15), "timezone": "Asia/Kolkata", "profile": ""})
     assert isinstance(sent[0], SystemMessage) and "You are Wi" in sent[0].content
-    assert [m.content for m in sent if isinstance(m, HumanMessage)][0] == "question 6"
+    assert [m.content for m in sent if isinstance(m, HumanMessage)][0] == "question 1"     # 15 turns: all
     humans = [i for i, m in enumerate(sent) if isinstance(m, HumanMessage)]
     assert sent[humans[-2]].content.startswith("<turn_context>")   # just before the latest user message
 
