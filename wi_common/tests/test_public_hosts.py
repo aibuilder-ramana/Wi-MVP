@@ -38,6 +38,7 @@ def live_signin(monkeypatch):
 
     app = get_settings().app
     monkeypatch.setattr(app, "google_signin_mode", "live")
+    monkeypatch.setattr(google_signin, "_mode", lambda: "live")      # CI has no Google client id
     monkeypatch.setattr(app, "google_signin_redirect_uri", BETA_SIGNIN)
     asked: list[str] = []
 
