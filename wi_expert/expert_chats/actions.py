@@ -15,6 +15,7 @@ from sqlalchemy.orm import attributes
 from wi_common.db.models import ChatListPref, Expert, ExpertChat, ExpertChatMessage, ExpertTwin, User
 from wi_expert.expert_onboarding.router import fail
 
+from . import rules
 from .access import ChatAccess, Viewer, first_name_of, parse_chat_id
 from .service import get_or_create_twin
 
@@ -115,6 +116,9 @@ async def send_message(session: AsyncSession, access: ChatAccess, body: str, cli
         return SendResult(existing, False, [])
 
     sender = "user" if access.role == "user" else "expert"
+    if sender == "user" and rules.chat_closed_for_user(chat):
+        # The twin gave its last message: the user books a call to continue (owner, 2026-12-30).
+        fail(409, "book_a_call")
     message = new_message(chat.id, sender=sender, kind="text", body=text, client_id=client_id)
     saved = [message]
     # "On" is this chat's own switch; a twin that already ran out of messages here has nothing to hand over.

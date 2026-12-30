@@ -218,7 +218,7 @@ def test_the_consultation_shows_a_spinner_then_the_fixed_text_then_the_slots(liv
     chat = _chat(live_db, world.chat_id)
     assert chat.last_message_at == slots.created_at > last_before
     # Not a twin turn: the counters and the stop rules did not move.
-    assert (chat.twin_turns, chat.twin_stop_at, chat.twin_extended, chat.one_to_one_offered_at) == (0, 6, False, None)
+    assert (chat.twin_turns, chat.twin_stop_at, chat.twin_extended, chat.one_to_one_offered_at) == (0, 10, False, None)
 
     # Both sides got: the spinner, the finished text, the slots message.
     for who in (world.consumer, world.expert_user):
@@ -273,12 +273,12 @@ def test_it_works_with_the_twin_paused_or_done(live_db, client, chats_on, twin_j
     elif how == "global":
         _as(client, world.expert_user).post("/api/chats/twin", json={"enabled": False})
     else:
-        live_db.sql("UPDATE expert_chats SET twin_turns = 6 WHERE id = :id", id=world.chat_id)
+        live_db.sql("UPDATE expert_chats SET twin_turns = twin_stop_at WHERE id = :id", id=world.chat_id)
     twin_jobs.clear()
     assert _consult(client, world).status_code == 200
     _run_jobs(twin_jobs)
     assert _slots(live_db, world.chat_id).status == "done"
-    assert _chat(live_db, world.chat_id).twin_turns == (6 if how == "finished" else 0)
+    assert _chat(live_db, world.chat_id).twin_turns == (10 if how == "finished" else 0)
 
 
 @requires_db
@@ -509,7 +509,7 @@ def test_reopening_with_the_twin_off_or_done_starts_nothing(live_db, client, cha
     elif pause == "global":
         live_db.sql("UPDATE expert_twins SET enabled = false")
     else:
-        live_db.sql("UPDATE expert_chats SET twin_turns = 6 WHERE id = :id", id=world.chat_id)
+        live_db.sql("UPDATE expert_chats SET twin_turns = twin_stop_at WHERE id = :id", id=world.chat_id)
     _open(client, chats_on, world.expert.id, question="Anyone there?")
     _run_jobs(twin_jobs)   # the global pause is only seen by begin(): it starts a job and finds nothing
     assert [m.sender for m in _messages(live_db, world.chat_id)] == ["user", "twin", "user"]

@@ -82,7 +82,7 @@ async def test_defaults_of_a_new_chat_and_twin(db):
         chat = await _chat(session, ids)
         twin = await session.get(ExpertTwin, ids["twin"])
         assert twin is not None and twin.enabled is True
-        assert (chat.twin_enabled, chat.twin_turns, chat.twin_stop_at, chat.twin_extended) == (True, 0, 6, False)
+        assert (chat.twin_enabled, chat.twin_turns, chat.twin_stop_at, chat.twin_extended) == (True, 0, 10, False)
         assert chat.last_message_at is not None
         assert chat.user_read_at is None and chat.first_reply_at is None
 

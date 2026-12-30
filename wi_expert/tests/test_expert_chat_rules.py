@@ -1,12 +1,19 @@
 """Pure rules of the Wi Experts chats (wi_expert/expert_chats/rules.py):
-twin on/off, the stop and the one-time extension of the twin, ticks and
+twin on/off, when the twin stops and the chat moves to booking a call, ticks and
 unread counts. Table-driven; no database."""
 from datetime import UTC, datetime, timedelta
 
 import pytest
 
 from wi_common.db.models import ExpertChat, ExpertChatMessage, ExpertTwin
-from wi_expert.expert_chats.rules import plan_twin_message, ticks_for, twin_effective, unread_for
+from wi_common.db.models.expert_chat import TWIN_TURNS
+from wi_expert.expert_chats.rules import (
+    chat_closed_for_user,
+    plan_twin_message,
+    ticks_for,
+    twin_effective,
+    unread_for,
+)
 
 T = datetime(2026, 12, 6, 12, 0, tzinfo=UTC)
 BEFORE = T - timedelta(seconds=1)
@@ -39,71 +46,58 @@ def test_twin_effective(global_on, chat_on, turns, stop_at, expected):
     assert twin_effective(chat, ExpertTwin(enabled=global_on)) is expected
 
 
-# --- plan_twin_message: the stop at 6 and the extension to k + 6 -----------------------------------------------
+# --- plan_twin_message: clarify, then answer and book a call (owner, 2026-12-30) -------------------------------
 
-@pytest.mark.parametrize("n,stop_at,extended,cannot,offer,finish,new_stop_at,new_extended", [
-    # Normal case: nothing special until the 6th message, which proposes and finishes.
-    (1, 6, False, False, False, False, 6, False),
-    (5, 6, False, False, False, False, 6, False),
-    (6, 6, False, False, True, True, 6, False),
-    # Cannot answer before the 6th: propose, and 6 more messages (k + 6), once.
-    (1, 6, False, True, True, False, 7, True),
-    (3, 6, False, True, True, False, 9, True),
-    (5, 6, False, True, True, False, 11, True),
-    # The extended chat runs to k + 6 and its last message proposes again and finishes.
-    (4, 9, True, False, False, False, 9, True),   # inside an extension: nothing special
-    (9, 9, True, False, True, True, 9, True),
-    # Cannot answer again during the extension: it says so (proposes) but never extends twice.
-    (5, 9, True, True, True, False, 9, True),
-    (7, 9, True, True, True, False, 9, True),
-    (9, 9, True, True, True, True, 9, True),
-    # Cannot answer at the 6th message or later: no extension, it finishes.
-    (6, 6, False, True, True, True, 6, False),
-    # Extension from the very first message reaches 7.
-    (1, 7, True, False, False, False, 7, True),
-    (7, 7, True, False, True, True, 7, True),
+@pytest.mark.parametrize("n,stop_at,asks,cannot,finish", [
+    (1, 10, True, False, False),     # a clarifying question: the chat goes on
+    (9, 10, True, False, False),
+    (10, 10, True, False, True),     # the 10th message is the last, question or not
+    (1, 10, False, False, True),     # it gave its answer: book a call
+    (4, 10, False, False, True),
+    (2, 10, True, True, True),       # can't answer well here: book a call
+    (6, 6, True, False, True),       # an older chat stops at its own limit
 ])
-def test_plan_twin_message(n, stop_at, extended, cannot, offer, finish, new_stop_at, new_extended):
-    plan = plan_twin_message(n=n, twin_stop_at=stop_at, twin_extended=extended, cannot_answer=cannot)
-    assert (plan.offer_one_to_one, plan.finish, plan.twin_stop_at, plan.twin_extended) == (
-        offer, finish, new_stop_at, new_extended)
+def test_plan_twin_message(n, stop_at, asks, cannot, finish):
+    plan = plan_twin_message(n=n, twin_stop_at=stop_at, asks_questions=asks, cannot_answer=cannot)
+    assert (plan.offer_one_to_one, plan.finish) == (finish, finish)
+    assert plan.twin_stop_at == (n if finish else stop_at)
 
 
-def _run_conversation(cannot_at: set[int]) -> tuple[list[int], int, bool]:
-    """Play the twin's turns: which message numbers proposed the one-to-one,
-    the final stop_at and whether it was extended. Stops when the twin is done."""
-    chat = _chat()
+def _run_conversation(answer_at: int | None) -> tuple[list[int], int]:
+    """Play the twin's turns (questions until `answer_at`): the messages that
+    offered a call and how many the twin wrote."""
+    chat = _chat(twin_stop_at=TWIN_TURNS)
     twin = ExpertTwin(enabled=True)
     offers = []
     while twin_effective(chat, twin):
         chat.twin_turns += 1
-        plan = plan_twin_message(
-            n=chat.twin_turns, twin_stop_at=chat.twin_stop_at, twin_extended=chat.twin_extended,
-            cannot_answer=chat.twin_turns in cannot_at,
-        )
-        chat.twin_stop_at, chat.twin_extended = plan.twin_stop_at, plan.twin_extended
+        plan = plan_twin_message(n=chat.twin_turns, twin_stop_at=chat.twin_stop_at,
+                                 asks_questions=chat.twin_turns != answer_at, cannot_answer=False)
+        chat.twin_stop_at = plan.twin_stop_at
         if plan.offer_one_to_one:
             offers.append(chat.twin_turns)
-    return offers, chat.twin_turns, chat.twin_extended
+    return offers, chat.twin_turns
 
 
-@pytest.mark.parametrize("cannot_at,offers,total,extended", [
-    (set(), [6], 6, False),                    # the normal case
-    ({3}, [3, 9], 9, True),                    # cannot at 3: propose, 6 more, propose again at 9
-    ({3, 5, 8}, [3, 5, 8, 9], 9, True),        # more "cannot" during the extension: no second extension
-    ({1}, [1, 7], 7, True),
-    ({6}, [6], 6, False),                      # at the 6th it is the last anyway
-    ({5}, [5, 11], 11, True),
+@pytest.mark.parametrize("answer_at,offers,total", [
+    (None, [10], 10),     # questions all along: the 10th message closes it
+    (3, [3], 3),          # answered at 3: the call is offered there and the twin stops
+    (1, [1], 1),
 ])
-def test_whole_conversation_of_the_twin(cannot_at, offers, total, extended):
-    assert _run_conversation(cannot_at) == (offers, total, extended)
+def test_whole_conversation_of_the_twin(answer_at, offers, total):
+    assert _run_conversation(answer_at) == (offers, total)
 
 
-def test_the_stop_never_exceeds_the_database_limit():
-    # ck_expert_chats_twin_stop_at: BETWEEN 1 AND 12.
-    for k in range(1, 6):
-        plan = plan_twin_message(n=k, twin_stop_at=6, twin_extended=False, cannot_answer=True)
-        assert 1 <= plan.twin_stop_at <= 12
+@pytest.mark.parametrize("turns,stop_at,booked,closed", [
+    (0, 10, None, False),    # nothing said yet
+    (3, 10, None, False),    # still clarifying
+    (3, 3, None, True),      # it answered: the user books a call to continue
+    (10, 10, None, True),
+    (3, 3, T, False),        # a call is booked: they can write again
+])
+def test_chat_closed_for_user(turns, stop_at, booked, closed):
+    chat = _chat(twin_turns=turns, twin_stop_at=stop_at, booked_simulated_at=booked)
+    assert chat_closed_for_user(chat) is closed
 
 
 # --- ticks_for ------------------------------------------------------------------------------------------------

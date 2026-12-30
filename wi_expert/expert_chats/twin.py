@@ -10,7 +10,7 @@ One reply ("a turn"):
    `pending` message (empty body) and commit, so the spinner shows at once;
    publish it (hooks.notify_saved), the new read mark (ticks) and "typing".
 2. complete(): build the context, ask the model (60 s at most, or the mock),
-   then save the reply: `done`, one more turn, and the stop / extension
+   then save the reply: `done`, one more turn, and the stop
    rules of rules.plan_twin_message (the one-to-one offer, the last message
    with the fixed proposal and the `twin_done` system line). A failure is a
    `failed` message with a fixed apology and is not a turn. Typing off and
@@ -25,8 +25,9 @@ until they end (spawn), so the GC can't collect them; their exceptions are
 logged with ids only. Nothing here ever logs message text or prompts.
 
 Mock mode (EXPERT_TWIN_MODE != "live", the default locally and in tests):
-a canned reply after MOCK_DELAY_SECONDS, no LLM; "#cannot" in a waiting
-user message makes it flag cannot_answer (to try the extension by hand).
+a canned reply with one clarifying question after MOCK_DELAY_SECONDS, no
+LLM; "#answer" in a waiting user message makes it answer (no question) and
+"#cannot" makes it flag cannot_answer; both end the twin's part of the chat.
 
 The handoff (D35, EXPERT_HANDOFF_HISTORY_ENABLED): before its first reply in
 a chat the twin reads the user's conversation with Wi (wi_history), outside
@@ -74,6 +75,8 @@ MAX_SOURCE_CHARS = 8_000
 MAX_ABOUT_YOU_CHARS = 4_000
 MAX_ANSWER_TOKENS = 1_500
 MOCK_CANNOT = "#cannot"
+# A waiting user message with this makes the mock give its answer (no question): the chat moves to "Book a call".
+MOCK_ANSWER = "#answer"
 WI_HISTORY_RULE = (
     "Before this chat, the user talked with Wi (the assistant that brought them here). Use that conversation so "
     "the user doesn't have to repeat themselves. Use only what relates to this chat's topic; never bring up other "
@@ -88,8 +91,21 @@ RESPONSE_FORMAT: dict[str, Any] = {
         "strict": True,
         "schema": {
             "type": "object",
-            "properties": {"text": {"type": "string"}, "cannot_answer": {"type": "boolean"}},
-            "required": ["text", "cannot_answer"],
+            "properties": {
+                "text": {"type": "string"},
+                "cannot_answer": {"type": "boolean"},
+                "questions": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {"ask": {"type": "string"},
+                                           "options": {"type": "array", "items": {"type": "string"}}},
+                            "required": ["ask", "options"],
+                            "additionalProperties": False,
+                        },
+                    },
+            },
+            "required": ["text", "cannot_answer", "questions"],
             "additionalProperties": False,
         },
     },
@@ -106,8 +122,18 @@ RESPONSE_FORMAT_V2: dict[str, Any] = {
                 "cannot_answer": {"type": "boolean"},
                 "grounding": {"type": "string", "enum": ["sources", "teaching", "general"]},
                 "used_source_ids": {"type": "array", "items": {"type": "string"}},
+                "questions": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {"ask": {"type": "string"},
+                                       "options": {"type": "array", "items": {"type": "string"}}},
+                        "required": ["ask", "options"],
+                        "additionalProperties": False,
+                    },
+                },
             },
-            "required": ["text", "cannot_answer", "grounding", "used_source_ids"],
+            "required": ["text", "cannot_answer", "grounding", "used_source_ids", "questions"],
             "additionalProperties": False,
         },
     },
@@ -125,7 +151,22 @@ def finish_text(first_name: str) -> str:
 
 
 def done_text(first_name: str) -> str:
-    return f"{first_name} will reply personally."
+    return f"Book a call with {first_name} to continue."
+
+
+# At most this many clarifying questions in one reply, each with at most MAX_OPTIONS choices.
+MAX_QUESTIONS = 3
+MAX_OPTIONS = 4
+
+
+def questions_text(questions: tuple["Question", ...]) -> str:
+    """The questions as lines kept in the message body, so the expert's app and
+    the twin's own history see them: "1. ask (option / option)"."""
+    lines = []
+    for i, q in enumerate(questions, 1):
+        options = f" ({' / '.join(q.options)})" if q.options else ""
+        lines.append(f"{i}. {q.ask}{options}")
+    return "\n".join(lines)
 
 
 # ---------------------------------------------------------------- background tasks
@@ -251,12 +292,21 @@ async def _typing(turn: Turn, *, on: bool) -> None:
 
 
 @dataclass(frozen=True)
+class Question:
+    ask: str
+    options: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class Reply:
     text: str
     cannot_answer: bool
     # v2 only; the chat never shows these to the user.
     grounding: str = "general"
     used_source_ids: tuple[str, ...] = ()
+    # Clarifying questions (the user app asks them above the message box, like Wi's).
+    # None of them: the twin gave its answer, and the chat moves to "Book a call".
+    questions: tuple[Question, ...] = ()
 
 
 async def complete(turn: Turn) -> None:
@@ -307,11 +357,17 @@ async def _save(turn: Turn, reply: Reply | None) -> tuple[ExpertChat | None, lis
             message.status, message.body = "failed", FAILED_BODY
         else:
             n = chat.twin_turns + 1
-            plan = rules.plan_twin_message(n=n, twin_stop_at=chat.twin_stop_at, twin_extended=chat.twin_extended,
-                                           cannot_answer=reply.cannot_answer)
+            plan = rules.plan_twin_message(n=n, twin_stop_at=chat.twin_stop_at,
+                                           asks_questions=bool(reply.questions), cannot_answer=reply.cannot_answer)
+            # The last message asks nothing more: the user books a call to continue.
+            questions = () if plan.finish else reply.questions
             message.status = "done"
-            message.body = reply.text + (f"\n\n{finish_text(first_name)}" if plan.finish else "")
+            message.body = (reply.text + (f"\n\n{questions_text(questions)}" if questions else "")
+                            + (f"\n\n{finish_text(first_name)}" if plan.finish else ""))
             meta: dict[str, object] = {}
+            if questions:
+                meta["questions"] = [{"ask": q.ask, "options": list(q.options)} for q in questions]
+                meta["lead"] = reply.text
             if plan.offer_one_to_one:
                 meta["offer_one_to_one"] = True
             # Always kept: the expert's Home lists the chats where the twin could
@@ -322,7 +378,7 @@ async def _save(turn: Turn, reply: Reply | None) -> tuple[ExpertChat | None, lis
                 # The training asks for gaps in the twin's own chats; not shown by the UI.
                 meta["grounding"] = reply.grounding
             message.meta = meta or None
-            chat.twin_turns, chat.twin_stop_at, chat.twin_extended = n, plan.twin_stop_at, plan.twin_extended
+            chat.twin_turns, chat.twin_stop_at = n, plan.twin_stop_at
             if plan.offer_one_to_one and chat.one_to_one_offered_at is None:
                 chat.one_to_one_offered_at = func.now()
             if plan.finish:
@@ -515,9 +571,11 @@ used_source_ids. When it relies on their rules or examples, use "teaching". When
 use "general" and an empty list. Never cite a source you did not use.""" if ctx.training is not None else "")
     reply = (
         'Reply with JSON only: {"text": "<your reply, Markdown>", "cannot_answer": true or false, '
-        '"grounding": "sources" | "teaching" | "general", "used_source_ids": ["<source id>"]}.'
+        '"grounding": "sources" | "teaching" | "general", "used_source_ids": ["<source id>"], '
+        '"questions": [{"ask": "<question>", "options": ["<likely answer>"]}]}.'
         if ctx.training is not None else
-        'Reply with JSON only: {"text": "<your reply, Markdown>", "cannot_answer": true or false}.'
+        'Reply with JSON only: {"text": "<your reply, Markdown>", "cannot_answer": true or false, '
+        '"questions": [{"ask": "<question>", "options": ["<likely answer>"]}]}.'
     )
     return f"""You are the AI assistant of {ctx.expert_name}, an expert on Wi. Wi connects people with experts it \
 trusts. You reply to the user in this chat on {name}'s behalf: in first person and in {name}'s voice, using only \
@@ -558,9 +616,15 @@ sounds urgent or dangerous, tell them to contact the right professional or emerg
 - Never claim to have done something for the user, never promise outcomes, and never commit {name} to prices, \
 dates or availability.
 - Reply in the language of the user's latest message.
-- Format: simple Markdown only: short paragraphs, **bold**, bullet or numbered lists, links. No tables, no \
-headings, no code blocks. Be concise: usually under 180 words.
-- Use what the user already said; ask at most one question back, only when a detail would change the advice.{handoff}
+- Format: simple Markdown only: short paragraphs, **bold** for the few words that matter, bullet or numbered \
+lists, links. No tables, no headings, no code blocks. Be concise: usually under 180 words.
+- Clarify first, then answer. When a detail the user hasn't given would change your advice, ask before \
+answering: put up to {MAX_QUESTIONS} short questions in "questions", each with 2 to {MAX_OPTIONS} likely answers as \
+"options", and keep "text" to one or two sentences that lead into them (don't repeat the questions in "text"). \
+Never ask again what the user already answered, also when the answer was "not sure" or "don't know": then \
+assume what is most likely and say what you assumed.
+- When you have what you need, give your answer with "questions" empty. That is your last message here: after \
+it the user books a call with {name} to go further, so make it complete and useful on its own.{handoff}
 - If several user messages are new, answer them together in one reply.{first}
 - cannot_answer: true only when you can't answer well here: the question needs {name} personally, depends on \
 details only a consultation can cover, or goes beyond what is known about {name} in {area}. Then say so honestly, \
@@ -610,7 +674,21 @@ def parse_reply(raw: str) -> Reply:
         grounding = "general"
     raw_ids = data.get("used_source_ids")
     used = tuple(item for item in raw_ids if isinstance(item, str)) if isinstance(raw_ids, list) else ()
-    return Reply(data["text"].strip(), bool(data.get("cannot_answer")), grounding, used)
+    return Reply(data["text"].strip(), bool(data.get("cannot_answer")), grounding, used, _questions(data))
+
+
+def _questions(data: dict[str, Any]) -> tuple[Question, ...]:
+    raw = data.get("questions")
+    if not isinstance(raw, list):
+        return ()
+    out = []
+    for item in raw:
+        if not isinstance(item, dict) or not isinstance(item.get("ask"), str) or not item["ask"].strip():
+            continue
+        options = item.get("options")
+        kept = tuple(o.strip() for o in options if isinstance(o, str) and o.strip()) if isinstance(options, list) else ()
+        out.append(Question(item["ask"].strip(), kept[:MAX_OPTIONS]))
+    return tuple(out[:MAX_QUESTIONS])
 
 
 def mock_reply(ctx: TwinContext, first_reply: bool) -> Reply:
@@ -622,7 +700,9 @@ def mock_reply(ctx: TwinContext, first_reply: bool) -> Reply:
                      f"one-to-one consultation.")
     if ctx.wi_history:
         parts.append(f"(read {len(ctx.wi_history)} messages from Wi)")
-    return Reply(" ".join(parts), cannot)
+    answers = cannot or any(MOCK_ANSWER in h.body for h in ctx.history if h.new)
+    questions = () if answers else (Question("Which part matters most to you?", ("Cost", "Timing", "Risk")),)
+    return Reply(" ".join(parts), cannot, questions=questions)
 
 
 async def _generate(turn: Turn) -> Reply:
