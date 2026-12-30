@@ -11,7 +11,9 @@
 
 @theme inline {
   --color-*: initial;
+  /* ds-allow: Tailwind base color */
   --color-white: #fff;
+  /* ds-allow: Tailwind base color */
   --color-black: #000;
 
   --color-brand-blue: var(--brand-blue);
@@ -181,16 +183,16 @@
 @layer base {
   /* "Thinking": three dots that pulse in turn. */
   .thinking { display: inline-flex; gap: 4px; }
-  .thinking i { width: 6px; height: 6px; border-radius: 999px; background: currentColor; opacity: 0.25; animation: wiThink 1.2s infinite ease-in-out; }
+  .thinking i { width: 6px; height: 6px; border-radius: var(--radius-pill); background: currentColor; opacity: 0.25; animation: wiThink 1.2s infinite ease-in-out; }
   .thinking i:nth-child(2) { animation-delay: 0.15s; }
   .thinking i:nth-child(3) { animation-delay: 0.3s; }
 
   /* Status glyphs: empty = new, half = in progress, clock = waiting on you, tick = done. */
-  .g { width: 14px; height: 14px; flex-shrink: 0; box-sizing: border-box; border-radius: 999px; display: inline-block; position: relative; }
+  .g { width: 14px; height: 14px; flex-shrink: 0; box-sizing: border-box; border-radius: var(--radius-pill); display: inline-block; position: relative; }
   .g-new { border: 1.5px solid var(--text-muted); }
   .g-prog { border: 1.5px solid var(--brand-blue); background: linear-gradient(90deg, var(--brand-blue) 50%, transparent 50%); }
   .g-wait { border: 1.5px solid var(--warning-ink); }
   .g-wait::after { content: ""; position: absolute; left: 5px; top: 2.5px; width: 3px; height: 4px; border-left: 1.5px solid var(--warning-ink); border-bottom: 1.5px solid var(--warning-ink); }
   .g-done { background: var(--success); }
-  .g-done::after { content: ""; position: absolute; left: 4.5px; top: 2.5px; width: 3px; height: 6px; border-right: 1.7px solid #fff; border-bottom: 1.7px solid #fff; transform: rotate(40deg); }
+  .g-done::after { content: ""; position: absolute; left: 4.5px; top: 2.5px; width: 3px; height: 6px; border-right: 1.7px solid var(--on-fill); border-bottom: 1.7px solid var(--on-fill); transform: rotate(40deg); }
 }

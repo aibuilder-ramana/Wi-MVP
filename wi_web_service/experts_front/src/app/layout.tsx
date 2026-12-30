@@ -21,6 +21,7 @@ export const viewport: Viewport = {
   viewportFit: "cover",
   // The on-screen keyboard shrinks the page (Chrome on Android), so a chat's composer stays above it.
   interactiveWidget: "resizes-content",
+  // ds-allow: metadata cannot read CSS variables
   themeColor: "#F6F1E9", // = --surface-page (metadata cannot read CSS vars)
 };
 

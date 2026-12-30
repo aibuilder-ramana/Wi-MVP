@@ -14,6 +14,8 @@ Every visual change is made here, so it is reused everywhere.
 - **Controls** (buttons, fields): `components.css` (`.wi-btn`, `.wi-field`), imported by both apps. The React components use the same classes.
 - **Screens** add layout only (width, margin, flex, responsive visibility). No hand-written colors, sizes, radii or font sizes.
 - Missing something? Add a token or a variant here first, then use it.
+- `check.mjs` enforces this in `npm run lint` of both apps (so in CI): it fails on hand-written
+  sizes, colors and radii. An exception needs `ds-allow: reason` next to it.
 
 ## Principles
 

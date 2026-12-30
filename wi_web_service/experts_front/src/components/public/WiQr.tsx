@@ -5,6 +5,7 @@
 import QRCode from "qrcode";
 import { useMemo } from "react";
 
+// ds-allow: the QR code is exported, outside the stylesheet
 const INK = "#343238";
 const QUIET = 4;            // modules of clear space on every side (the QR standard)
 
@@ -41,7 +42,7 @@ export function WiQr({ value, size, label }: { value: string; size: number; labe
   const finders = [[0, 0], [count - 7, 0], [0, count - 7]];
   return (
     <svg role="img" aria-label={label} width={size} height={size} viewBox={`0 0 ${total} ${total}`}
-         shapeRendering="geometricPrecision" style={{ display: "block", background: "#FFFFFF" }}>
+         shapeRendering="geometricPrecision" style={{ display: "block", background: "#FFFFFF" }}> {/* ds-allow: a QR code needs a white quiet zone */}
       <g transform={`translate(${QUIET} ${QUIET})`} fill={INK}>
         {bars.map((b) => (
           <rect key={`${b.x}-${b.y}`} x={b.x + 0.06} y={b.y + 0.06} width={b.w - 0.12} height={0.88} rx={0.44} />

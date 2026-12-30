@@ -116,7 +116,7 @@ export function BookingSheet({ expertId, suggestionId, firstName, headline, ques
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 backdrop-blur-[2px] sm:items-center sm:p-4"
          onClick={() => !busy && onClose()}>
       <div ref={dialog} role="dialog" aria-modal="true" aria-labelledby="wi-book-title" onClick={(e) => e.stopPropagation()}
-           className="relative flex max-h-[92dvh] w-full max-w-[460px] flex-col gap-5 overflow-y-auto rounded-t-xl bg-surface-card px-6 pb-6 pt-6 shadow-card sm:rounded-3xl">
+           className="relative flex max-h-[92dvh] w-full max-w-[460px] flex-col gap-5 overflow-y-auto rounded-t-xl bg-surface-card px-6 pb-6 pt-6 shadow-card sm:rounded-xl">
         <button type="button" aria-label="Close" onClick={onClose} disabled={busy}
                 className="absolute right-3.5 top-3.5 flex size-8 items-center justify-center rounded-full text-text-muted hover:bg-surface-subtle hover:text-ink">
           <CloseIcon size={16} />

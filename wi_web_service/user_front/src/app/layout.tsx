@@ -19,6 +19,7 @@ export const viewport: Viewport = {
   viewportFit: "cover",
   // The on-screen keyboard shrinks the page, so the message box stays above it.
   interactiveWidget: "resizes-content",
+  // ds-allow: metadata cannot read CSS variables
   themeColor: "#FDFBF8", // = --surface-card, the chat's background (metadata cannot read CSS vars)
 };
 

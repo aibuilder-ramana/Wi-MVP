@@ -24,7 +24,9 @@
  */
 @theme inline {
   --color-*: initial;
+  /* ds-allow: Tailwind base color */
   --color-white: #fff;
+  /* ds-allow: Tailwind base color */
   --color-black: #000;
 
   --color-brand-blue: var(--brand-blue);

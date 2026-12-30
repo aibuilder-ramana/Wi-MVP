@@ -4,6 +4,15 @@
   --brand-blue-logo: #286568; /* Petrol of the logo mark. */
   --brand-green: #D97860; /* Coral, the accent of the logo (old name). Decorative only: 2.7:1 on ivory, never for text or buttons. */
   --on-fill: #FFFFFF; /* Text and icons on a filled control. */
+  /* Initials avatars: one of these per person. */
+  --avatar-1: #286568;
+  --avatar-2: #3D6B47;
+  --avatar-3: #A4553F;
+  --avatar-4: #6E6079;
+  --avatar-5: #855A12;
+  --avatar-6: #4A6670;
+  --avatar-7: #8A4B62;
+  --avatar-8: #343238;
   --ink: #343238;
   --ink-strong-blue: #343238;
   --text-secondary: #68636A;

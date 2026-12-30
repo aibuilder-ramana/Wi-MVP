@@ -65,7 +65,7 @@ export function PhotoEditButton({ className = "", empty = false }: { className?:
     <div className={`flex flex-col items-center ${className}`}>
       <button type="button" onClick={pick} disabled={state === "busy"}
               aria-label="Change your photo" title="Change your photo"
-              className="inline-flex size-9 items-center justify-center rounded-full border border-border-control bg-white text-brand-blue shadow-sm transition-colors hover:bg-[#F2F7FF] disabled:opacity-60">
+              className="inline-flex size-9 items-center justify-center rounded-full border border-border-control bg-surface-card text-brand-blue shadow-sm transition-colors hover:bg-tint-selected disabled:opacity-60">
         {state === "busy"
           ? <span className="size-4 animate-spin rounded-full border-2 border-brand-blue border-t-transparent" />
           : <PencilIcon size={15} />}
