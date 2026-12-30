@@ -1,0 +1,253 @@
+/* Breakpoints follow the available conversation width, including when the nav is open. */
+.viewport {
+  container-type: inline-size;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 36px clamp(16px, 2.5vw, 32px);
+}
+
+.landing {
+  width: min(100%, 960px);
+  margin-block: auto;
+  color: var(--ink);
+  text-align: center;
+  text-wrap: balance;
+}
+
+.landing h1 {
+  font: 700 clamp(36px, 5vw, 54px)/1.08 var(--font-display);
+  letter-spacing: -0.045em;
+}
+
+.tagline {
+  margin: 20px auto 36px;
+  color: var(--text-secondary);
+  font-size: clamp(16px, 1.7vw, 20px);
+  line-height: 1.5;
+}
+
+/* Reserve the empty row for ideas so the input stays put while editing. */
+.promptArea {
+  min-height: 134px;
+  text-align: left;
+  text-wrap: wrap;
+}
+
+.promptArea > form {
+  border-color: color-mix(in srgb, var(--ink) 47%, var(--surface-card));
+  border-radius: 36px;
+  box-shadow: 0 8px 22px #21251e0c;
+  padding: 11px 12px 11px 24px;
+}
+
+.promptArea > form:focus-within {
+  border-color: var(--ink);
+  box-shadow: 0 0 0 1px var(--ink), 0 8px 24px #21251e10;
+}
+
+.promptArea textarea {
+  min-width: 0;
+  max-height: 176px;
+  padding: 10px 0;
+  font-size: 19px;
+  line-height: 26px;
+}
+
+.promptArea > form button[type="submit"] {
+  width: 46px;
+  height: 46px;
+}
+
+.promptArea > form button[type="submit"]:enabled {
+  color: var(--surface-card);
+}
+
+.promptArea > form button[type="submit"]:disabled {
+  background: var(--surface-subtle);
+}
+
+.promptArea > form button[type="submit"] svg {
+  width: 23px;
+  height: 23px;
+}
+
+.promptArea > form + div:not(.ideas) {
+  margin: 16px auto;
+}
+
+.ideas:not([hidden]), .chips, .chip, .more, .indicator {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.ideas {
+  padding-top: 20px;
+}
+
+.chips {
+  min-width: 0;
+  align-items: stretch;
+}
+
+.chip, .more, .indicator {
+  min-height: 44px;
+  border-radius: 999px;
+  padding: 4px 15px;
+  font-size: 14px;
+  line-height: 1.3;
+  text-align: center;
+  text-wrap: balance;
+  transition: background-color 160ms, border-color 160ms, color 160ms;
+}
+
+.chip {
+  border: 1px solid var(--border-control);
+  background: var(--surface-card);
+}
+
+.more {
+  flex: none;
+  padding-inline: 9px;
+  color: var(--text-secondary);
+}
+
+.chip svg, .more svg, .indicator svg {
+  flex: none;
+}
+
+.chip:hover, .more:hover {
+  border-color: color-mix(in srgb, var(--ink) 30%, transparent);
+  background: var(--surface-subtle);
+}
+
+.chip:active, .more:active {
+  background: var(--surface-sunk);
+}
+
+.landing :is(button, a):focus-visible {
+  outline: 2px solid var(--brand-blue);
+  outline-offset: 3px;
+}
+
+.trust {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  width: fit-content;
+  max-width: 100%;
+  margin: 32px auto 0;
+}
+
+.item {
+  display: flex;
+  align-items: center;
+}
+
+.item + .item::before {
+  content: "";
+  flex: none;
+  height: 16px;
+  width: 1px;
+  background: var(--border-control);
+}
+
+.indicator {
+  border-radius: 6px;
+  padding-inline: 24px;
+  color: var(--text-muted);
+  text-decoration: none;
+}
+
+.indicator:hover, .indicator[aria-describedby] {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.item:last-child svg {
+  color: var(--success);
+}
+
+.popover {
+  position: absolute;
+  z-index: 2;
+  top: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(375px, 100%);
+  padding-block: 4px;
+  text-align: left;
+  text-wrap: pretty;
+}
+
+.popover > div {
+  border: 1px solid var(--border-subtle);
+  border-radius: 16px;
+  background: var(--surface-card);
+  box-shadow: var(--shadow-card);
+  padding: 16px 20px;
+  color: var(--text-secondary);
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+.popover a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.popover[data-above] { top: auto; bottom: 100%; }
+
+@container (min-width: 691px) {
+  .item:first-child .popover { left: 0; transform: none; }
+  .item:last-child .popover { left: auto; right: 0; transform: none; }
+}
+
+@container (max-width: 840px) {
+  .ideas:not([hidden]) { flex-direction: column; gap: 4px; }
+  .promptArea { min-height: 182px; }
+  .chip { padding-inline: 10px; }
+}
+
+@container (max-width: 690px) {
+  .tagline { margin: 16px auto 28px; }
+  .promptArea { min-height: 240px; }
+  .promptArea > form { padding: 8px 8px 8px 18px; border-radius: 30px; }
+  .promptArea textarea { font-size: 16px; }
+  .ideas { padding-top: 16px; }
+  .chips {
+    display: grid;
+    width: 100%;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-rows: 1fr;
+  }
+  .chip {
+    min-height: 52px;
+    padding: 6px;
+    gap: 6px;
+    overflow-wrap: anywhere;
+  }
+  .trust {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    width: 100%;
+    margin-top: 24px;
+  }
+  .item { align-items: flex-start; }
+  .item + .item::before { height: 32px; align-self: center; }
+  .indicator {
+    width: 100%;
+    flex-direction: column;
+    padding: 0 3px;
+    font-size: 13px;
+    line-height: 1.35;
+    gap: 6px;
+  }
+  .indicator svg { width: 20px; height: 20px; }
+}

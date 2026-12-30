@@ -19,6 +19,7 @@ Each call is passed to wi-super-root's /internal/web/* with the service
 token. Nothing here reads or keeps message text.
 """
 import logging
+import re
 import uuid
 from typing import Any
 
@@ -105,8 +106,13 @@ async def who(request: Request) -> dict[str, Any]:
     if user is None:
         if not _visitors_see_the_chat():
             raise HTTPException(status_code=401, detail="Not signed in")
-        return {"kind": "visitor", "name": None, "free_left": guest.free_messages(),
-                "has_whatsapp": False}
+        visitor: dict[str, Any] = {"kind": "visitor", "name": None, "free_left": guest.free_messages(),
+                                   "has_whatsapp": False}
+        # The same public number as Channels. Visitors cannot call /api/workspace.
+        number = re.sub(r"[+()\s-]", "", get_settings().meta_whatsapp.display_number)
+        if re.fullmatch(r"[1-9][0-9]{7,14}", number):
+            visitor["wi_whatsapp_number"] = number
+        return visitor
     name, avatar = (None, None) if is_guest else await _shown_identity(user)
     return {"kind": "guest" if is_guest else "member", "name": name,
             "free_left": guest.free_left(user) if is_guest else None,
