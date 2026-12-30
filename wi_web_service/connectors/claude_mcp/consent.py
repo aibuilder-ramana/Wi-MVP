@@ -7,7 +7,10 @@ on WhatsApp), see what Claude will be able to do, then Allow or Not now.
     POST /consent/verify           check it, sign in (existing accounts only)
 
 Only existing Wi accounts can connect: someone without one is told to start
-Wi on WhatsApp first. The Allow form carries a token bound to this request
+Wi on WhatsApp first. Every connection asks for the number and its WhatsApp code,
+even when the browser is already signed in to Wi (owner, 2026-12-30: so what the
+assistant publishes lands on the right person). The code check leaves a proof bound
+to this request and this user (PROOF_COOKIE); the Allow page and Allow need it. The Allow form carries a token bound to this request
 and this user (HMAC with MCP_TOKEN_SECRET), so another site can't submit it.
 """
 import hashlib
@@ -39,6 +42,21 @@ NEVER = "It can't read your email, calendar or WhatsApp chats, and it can't book
 def form_token(request_id: str, user_id: uuid.UUID) -> str:
     secret = get_settings().mcp.token_secret.encode()
     return hmac.new(secret, f"consent:{request_id}:{user_id}".encode(), hashlib.sha256).hexdigest()
+
+
+PROOF_COOKIE = "wi_connect_number"
+PROOF_SECONDS = 600
+
+
+def number_proof(request_id: str, user_id: uuid.UUID) -> str:
+    """Says: this user entered their number's WhatsApp code for this connection request."""
+    secret = get_settings().mcp.token_secret.encode()
+    return hmac.new(secret, f"number:{request_id}:{user_id}".encode(), hashlib.sha256).hexdigest()
+
+
+def _proved(request: Request, request_id: str, user_id: uuid.UUID) -> bool:
+    presented = request.cookies.get(PROOF_COOKIE) or ""
+    return bool(request_id) and hmac.compare_digest(presented, number_proof(request_id, user_id))
 
 
 def _page(body: str, status: int = 200) -> HTMLResponse:
@@ -103,7 +121,7 @@ def _sign_in(request_id: str) -> HTMLResponse:
   }});
   document.getElementById('verify').addEventListener('click', function () {{
     msg.textContent = '';
-    post('/consent/verify', {{phone_number: fullNumber(), code: document.getElementById('code').value}})
+    post('/consent/verify', {{phone_number: fullNumber(), code: document.getElementById('code').value, request: '{rid}'}})
       .then(function () {{ window.location.href = '/consent?request=' + encodeURIComponent('{rid}'); }})
       .catch(function (e) {{ msg.textContent = e.message; }});
   }});
@@ -196,6 +214,7 @@ class _Phone(BaseModel):
 class _Verify(BaseModel):
     phone_number: str
     code: str
+    request: str = ""           # the connection request this code is for (PROOF_COOKIE)
 
 
 class ConsentRoutes:
@@ -208,7 +227,7 @@ class ConsentRoutes:
         if pending is None:
             return _expired()
         user = await get_signed_in_user_or_none(request)
-        if user is None:
+        if user is None or not _proved(request, request_id, user.id):
             return _sign_in(request_id)
         return _allow(request_id, str(pending.get("client_name") or ""), _who(user.name, user.phone_number), user.id)
 
@@ -216,12 +235,15 @@ class ConsentRoutes:
         form = await request.form()
         request_id, token, decision = (str(form.get(key) or "") for key in ("request", "token", "decision"))
         user = await get_signed_in_user_or_none(request)
-        if user is None or not hmac.compare_digest(token, form_token(request_id, user.id)):
+        if (user is None or not _proved(request, request_id, user.id)
+                or not hmac.compare_digest(token, form_token(request_id, user.id))):
             return _page("<h1>Please try again</h1><p>Go back to Claude and connect Wi again.</p>", 403)
         target = await (self.provider.approve(request_id, user.id) if decision == "allow" else self.provider.deny(request_id))
         if target is None:
             return _expired()
-        return _returning(target)
+        response = _returning(target)
+        response.delete_cookie(PROOF_COOKIE, path="/consent", secure=True, httponly=True, samesite="lax")
+        return response
 
     async def send_code(self, request: Request) -> Response:
         try:
@@ -254,4 +276,7 @@ class ConsentRoutes:
             return JSONResponse({"detail": str(error)}, status_code=401)
         response = JSONResponse({"status": "signed_in"})
         issue_session_cookie(response, account.id)
+        if body.request:
+            response.set_cookie(PROOF_COOKIE, number_proof(body.request, account.id), max_age=PROOF_SECONDS,
+                                path="/consent", httponly=True, secure=True, samesite="lax")
         return response

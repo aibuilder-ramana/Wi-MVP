@@ -154,7 +154,13 @@ def _back_to_claude(response):
     return _html.unescape(match.group(1))
 
 
+def _prove(app, request_id, user=USER):
+    """What entering the number's WhatsApp code leaves for this request (consent.verify)."""
+    app.cookies.set(consent.PROOF_COOKIE, consent.number_proof(request_id, user))
+
+
 def _allow(app, request_id, decision="allow"):
+    _prove(app, request_id)
     return app.post("/consent", data={"request": request_id, "token": consent.form_token(request_id, USER),
                                       "decision": decision}, follow_redirects=False)
 
@@ -190,6 +196,7 @@ def test_claude_connects_end_to_end_and_uses_the_tools(app, world):
     verifier, challenge = _pkce()
     consent_url, request_id = _consent_url(_authorize(app, client_id, challenge))
 
+    _prove(app, request_id)
     page = app.get(consent_url)
     assert "Connect Wi to Claude" in page.text and "Signed in as Asha" in page.text
     assert "can&#x27;t read your email, calendar or WhatsApp chats" in page.text    # says what it can't do
@@ -377,6 +384,7 @@ def test_not_now_sends_claude_back_with_access_denied(app):
 def test_a_forged_allow_is_refused(app):
     client_id = _register(app).json()["client_id"]
     _, request_id = _consent_url(_authorize(app, client_id, _pkce()[1]))
+    _prove(app, request_id)
     forged = app.post("/consent", data={"request": request_id, "token": "0" * 64, "decision": "allow"},
                       follow_redirects=False)
     assert forged.status_code == 403
@@ -393,6 +401,24 @@ def test_signed_out_users_see_the_sign_in_step(app, world):
     assert _allow(app, request_id).status_code == 403                       # no Allow without signing in
 
 
+def test_signed_in_on_wi_still_enters_the_number_to_connect(app, world):
+    # Owner, 2026-12-30: an old Wi sign-in in the browser isn't enough - the number and its
+    # WhatsApp code are asked every time, so what's published lands on the right person.
+    client_id = _register(app).json()["client_id"]
+    consent_url, request_id = _consent_url(_authorize(app, client_id, _pkce()[1]))
+    page = app.get(consent_url)                                             # signed in, no code entered
+    assert "Sign in to Wi" in page.text and "Allow" not in page.text
+    refused = app.post("/consent", data={"request": request_id, "token": consent.form_token(request_id, USER),
+                                         "decision": "allow"}, follow_redirects=False)
+    assert refused.status_code == 403
+    _prove(app, "another-request")                                          # a code for another request
+    assert "Sign in to Wi" in app.get(consent_url).text
+    _prove(app, request_id, uuid.uuid4())                                   # someone else's code
+    assert "Sign in to Wi" in app.get(consent_url).text
+    _prove(app, request_id)
+    assert "Signed in as Asha" in app.get(consent_url).text
+
+
 def test_an_expired_or_unknown_request_says_so(app):
     assert "expired" in app.get("/consent?request=nope").text
 
@@ -401,7 +427,9 @@ def test_the_client_name_is_shown_safely(app):
     response = app.post("/register", json={"redirect_uris": [CLAUDE_CALLBACK], "client_name": "<script>x</script>",
                                            "token_endpoint_auth_method": "none"})
     client_id = response.json()["client_id"]
-    page = app.get(_consent_url(_authorize(app, client_id, _pkce()[1]))[0]).text
+    consent_url, request_id = _consent_url(_authorize(app, client_id, _pkce()[1]))
+    _prove(app, request_id)
+    page = app.get(consent_url).text
     # The page names only ChatGPT or Claude, never the name a client registered.
     assert "<script>x</script>" not in page and "script&gt;x" not in page and "Connect Wi to Claude" in page
 
@@ -457,8 +485,11 @@ async def test_the_code_goes_to_the_accounts_own_number_however_it_was_typed(wor
     monkeypatch.setattr(consent.otp, "verify_otp", check)
     routes = consent.ConsentRoutes(provider.WiOAuthProvider())
     assert (await routes.send_code(_Json({"phone_number": typed}))).status_code == 200
-    response = await routes.verify(_Json({"phone_number": typed, "code": "123456"}))
+    response = await routes.verify(_Json({"phone_number": typed, "code": "123456", "request": "req-1"}))
     assert response.status_code == 200
+    cookies = response.headers.getlist("set-cookie")
+    proof = next(c for c in cookies if c.startswith(consent.PROOF_COOKIE + "="))
+    assert consent.number_proof("req-1", account.id) in proof and "Path=/consent" in proof
     assert sent == [stored] and checked == [(stored, "123456")]
 
 
