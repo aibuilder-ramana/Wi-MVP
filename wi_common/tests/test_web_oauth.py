@@ -149,12 +149,11 @@ def test_an_unverified_google_email_is_refused_and_nothing_is_stored(live_db, go
 # --- the Google routes ----------------------------------------------------------------
 
 @requires_db
-def test_the_disclosure_page_and_the_redirect_to_google(client, live_db):  # noqa: F811
+def test_connect_google_goes_straight_to_google(client, live_db):  # noqa: F811
     asha = live_db.user(phone_number="+918000000001")
     sign_in(client, asha.id)
 
-    assert client.get("/connect/google").status_code == 200
-    response = client.get("/api/connectors/google/connect", params={"sources": "gmail"}, follow_redirects=False)
+    response = client.get("/connect/google", params={"sources": "gmail"}, follow_redirects=False)
 
     assert response.status_code == 307 and response.headers["location"].startswith("https://accounts.google.com/")
     assert response.cookies[google_routes.SOURCES_COOKIE] == "gmail"

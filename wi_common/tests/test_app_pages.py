@@ -11,7 +11,6 @@ SIGNED_IN = {
     "circle": app_ui.render_circle_page, "invite": app_ui.render_invite_page, "usage": app_ui.render_usage_page,
 }
 ALL = {**SIGNED_IN, "login": app_ui.render_login_page, "login_phone": lambda: app_ui.render_login_page(False),
-       "google_consent": lambda: app_ui.render_google_consent_page("gmail,calendar"),
        "welcome": lambda: app_ui.render_welcome_page("919999900000", "", "https://beta.getwi.app/mcp")}
 
 
@@ -32,14 +31,9 @@ def test_the_signed_in_pages_highlight_their_own_section(name):
     assert "function toggleDrawer" in html
 
 
-def test_the_consent_link_is_url_encoded():
-    html = app_ui.render_google_consent_page("a b&c")
-    assert "/api/connectors/google/connect?sources=a%20b%26c" in html
-
-
 def test_a_marker_without_a_value_is_an_error():
     with pytest.raises(KeyError):
-        app_ui._fill("google_consent.html")
+        app_ui._fill("sidebar.html")
 
 
 # --- the welcome page (/): pick ChatGPT or WhatsApp, no sign-up form -----------------------------

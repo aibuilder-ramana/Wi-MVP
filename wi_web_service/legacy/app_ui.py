@@ -64,16 +64,6 @@ def _signed_in_page(page: str, title: str, extra_head: str = "") -> str:
     return _app_page(title, body, _file("drawer.js") + _file(f"{page}.js"), extra_head)
 
 
-def render_google_consent_page(sources: str) -> str:
-    """Wi's own in-context disclosure before Google's consent screen - see
-    main.py's /connect/google docstring for why this exists as a separate
-    step instead of linking straight to /api/connectors/google/connect.
-    """
-    continue_url = f"/api/connectors/google/connect?sources={quote(sources)}"
-    body = _fill("google_consent.html", continue_url=continue_url)
-    return _app_page("Connect Google", body, extra_head=_file("login_style.html"))
-
-
 QR_SCRIPT = '<script src="/static/vendor/qrcode-generator-1.4.4.js"></script>'   # MIT, served from Wi itself
 
 
