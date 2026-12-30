@@ -313,6 +313,10 @@ async def _route(graph: Any, user_id: uuid.UUID, question: str) -> tuple[router.
             # Retention keeps this to a few dozen; more means something keeps opening items.
             logger.warning("more waiting items than the router sees", extra={"waiting": len(items)})
             items = items[:MAX_WAITING_IN_PROMPT]
+        if not items:
+            # Nothing is waiting, so it can't be a reply: the agent takes it as a message, with
+            # the conversation ("retry the above prompt" - owner, 2026-12-30). No router call.
+            return router.NEW, []
         thread = await memory_context.load_thread(graph, thread_id_for(user_id))   # this chat's words (web or WhatsApp)
         recent = memory_context.recent_exchanges(thread, memory_context.CONFIRM_TURNS)
     except Exception:
