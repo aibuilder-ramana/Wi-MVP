@@ -86,10 +86,12 @@ def test_preferences_always_and_memories_only_when_they_match():
     assert "- Daughter Anya is 7" in memories and "call about_me" in memories
     assert user_preferences.prompt_section(()) == "" and user_memory.prompt_section(user_memory.Recall()) == ""
     prompt = graph_module._prompt_with_date(False)
-    sent = prompt({"messages": [HumanMessage("hi")], "timezone": None, "profile": "", "memory": prefs + memories})
+    sent = prompt({"messages": [HumanMessage("hi")], "timezone": None, "profile": "", "memory": prefs,
+                   "recalled": memories.strip()})
     text = sent[0].content
     assert text.startswith("You are Wi") and text.index("Where the user lives") < text.index("Reply in Hindi")
-    assert text.index("Reply in Hindi") < text.index("Daughter Anya")
+    assert "Daughter Anya" not in text                          # recalled for this message: the turn context
+    assert "Daughter Anya" in sent[-2].content and sent[-1].content == "hi"
 
 
 def test_remember_and_forget_are_tools_and_forget_waits_for_a_yes():

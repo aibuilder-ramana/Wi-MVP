@@ -28,10 +28,13 @@ class AgentState(TypedDict):
     # identity: who the user is (where they live, time zone, work), as
     # prompt text - agent/memory/user_attributes.py, resolved once per message.
     profile: NotRequired[str | None]
-    # Their preferences (all) and the memories that match this message, as
-    # prompt text - agent/memory/user_preferences.py and user_memories.py. Kept apart
-    # from `profile`, which also reaches the web-search model.
+    # Their background and preferences (all), as prompt text - the same on every message,
+    # so they go in the system message (agent/memory/user_preferences.py). Kept apart from
+    # `profile`, which also reaches the web-search model.
     memory: NotRequired[str | None]
+    # The memories that match this message (agent/memory/user_memories.py): the turn
+    # context, next to the new message (graph.turn_context), never the system message.
+    recalled: NotRequired[str | None]
     # identity + preferences + matched memories as plain lines
     # (memory/context.about_user_text), for helpers such as criticality.
     about_user: NotRequired[str | None]

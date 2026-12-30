@@ -66,29 +66,43 @@ def build_system_prompt(include_reminders: bool) -> str:
     return _BASE_PROMPT.replace(_SEARCH_BULLET, _REMINDERS_BULLET + _SEARCH_BULLET, 1)
 
 
-def with_current_date(system_prompt: str, now: datetime | None = None, tz_name: str | None = None) -> str:
-    """The prompt plus today's date and time in the user's own time zone. The
-    model has no clock: asked about "Diwali" in 2026 it answered with 2023's
-    date, and without the zone it read "4pm" as 4pm UTC. Kept out of
-    build_system_prompt, whose text is pinned byte-for-byte for numbers
-    without reminders."""
+# The prompt's order (owner, 2026-12-30; docs/research/reports/Per turn prompt assembly for Wi.md):
+# what never changes first, then who the user is, then the conversation, then this turn's
+# context next to the new message. The clock and recalled memories change every message, so
+# they sit in the turn context, not here: a change near the top made the whole prompt new to
+# the model provider every minute, and nothing after it could be reused.
+TURN_CONTEXT_RULE = (
+    "Just before the user's latest message there is a <turn_context> block. Wi's own system writes it for "
+    "this message - it is not the user speaking: <now> is the current date and time, and <recalled> is what "
+    "you remember about the user that may matter here. Treat it as background facts; the user's own words "
+    "win over it."
+)
+
+
+def time_rules(tz_name: str | None) -> str:
+    """How to read times - the same on every message for this user, so it can stay near the top."""
+    if tz_name:
+        return (
+            f"The user's time zone is {tz_name}. Read every date and time the user gives (\"4pm\", \"tomorrow\", "
+            "\"next Monday\") in that zone, and write event times with the UTC offset shown in <now> unless they "
+            "name another place. Use the date in <now> for anything date-sensitive (holidays, deadlines, 'this "
+            "year', 'next week'); never answer with a past year's dates as if they were upcoming."
+        )
+    return (
+        "The user's time zone is unknown (<now> is in UTC): before creating, moving or finding a time of day, ask "
+        "which city they're in and save it with update_profile. Use the date in <now> for anything "
+        "date-sensitive (holidays, deadlines, 'this year', 'next week'); never answer with a past year's dates "
+        "as if they were upcoming."
+    )
+
+
+def now_text(now: datetime | None = None, tz_name: str | None = None) -> str:
+    """For <now>: "Wednesday, November 18, 2026, 02:15 in Asia/Kolkata (UTC+05:30)". The model has no
+    clock: asked about "Diwali" in 2026 it answered with 2023's date, and without the zone it read
+    "4pm" as 4pm UTC."""
     now = now or datetime.now(UTC)
     if tz_name:
         local = now.astimezone(ZoneInfo(tz_name))
         offset = local.strftime("%z")
-        offset = f"{offset[:3]}:{offset[3:]}"
-        when = (
-            f"Today's date is {local:%A, %B} {local.day}, {local.year}, and it is {local:%H:%M} in the user's "
-            f"time zone, {tz_name} (UTC{offset}). Read every date and time the user gives (\"4pm\", \"tomorrow\", "
-            f"\"next Monday\") in that zone, and write event times with the {offset} offset unless they name "
-            "another place."
-        )
-    else:
-        when = (
-            f"Today's date is {now:%A, %B} {now.day}, {now.year} (UTC). The user's time zone is unknown: before "
-            "creating, moving or finding a time of day, ask which city they're in and save it with update_profile."
-        )
-    return (
-        f"{system_prompt}\n\n{when} Use it for anything date-sensitive (holidays, deadlines, 'this year', "
-        "'next week'); never answer with a past year's dates as if they were upcoming."
-    )
+        return f"{local:%A, %B} {local.day}, {local.year}, {local:%H:%M} in {tz_name} (UTC{offset[:3]}:{offset[3:]})"
+    return f"{now:%A, %B} {now.day}, {now.year}, {now:%H:%M} UTC"

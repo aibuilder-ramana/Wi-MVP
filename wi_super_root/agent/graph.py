@@ -27,6 +27,7 @@ import asyncio
 import logging
 import uuid
 from collections.abc import Callable, Sequence
+from datetime import datetime
 from typing import Any
 
 from langchain_core.messages import AIMessage, AnyMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
@@ -66,7 +67,13 @@ from wi_super_root.agent.memory.user_attributes import resolve_timezone
 from wi_super_root.agent.reply import handle as reply_handle
 from wi_super_root.agent.reply import router
 from wi_super_root.agent.state import AgentState
-from wi_super_root.agent.system_prompt import build_system_prompt, build_visitor_prompt, with_current_date
+from wi_super_root.agent.system_prompt import (
+    TURN_CONTEXT_RULE,
+    build_system_prompt,
+    build_visitor_prompt,
+    now_text,
+    time_rules,
+)
 from wi_super_root.agent.tools import ALL_TOOLS, BASE_TOOLS, VISITOR_TOOLS
 from wi_super_root.agent.tools.reminders.reminders_tool import REMINDER_ARTIFACT_KIND
 from wi_super_root.agent.waiting import open_items
@@ -116,13 +123,32 @@ def _prompt_with_date(include_reminders: bool, visitor: bool = False) -> Callabl
     base = build_visitor_prompt() if visitor else build_system_prompt(include_reminders)
 
     def prompt(state: AgentState) -> list[AnyMessage]:
-        # soul, then identity, preferences and memory, then the conversation.
-        text = (with_current_date(base, tz_name=state.get("timezone"))
+        # 1-2: what never changes, then who the user is (changes rarely) - one system message.
+        text = (f"{base}\n\n{TURN_CONTEXT_RULE}\n\n{time_rules(state.get('timezone'))}"
                 + user_identity.prompt_section(state.get("profile")) + (state.get("memory") or ""))
-        # The last turns, not the whole thread (agent/memory/chat/window.py).
-        return [SystemMessage(content=text), *memory_context.agent_window(state["messages"])]
+        # 3: the conversation's last turns (agent/memory/chat/window.py), then 4: this
+        # message's context, just before the user's latest message (5). Never stored.
+        window = memory_context.agent_window(state["messages"])
+        return [SystemMessage(content=text), *with_turn_context(window, turn_context(state))]
 
     return prompt
+
+
+def turn_context(state: AgentState, now: datetime | None = None) -> str:
+    """This message's context: the clock and what Wi recalled for it - both change every
+    message, so they come after the conversation, never in the system message."""
+    parts = [f"<now>{now_text(now, state.get('timezone'))}</now>"]
+    if recalled := (state.get("recalled") or "").strip():
+        parts.append(f"<recalled>\n{recalled}\n</recalled>")
+    return "<turn_context>\n" + "\n".join(parts) + "\n</turn_context>"
+
+
+def with_turn_context(window: Sequence[AnyMessage], context: str) -> list[AnyMessage]:
+    """`window` with the turn context just before the user's latest message (at the end if
+    there is none), so everything before it reads the same on the next message."""
+    messages = list(window)
+    last_user = max((i for i, m in enumerate(messages) if isinstance(m, HumanMessage)), default=len(messages))
+    return [*messages[:last_user], HumanMessage(content=context), *messages[last_user:]]
 
 
 # How each provider says "you must call one of the tools". Anthropic's newest
@@ -435,9 +461,11 @@ async def _turn_inputs(config: RunnableConfig, question: str) -> dict[str, Any]:
     # (not only career ones) - kept out of `profile`, which reaches the web-search model.
     background = await user_identity.background(user_id)
     known = memory_context.about_user_text("\n".join(t for t in (identity.text(), background) if t), preferences, recall.texts)
+    # memory: background and preferences, the same on every message (system message);
+    # recalled: what matched this message (the turn context).
     return {"user_id": user_id, "from_number": from_number, "timezone": tz_name, "profile": identity.text(),
             "about_user": known, "memory": user_identity.background_section(background)
-            + user_preferences.prompt_section(preferences) + user_memory.prompt_section(recall)}
+            + user_preferences.prompt_section(preferences), "recalled": user_memory.prompt_section(recall).strip()}
 
 
 async def _run_agent(graph: Any, config: RunnableConfig, content: str) -> AgentReply:
