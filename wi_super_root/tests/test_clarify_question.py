@@ -48,8 +48,18 @@ def _raw(kind="family trip", complexity="multi_step", urgent=False, known=(), mi
                        "answers_wis_questions": answers, "known": list(known), "missing": list(missing)})
 
 
-def _known(fact, quote, source="user"):
-    return {"fact": fact, "quote": quote, "source": source}
+def _known(fact, quote, source="user", says=""):
+    return {"fact": fact, "quote": quote, "source": source, "says": says}
+
+
+def test_what_i_know_is_said_in_a_few_words_not_their_sentence_back():
+    # Live run, 2026-12-31: "vegetarian: I'm vegetarian, by the way." read badly.
+    check = clarify_question.parse(
+        _raw("dinner ideas", "simple", known=[_known("diet", "I'm vegetarian, by the way", says="vegetarian"),
+                                              _known("city", "Pune")], missing=()),
+        "I'm vegetarian, by the way. Dinner ideas in Pune?", "")
+    assert check.shown_block() == "*What I know about you:* vegetarian; city: Pune"
+    assert "diet: I'm vegetarian, by the way" in check.details_note()      # the answer still gets their words
 
 
 # --- code decides what to ask -------------------------------------------------
