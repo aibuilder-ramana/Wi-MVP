@@ -170,7 +170,8 @@ async def test_research_searches_exa_and_answers_from_the_sources(flow):
     assert flow["searched"] == [("q1", "IN"), ("q2", "IN")]
     system, prompt = flow["written"][0]
     assert "from Bangalore; 8 people" in system and "Today is" in system
-    assert "[1] Post 1, 2025-12-01\nstory 1" in prompt and "[2] Post 2" in prompt
+    assert "[1] (2025-12-01)\n<<untrusted web page" in prompt and "Post 1\nstory 1\n<<end of untrusted web page>>" in prompt
+    assert "[2]" in prompt and "Post 2" in prompt
     assert text.endswith("*Sources*\n[1] Post 1\nhttps://example.com/1\n[2] Post 2\nhttps://example.com/2")
     assert flow["fallback"] == []
 
