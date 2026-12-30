@@ -15,7 +15,8 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useChatStore } from "@/components/wi/ChatStore";
 import { Suspense, useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { ArrowUpIcon, CheckIcon, ChevronLeftIcon, Spinner, cn } from "@/components/ui";
+import { ArrowUpIcon, ChatMarkdown, CheckIcon, ChevronLeftIcon, Spinner, cn } from "@/components/ui";
+import { AskedLine, ClarifyPanel } from "@/components/wi/ClarifyPanel";
 import { buttonGhost, buttonPrimary, buttonSecondary } from "@/components/wi/parts";
 import { useShellTitle } from "@/components/wi/ShellTitle";
 import { ApiError } from "@/lib/api/client";
@@ -327,6 +328,13 @@ function ExpertChat({ chatId, expert = "", book }: {
   const hasBooking = messages.some((m) => m.kind === "system" && m.meta.event === "booked");
   const canBook = (!!chatId || !!expertId) && profile.offerings.length > 0;
   const profileHref = profile.slug ? expertProfileHref(profile.slug) : null;
+  // The assistant gave its answer (or its 10th message): free text closes and the user
+  // books a call to continue (owner, 2026-12-30). Booked: they can write again.
+  const closed = messages.some((m) => m.kind === "system" && m.meta.event === "twin_done") && !hasBooking;
+  // Its clarifying questions, asked above the message box until answered (the way Wi asks).
+  const last = messages[messages.length - 1];
+  const asking = !closed && !waiting && last && last.sender === "twin" && last.status === "done"
+    && last.meta.questions?.length ? last : undefined;
 
   return (
     <div className="flex min-h-0 flex-1">
@@ -341,6 +349,8 @@ function ExpertChat({ chatId, expert = "", book }: {
                     key={m.client_id ?? m.id}
                     message={m}
                     first={first}
+                    asking={m === asking}
+                    onBook={canBook && !hasBooking && !closed ? () => setView("length") : undefined}
                     onPick={(option) => {
                       setPick({ message: m, option });
                       setView("pay");
@@ -361,32 +371,51 @@ function ExpertChat({ chatId, expert = "", book }: {
               </div>
             </div>
             <div className="sticky bottom-0 bg-surface-card px-4 pb-4 pt-2 sm:px-6">
-              <form
-                onSubmit={submit}
-                className="mx-auto flex max-w-[680px] items-end gap-2 rounded-[20px] border border-border-control bg-surface-card py-2 pl-4 pr-2.5 focus-within:border-text-muted"
-              >
-                <label htmlFor="expert-message" className="sr-only">
-                  Message {first}
-                </label>
-                <textarea
-                  id="expert-message"
-                  rows={chatId ? 1 : 2}
-                  value={draft}
-                  onChange={(e) => setDraft(e.target.value)}
-                  onKeyDown={onKeyDown}
-                  placeholder={chatId ? `Message ${first}` : `Ask ${first} your question`}
-                  maxLength={4000}
-                  className="max-h-48 min-h-9 flex-1 resize-none bg-transparent py-1.5 text-base leading-[22px] text-ink outline-none [field-sizing:content] placeholder:text-text-muted sm:text-[15px]"
-                />
-                <button
-                  type="submit"
-                  aria-label="Send"
-                  disabled={!draft.trim() || sending}
-                  className="flex size-[34px] shrink-0 items-center justify-center rounded-pill bg-brand-blue text-white hover:bg-brand-blue-hover disabled:bg-surface-sunk disabled:text-text-muted"
+              {closed ? (
+                <div className="mx-auto flex max-w-[680px] flex-col items-center gap-2.5 rounded-[20px] border border-border-control bg-surface-card px-4 py-4 text-center">
+                  <p className="m-0 text-[15px] leading-6 text-ink">To go further with your own situation, book a call with {first}.</p>
+                  {canBook && (
+                    <button type="button" onClick={() => setView("length")} className={cn(buttonPrimary, "rounded-pill")}>
+                      Book a call
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <>
+                  {asking?.meta.questions && (
+                    <div className="mx-auto flex max-w-[680px] flex-col">
+                      <ClarifyPanel key={asking.id} questions={asking.meta.questions} disabled={sending} who={first}
+                                    onSubmit={(text) => void send(text)} />
+                    </div>
+                  )}
+                <form
+                  onSubmit={submit}
+                  className="mx-auto flex max-w-[680px] items-end gap-2 rounded-[20px] border border-border-control bg-surface-card py-2 pl-4 pr-2.5 focus-within:border-text-muted"
                 >
-                  <ArrowUpIcon size={16} strokeWidth={2.4} />
-                </button>
-              </form>
+                  <label htmlFor="expert-message" className="sr-only">
+                    Message {first}
+                  </label>
+                  <textarea
+                    id="expert-message"
+                    rows={chatId ? 1 : 2}
+                    value={draft}
+                    onChange={(e) => setDraft(e.target.value)}
+                    onKeyDown={onKeyDown}
+                    placeholder={chatId ? `Message ${first}` : `Ask ${first} your question`}
+                    maxLength={4000}
+                    className="max-h-48 min-h-9 flex-1 resize-none bg-transparent py-1.5 text-base leading-[22px] text-ink outline-none [field-sizing:content] placeholder:text-text-muted sm:text-[15px]"
+                  />
+                  <button
+                    type="submit"
+                    aria-label="Send"
+                    disabled={!draft.trim() || sending}
+                    className="flex size-[34px] shrink-0 items-center justify-center rounded-pill bg-brand-blue text-white hover:bg-brand-blue-hover disabled:bg-surface-sunk disabled:text-text-muted"
+                  >
+                    <ArrowUpIcon size={16} strokeWidth={2.4} />
+                  </button>
+                </form>
+                </>
+              )}
               <p className="m-0 mx-auto mt-2 max-w-[680px] text-center text-xs text-text-muted">{first} reads this chat before your call.</p>
             </div>
           </>
@@ -528,7 +557,9 @@ function NewChatIntro({ profile, href, canBook, onBook }: { profile: ExpertProfi
   );
 }
 
-function MessageRow({ message: m, first, onPick }: { message: ChatMessage; first: string; onPick: (o: SlotOption) => void }) {
+function MessageRow({ message: m, first, asking, onBook, onPick }: {
+  message: ChatMessage; first: string; asking: boolean; onBook?: () => void; onPick: (o: SlotOption) => void;
+}) {
   if (m.sender === "user") {
     return (
       <div className={cn("max-w-[80%] self-end whitespace-pre-wrap break-words rounded-xl bg-surface-subtle px-3.5 py-2.5 text-sm leading-[21px]", m.status === "pending" && "opacity-70")}>
@@ -549,7 +580,21 @@ function MessageRow({ message: m, first, onPick }: { message: ChatMessage; first
   return (
     <div className="flex flex-col gap-1.5">
       <span className="text-xs text-text-muted">{first}</span>
-      {m.body && <p className="answer m-0 whitespace-pre-wrap">{m.body}</p>}
+      {m.kind === "slots" ? (
+        m.body && <p className="answer m-0 whitespace-pre-wrap">{m.body}</p>
+      ) : m.meta.questions?.length ? (
+        <>
+          {m.meta.lead && <ChatMarkdown text={m.meta.lead} className="answer text-ink" />}
+          <AskedLine questions={m.meta.questions} waiting={asking} who={first} />
+        </>
+      ) : (
+        m.body && <ChatMarkdown text={m.body} className="answer text-ink" />
+      )}
+      {m.sender === "twin" && m.meta.offer_one_to_one && onBook && (
+        <button type="button" onClick={onBook} className={cn(buttonPrimary, "mt-1 self-start rounded-pill")}>
+          Book a call
+        </button>
+      )}
       {m.kind === "slots" && !!m.meta.options?.length && (
         <SlotsCard options={m.meta.options} picked={m.meta.picked ?? null} onPick={onPick} />
       )}

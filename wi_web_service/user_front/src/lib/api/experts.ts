@@ -35,7 +35,13 @@ export type ChatMessage = {
   sender: "user" | "twin" | "expert" | "system";
   kind: "text" | "system" | "slots";
   body: string;
-  meta: { options?: SlotOption[]; picked?: string | null; duration?: number; event?: string; [key: string]: unknown };
+  meta: {
+    options?: SlotOption[]; picked?: string | null; duration?: number; event?: string;
+    // The expert's assistant: clarifying questions (asked above the message box), the
+    // text before them, and the "Book a call" offer on its answer.
+    questions?: { ask: string; options: string[] }[]; lead?: string; offer_one_to_one?: boolean;
+    [key: string]: unknown;
+  };
   status: "done" | "pending" | "failed";
   created_at: string;
   mine: boolean;

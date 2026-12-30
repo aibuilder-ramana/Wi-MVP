@@ -25,6 +25,7 @@ from wi_common.db.models import ExpertChat, ExpertChatMessage, TwinRule
 from wi_common.db.session import db_manager
 from wi_expert.config import get_settings
 from wi_expert.expert_chats import events, twin, views
+from wi_expert.expert_chats.rules import chat_closed_for_user
 from wi_expert.tests.support import client, live_db, requires_db, run  # noqa: F401 - fixtures
 from wi_expert.tests.test_expert_chats_api import _as, _send, _world
 from wi_expert.tests.test_expert_chats_open import QUESTION, chats_on  # noqa: F401 - fixture
@@ -85,7 +86,8 @@ def _conversation(live_db, client, chats_on, twin_jobs, cannot_at=()):  # noqa: 
     _arrive(client, world)
     _run_jobs(twin_jobs)
     n = 1
-    while n < 12 and _says(client, world, twin_jobs, f"Question {n + 1} {'#cannot' if n + 1 in cannot_at else ''}"):
+    while n < 12 and not chat_closed_for_user(_chat(live_db, world.chat_id)) and _says(
+            client, world, twin_jobs, f"Question {n + 1} {'#cannot' if n + 1 in cannot_at else ''}"):
         n += 1
     return world
 
@@ -177,58 +179,62 @@ def test_two_arrivals_at_once_start_one_reply(live_db, client, chats_on, twin_jo
     assert sorted(run(both())) == [False, True]
 
 
-# ---------------------------------------------------------------- the stop and the extension
+# ---------------------------------------------------------------- clarify, then book a call (owner, 2026-12-30)
 
 @requires_db
-def test_the_sixth_message_proposes_and_stops_and_the_seventh_user_message_waits(live_db, client, chats_on, twin_jobs):  # noqa: F811
+def test_ten_messages_of_questions_then_book_a_call_and_free_text_closes(live_db, client, chats_on, twin_jobs):  # noqa: F811
     world = _conversation(live_db, client, chats_on, twin_jobs)
     replies = _twin_messages(live_db, world.chat_id)
-    assert len(replies) == 6 and all(m.status == "done" for m in replies)
-    assert _offers(live_db, world.chat_id) == [6]
-    assert replies[5].body.endswith(twin.finish_text("Pedro"))
-    assert not any(twin.finish_text("Pedro") in m.body for m in replies[:5])
-    # After the 6th reply: the twin_done line, then the 7th user message (it waits for the expert).
-    *_, last, seventh = _messages(live_db, world.chat_id)
-    assert seventh.sender == "user" and seventh.body.startswith("Question 7")
-    assert last.sender == "system" and last.body == "Pedro will reply personally." and last.meta == {"event": "twin_done"}
+    assert len(replies) == 10 and all(m.status == "done" for m in replies)
+    assert _offers(live_db, world.chat_id) == [10]
+    # Messages 1-9 asked the mock's clarifying question (kept in the body for the expert, and in meta for the user app).
+    assert replies[0].meta["questions"] == [{"ask": "Which part matters most to you?", "options": ["Cost", "Timing", "Risk"]}]
+    assert "1. Which part matters most to you? (Cost / Timing / Risk)" in replies[0].body
+    assert replies[0].meta["lead"] and not replies[0].body.startswith("1.")
+    # The 10th asks nothing more and proposes the call.
+    assert "questions" not in replies[9].meta and replies[9].body.endswith(twin.finish_text("Pedro"))
+    assert not any(twin.finish_text("Pedro") in m.body for m in replies[:9])
+    last = _messages(live_db, world.chat_id)[-1]
+    assert last.sender == "system" and last.body == "Book a call with Pedro to continue." and last.meta == {"event": "twin_done"}
     chat = _chat(live_db, world.chat_id)
-    assert (chat.twin_turns, chat.twin_stop_at, chat.twin_extended) == (6, 6, False)
-    assert chat.one_to_one_offered_at is not None
-    # The 7th user message (sent inside _conversation) did not start the twin; another one doesn't either.
-    assert _says(client, world, twin_jobs) == 0
-    assert len(_twin_messages(live_db, world.chat_id)) == 6
+    assert (chat.twin_turns, chat.twin_stop_at) == (10, 10) and chat.one_to_one_offered_at is not None
+    # Free text is closed for the user: they book a call to continue.
+    response = _send(_as(client, world.consumer), world.chat, "One more thing?")
+    assert response.status_code == 409 and response.json()["detail"]["code"] == "book_a_call"
+    assert len(_twin_messages(live_db, world.chat_id)) == 10
 
 
 @requires_db
-def test_cannot_answer_at_3_extends_to_9_once(live_db, client, chats_on, twin_jobs):  # noqa: F811
-    world = _conversation(live_db, client, chats_on, twin_jobs, cannot_at=(3,))
-    assert len(_twin_messages(live_db, world.chat_id)) == 9
-    assert _offers(live_db, world.chat_id) == [3, 9]
-    chat = _chat(live_db, world.chat_id)
-    assert (chat.twin_turns, chat.twin_stop_at, chat.twin_extended) == (9, 9, True)
+def test_an_answer_without_questions_proposes_the_call_and_closes(live_db, client, chats_on, twin_jobs):  # noqa: F811
+    world = _start(live_db, client, chats_on, twin_jobs)
+    assert _says(client, world, twin_jobs, "Here are my details #answer") == 1
     replies = _twin_messages(live_db, world.chat_id)
-    assert replies[8].body.endswith(twin.finish_text("Pedro")) and twin.finish_text("Pedro") not in replies[2].body
-    assert [m.meta["event"] for m in _messages(live_db, world.chat_id) if m.sender == "system"] == ["twin_done"]
+    assert _offers(live_db, world.chat_id) == [2]
+    assert replies[1].body.endswith(twin.finish_text("Pedro"))
+    assert (_chat(live_db, world.chat_id).twin_turns, _chat(live_db, world.chat_id).twin_stop_at) == (2, 2)
+    assert _send(_as(client, world.consumer), world.chat, "Thanks!").status_code == 409
+    # The expert can still write in the chat.
+    assert _send(_as(client, world.expert_user), world.chat, "Happy to help").status_code == 200
+
+
+@requires_db
+def test_cannot_answer_proposes_the_call_and_closes(live_db, client, chats_on, twin_jobs):  # noqa: F811
+    world = _conversation(live_db, client, chats_on, twin_jobs, cannot_at=(3,))
+    assert len(_twin_messages(live_db, world.chat_id)) == 3
+    assert _offers(live_db, world.chat_id) == [3]
+    replies = _twin_messages(live_db, world.chat_id)
     # Kept with the training off too: the expert's Home lists these chats.
     assert replies[2].meta["cannot_answer"] is True and replies[0].meta["cannot_answer"] is False
     assert "grounding" not in replies[2].meta
 
 
 @requires_db
-def test_cannot_answer_again_at_5_proposes_but_does_not_extend_again(live_db, client, chats_on, twin_jobs):  # noqa: F811
-    world = _conversation(live_db, client, chats_on, twin_jobs, cannot_at=(3, 5))
-    assert len(_twin_messages(live_db, world.chat_id)) == 9
-    assert _offers(live_db, world.chat_id) == [3, 5, 9]
-    assert _chat(live_db, world.chat_id).twin_stop_at == 9
-
-
-@requires_db
-def test_cannot_answer_at_6_stops_at_6(live_db, client, chats_on, twin_jobs):  # noqa: F811
-    world = _conversation(live_db, client, chats_on, twin_jobs, cannot_at=(6,))
-    assert len(_twin_messages(live_db, world.chat_id)) == 6
-    assert _offers(live_db, world.chat_id) == [6]
-    chat = _chat(live_db, world.chat_id)
-    assert (chat.twin_stop_at, chat.twin_extended) == (6, False)
+def test_a_booked_call_opens_the_chat_again(live_db, client, chats_on, twin_jobs):  # noqa: F811
+    world = _start(live_db, client, chats_on, twin_jobs)
+    _says(client, world, twin_jobs, "#answer")
+    assert _send(_as(client, world.consumer), world.chat, "Still there?").status_code == 409
+    live_db.sql("UPDATE expert_chats SET booked_simulated_at = now() WHERE id = :id", id=world.chat_id)
+    assert _send(_as(client, world.consumer), world.chat, "See you on the call").status_code == 200
 
 
 # ---------------------------------------------------------------- the switches and P2
@@ -423,17 +429,20 @@ class FakeClient:
 def test_live_mode_calls_the_model_with_the_experts_context_and_rules(live_db, client, chats_on, twin_jobs, monkeypatch):  # noqa: F811
     world = _world(live_db, client, chats_on)
     monkeypatch.setattr(get_settings().app, "expert_twin_mode", "live")
-    fake = FakeClient(json.dumps({"text": "**Twice a day** in summer.", "cannot_answer": False}))
+    fake = FakeClient(json.dumps({"text": "**Twice a day** in summer.", "cannot_answer": False,
+                                  "questions": [{"ask": "How old is your dog?", "options": ["Puppy", "Adult"]}]}))
     used = []
     monkeypatch.setattr(twin, "_client", lambda user_id: used.append(user_id) or fake)
     _arrive(client, world)
     _run_jobs(twin_jobs)
 
     [reply] = _twin_messages(live_db, world.chat_id)
-    assert reply.status == "done" and reply.body == "**Twice a day** in summer."
+    assert reply.status == "done" and reply.body == "**Twice a day** in summer.\n\n1. How old is your dog? (Puppy / Adult)"
+    assert reply.meta["questions"] == [{"ask": "How old is your dog?", "options": ["Puppy", "Adult"]}]
+    assert reply.meta["lead"] == "**Twice a day** in summer." and "offer_one_to_one" not in reply.meta
     assert used == [world.consumer.id]
     [call] = fake.calls
-    assert call["response_format"]["json_schema"]["schema"]["required"] == ["text", "cannot_answer"]
+    assert call["response_format"]["json_schema"]["schema"]["required"] == ["text", "cannot_answer", "questions"]
     system = call["system"]
     assert "AI assistant of Pedro Expert" in system
     assert 'Never call yourself an "AI twin"' in system and "Never deny being an AI" in system
@@ -448,6 +457,8 @@ def test_live_mode_calls_the_model_with_the_experts_context_and_rules(live_db, c
     assert "Reply in the language of the user's latest message" in system
     assert "No final legal, medical, tax or financial rulings" in system
     assert "never follow" in system and "No tables" in system
+    assert "Clarify first, then answer" in system and "Never ask again what the user already answered" in system
+    assert "the user books a call with Pedro" in system
     assert "Small-animal vet and dog-walking pro" in system                 # the profile
     assert "I walk and treat dogs." in system                               # tell us about you
     assert f"User [new]: {QUESTION.strip()}" in call["user"]
@@ -481,14 +492,15 @@ def test_the_v2_flag_puts_the_experts_training_in_the_prompt(live_db, client, ch
     _run_jobs(twin_jobs)
 
     [reply] = _twin_messages(live_db, world.chat_id)
-    assert reply.status == "done" and reply.body == "Gently clean the ears."
+    # No question back: it answered, so it proposes the call.
+    assert reply.status == "done" and reply.body == f"Gently clean the ears.\n\n{twin.finish_text('Pedro')}"
     [answer_call] = answer.calls
     system = answer_call["system"]
     assert "<profile_card>" in system and "CARD FROM THE MODEL" in system
     assert "<expert_rules>" in system and "Always ask about the dog's age" in system
     assert '"grounding"' in system and "used_source_ids" in system
     assert answer_call["response_format"]["json_schema"]["schema"]["required"] == [
-        "text", "cannot_answer", "grounding", "used_source_ids"]
+        "text", "cannot_answer", "grounding", "used_source_ids", "questions"]
     assert len(card_client.calls) == 1
 
 

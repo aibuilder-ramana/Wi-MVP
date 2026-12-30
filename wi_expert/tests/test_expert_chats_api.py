@@ -600,7 +600,7 @@ def test_the_expert_sends_as_the_expert_and_the_twin_steps_back_p2(live_db, clie
 @requires_db
 @pytest.mark.parametrize("sql", [
     "UPDATE expert_chats SET twin_enabled = false",                       # already off by hand
-    "UPDATE expert_chats SET twin_turns = 6",                             # the twin already used its messages
+    "UPDATE expert_chats SET twin_turns = twin_stop_at",                             # the twin already used its messages
 ])
 def test_p2_does_nothing_when_the_twin_is_already_out(live_db, client, chats_on, sql):  # noqa: F811
     world = _world(live_db, client, chats_on)
@@ -832,7 +832,7 @@ def test_only_the_expert_of_the_chat_switches_its_twin(live_db, client, chats_on
 @requires_db
 @pytest.mark.parametrize("sql", [
     "UPDATE expert_twins SET enabled = false",        # the global pause is on: the chat switch changes nothing visible
-    "UPDATE expert_chats SET twin_turns = 6",         # the twin already used its messages
+    "UPDATE expert_chats SET twin_turns = twin_stop_at",         # the twin already used its messages
 ])
 def test_a_switch_that_changes_nothing_for_the_user_writes_no_line(live_db, client, chats_on, sql):  # noqa: F811
     world = _world(live_db, client, chats_on)
@@ -857,7 +857,7 @@ def test_the_global_pause_and_resume_touch_every_chat(live_db, client, chats_on,
     world = _world(live_db, client, chats_on)
     chats = _chats_of_pedro(live_db, client, chats_on, world, 3)
     live_db.sql("UPDATE expert_chats SET twin_enabled = false WHERE id = :id", id=chats[2])   # one already paused by hand
-    live_db.sql("UPDATE expert_chats SET twin_turns = 6 WHERE id = :id", id=chats[1])         # one where the twin is done
+    live_db.sql("UPDATE expert_chats SET twin_turns = twin_stop_at WHERE id = :id", id=chats[1])         # one where the twin is done
     seen = []
 
     async def spy(chat, message):

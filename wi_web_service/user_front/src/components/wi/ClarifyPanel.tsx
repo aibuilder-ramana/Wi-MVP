@@ -45,14 +45,14 @@ export function answersText(questions: Question[], answers: string[]): string {
 }
 
 /** In the chat: what Wi asked, as a short line (answered or not). */
-export function AskedLine({ questions, waiting }: { questions: Question[]; waiting: boolean }) {
+export function AskedLine({ questions, waiting, who = "Wi" }: { questions: Question[]; waiting: boolean; who?: string }) {
   const [open, setOpen] = useState(false);
   const count = questions.length === 1 ? "a question" : `${questions.length} questions`;
   return (
     <div className="flex max-w-[560px] flex-col gap-2">
       <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open}
               className="flex items-center gap-1.5 self-start rounded-md text-left text-[15px] leading-6 text-ink hover:text-text-secondary">
-        {waiting ? "Tell Wi a little more to tailor the answer — answer below." : `Wi asked ${count}.`}
+        {waiting ? `Tell ${who} a little more to tailor the answer — answer below.` : `${who} asked ${count}.`}
         <ChevronDownIcon size={15} className={cn("shrink-0 text-text-muted transition-transform", open && "rotate-180")} />
       </button>
       {open && (
@@ -65,8 +65,8 @@ export function AskedLine({ questions, waiting }: { questions: Question[]; waiti
 }
 
 /** Above the message box: one question at a time. */
-export function ClarifyPanel({ questions, disabled, onSubmit, onSkip }: {
-  questions: Question[]; disabled: boolean; onSubmit: (text: string) => void; onSkip?: () => void;
+export function ClarifyPanel({ questions, disabled, onSubmit, onSkip, who = "Wi" }: {
+  questions: Question[]; disabled: boolean; onSubmit: (text: string) => void; onSkip?: () => void; who?: string;
 }) {
   const [at, setAt] = useState(0);
   // Per question: the choices picked (any number, in the order shown) and what they typed.
@@ -106,13 +106,13 @@ export function ClarifyPanel({ questions, disabled, onSubmit, onSkip }: {
     return (
       <button type="button" onClick={() => setHidden(false)}
               className="mb-2 flex h-9 items-center gap-2 self-start rounded-pill border border-border-control bg-surface-card px-3.5 text-[13px] font-medium text-ink shadow-card hover:bg-surface-subtle">
-        Answer Wi&apos;s questions{answered ? ` · ${answered} of ${questions.length} answered` : ""}
+        Answer {who}&apos;s questions{answered ? ` · ${answered} of ${questions.length} answered` : ""}
       </button>
     );
   }
 
   return (
-    <section aria-label="Wi's questions"
+    <section aria-label={`${who}'s questions`}
              className="mb-2 flex max-h-[min(60dvh,460px)] flex-col overflow-hidden rounded-[18px] border border-border-control bg-surface-card shadow-card">
       <header className="flex items-center gap-2 border-b border-border-subtle px-4 py-2.5">
         <span className="shrink-0 text-[13px] font-medium text-ink">Tell me a little more</span>

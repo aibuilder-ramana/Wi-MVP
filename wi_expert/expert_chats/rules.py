@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
 
-from wi_common.db.models.expert_chat import TWIN_TURNS, ExpertChat, ExpertChatMessage, ExpertTwin
+from wi_common.db.models.expert_chat import ExpertChat, ExpertChatMessage, ExpertTwin
 
 Tick = Literal["sent", "delivered", "read_ai", "read_human"]
 Side = Literal["user", "expert"]
@@ -23,36 +23,32 @@ def twin_effective(chat: ExpertChat, twin: ExpertTwin) -> bool:
 class TwinMessagePlan:
     """What to do after the twin's message number `n` is saved."""
 
-    # Mark the message meta.offer_one_to_one (the "Book a consultation" button).
+    # Mark the message meta.offer_one_to_one (the "Book a call" button).
     offer_one_to_one: bool
     # The twin's last message in this chat: the server appends the fixed
-    # one-to-one proposal and a `twin_done` system message
-    # ("{First name} will reply personally.").
+    # one-to-one proposal and a `twin_done` system message, and the user's
+    # message box closes (chat_closed_for_user) until a call is booked.
     finish: bool
     twin_stop_at: int
-    twin_extended: bool
 
 
-def plan_twin_message(*, n: int, twin_stop_at: int, twin_extended: bool, cannot_answer: bool) -> TwinMessagePlan:
+def plan_twin_message(*, n: int, twin_stop_at: int, asks_questions: bool, cannot_answer: bool) -> TwinMessagePlan:
     """Decide the effects of the twin's message `n` (1-based: twin_turns after
-    counting it). `cannot_answer`: the model flagged that it could not answer
-    well and proposes the one-to-one.
+    counting it). Owner, 2026-12-30: the twin clarifies first; the chat moves
+    to "Book a call" (and free text closes) when
 
-    - Flagged before the initial budget is used up, and not extended yet: the
-      chat gets TWIN_TURNS more messages (stop at n + 6), once.
-    - Flagged otherwise: it proposes the one-to-one, nothing is extended.
-    - Reaching twin_stop_at: the last message always proposes and finishes.
+    - the reply asks no more clarifying questions (it gave its answer),
+    - the model flagged it can't answer well here (`cannot_answer`), or
+    - this is the twin's last message (twin_stop_at, TWIN_TURNS for new chats).
     """
-    if cannot_answer and n < TWIN_TURNS and not twin_extended:
-        twin_stop_at = n + TWIN_TURNS
-        twin_extended = True
-    finish = n >= twin_stop_at
-    return TwinMessagePlan(
-        offer_one_to_one=cannot_answer or finish,
-        finish=finish,
-        twin_stop_at=twin_stop_at,
-        twin_extended=twin_extended,
-    )
+    finish = n >= twin_stop_at or not asks_questions or cannot_answer
+    return TwinMessagePlan(offer_one_to_one=finish, finish=finish, twin_stop_at=n if finish else twin_stop_at)
+
+
+def chat_closed_for_user(chat: ExpertChat) -> bool:
+    """The twin said its last message and no call is booked: the user books a
+    call to continue (owner, 2026-12-30), the message box is closed."""
+    return 0 < chat.twin_turns >= chat.twin_stop_at and chat.booked_simulated_at is None
 
 
 def _reached(mark: datetime | None, created_at: datetime) -> bool:
