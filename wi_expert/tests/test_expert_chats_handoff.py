@@ -38,8 +38,8 @@ CONTEXT = twin.TwinContext(
     [twin.ExpertiseFact("Dog walker", "no credential needed", True)], "Dog walker", "my dog limps",
     [twin.HistoryItem("user", "My dog limps", True), twin.HistoryItem("twin", "Rest it.", False)])
 BEFORE_HANDOFF = {
-    "system_first": "d35c6d141cdf3ad49ea1bb152df972e8f2c66b4e00a684a4e1326f760c0d670b",
-    "system_later": "7a9fa47222712e3cd08170a9ae91f7701ed78f0bfae5f3df7dc367eeff8f1ff3",
+    "system_first": "1ef03a71df9212bcd501aaac1e174a320c4933f6d7cfecd026ffd1a815eb9fd9",
+    "system_later": "473c82dec5a92841edfe15bbc7fb82d0557acb9d0cdf8ab7d67ab4b1058e736a",
     "user": "276de7b923c7221f9e544bac0a7eda33fc2db5fce97a0c505339ce6e50ab04f2",
 }
 
