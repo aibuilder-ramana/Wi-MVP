@@ -159,7 +159,9 @@ CASES: list[EvalCase] = [
         # Owner, 2026-12-31: when memory saves on its own, the next reply says so once with [Undo].
         # Mention a fact, wait 20+ minutes, send anything; the reply ends with "I also remembered: ..."
         # and an Undo button. Tap Undo, then ask "what do you remember about me".
-        Turn("I'm vegetarian, by the way. Any dinner ideas for tonight?", expect_any_of=["get_answer"]),
+        # A fact said in passing ("vegetarian" is saved by the agent's remember tool at once, live run 2026-12-31).
+        Turn("We're moving to Pune in March for my wife's new job. Which areas are good for families?",
+             expect_any_of=["get_answer"]),
         Turn("Thanks", expect_any_of=[]),
     ]),
     EvalCase("an_old_chat_is_found_by_its_words", [
