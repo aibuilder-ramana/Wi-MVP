@@ -94,9 +94,12 @@ export function ExpertPage({ id, address, data }: { id: string; address: string;
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the session is known
   }, [owner]);
 
+  // The copy buttons show and copy the askwi.ai address (owner, 2026-12-30).
+  const shareLink = data.slug ? `https://askwi.ai/@${data.slug}` : url;
+  const shown = shareLink.replace(/^https?:\/\//, "");
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(url);
+      await navigator.clipboard.writeText(shareLink);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1800);
     } catch { /* the address bar still has it */ }
@@ -104,7 +107,7 @@ export function ExpertPage({ id, address, data }: { id: string; address: string;
 
   const copyButton = (
     <button type="button" onClick={() => void copy()} className={primaryButton}>
-      {copied ? <><CheckIcon size={16} />Link copied</> : <><LinkIcon size={16} />Copy link</>}
+      {copied ? <><CheckIcon size={16} />Link copied</> : <><LinkIcon size={16} /><span className="truncate">{shown || "Copy link"}</span></>}
     </button>
   );
   const actions = own ? copyButton : (
