@@ -507,7 +507,7 @@ async def test_the_router_reads_the_web_chats_own_words(monkeypatch):
     read = []
 
     async def waiting(user_id):
-        return []
+        return [SimpleNamespace(timed_out=False)]          # one waiting item
 
     async def thread(graph_, thread_id):
         read.append(thread_id)
@@ -517,6 +517,7 @@ async def test_the_router_reads_the_web_chats_own_words(monkeypatch):
         return confirm.NEW
 
     monkeypatch.setattr(graph_module.pending, "candidates", waiting)
+    monkeypatch.setattr(graph_module.pending, "as_items", lambda found: list(found))
     monkeypatch.setattr(graph_module.memory_context, "load_thread", thread)
     monkeypatch.setattr(graph_module.router, "decide", decide)
     chat = uuid.uuid4()
@@ -524,6 +525,21 @@ async def test_the_router_reads_the_web_chats_own_words(monkeypatch):
         await graph_module._route(None, USER, "1. arts")
     await graph_module._route(None, USER, "1. arts")
     assert read == [threads.web_thread(chat), str(USER)]
+
+
+async def test_nothing_waiting_goes_straight_to_the_agent_without_the_router(monkeypatch):
+    # Owner, 2026-12-30: "retry the above prompt" with nothing waiting isn't a reply - it goes
+    # to the agent as a message, which has the conversation to know what "above" is.
+    async def waiting(user_id):
+        return []
+
+    async def decide(message, recent, items, *, user_id):
+        raise AssertionError("the router is not asked when nothing is waiting")
+
+    monkeypatch.setattr(graph_module.pending, "candidates", waiting)
+    monkeypatch.setattr(graph_module.router, "decide", decide)
+    decision, items = await graph_module._route(None, USER, "retry the above prompt")
+    assert decision.decision == "new" and items == []
 
 
 async def test_changing_a_draft_closes_the_old_one_after_the_agent_drafts_again(agent, monkeypatch):
