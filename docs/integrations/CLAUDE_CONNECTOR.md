@@ -99,6 +99,10 @@ domain, set `MCP_PUBLIC_URL=https://mcp.getwi.app`; connected users connect agai
   needed" from 2026-12-29). Every request without a token gets a 401 that points at
   `/.well-known/oauth-protected-resource/chatgpt/mcp`, so ChatGPT shows Wi's sign-in
   and the Allow page as soon as the app is connected. Every tool is `SIGNED_IN_ONLY`.
+- **The number every time** (owner, 2026-12-30). Connecting asks for the WhatsApp number
+  and its code even when the browser is already signed in to Wi, so whatever the
+  assistant publishes goes to the person who proved that number. The code check leaves
+  a 10-minute proof cookie bound to that request and user (`consent.PROOF_COOKIE`).
 - **Build my Wi profile** (owner, 2026-12-30). The Wi card (`wi_menu`) has a button
   that sends `widgets.PROFILE_PROMPT` as the user's message. The assistant calls
   `get_my_wi_profile`, writes a detailed summary and short facts (work, background,
@@ -111,6 +115,7 @@ domain, set `MCP_PUBLIC_URL=https://mcp.getwi.app`; connected users connect agai
 | # | Do | Expect |
 |---|----|--------|
 | 1 | Add the Wi app in ChatGPT (developer mode, `https://beta.getwi.app/chatgpt/mcp`) | Wi's sign-in, then the Allow page, before any tool runs |
+| 1b | Same, in a browser already signed in to Wi | Still asks for the number and WhatsApp code before Allow |
 | 2 | "@Wi" then tap **Build my Wi profile** | The prompt appears as your message; a detailed draft (summary + facts) is shown; nothing is published yet |
 | 3 | Reply "yes" to the draft | `publish_my_wi_profile` runs once; the reply says what was saved and what wasn't |
 | 4 | Reply "no, drop the health part" instead | A revised draft without health; still not published |
