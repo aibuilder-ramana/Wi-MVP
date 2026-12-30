@@ -135,7 +135,7 @@ export default function Connectors() {
                     value={linkedinUrl}
                     onChange={(e) => setLinkedinUrl(e.target.value)}
                     placeholder="linkedin.com/in/your-name"
-                    className="h-11 min-w-[220px] flex-1 rounded-md border border-border-control px-3 text-base text-ink outline-none focus:border-brand-blue sm:h-9 sm:text-sm"
+                    className="h-input min-w-[220px] flex-1 rounded-md border border-border-control px-3 text-base text-ink outline-none focus:border-brand-blue"
                   />
                   <button type="submit" className={buttonPrimary} disabled={!linkedinUrl.trim() || busy === "linkedin"}>
                     {busy === "linkedin" ? "Adding…" : "Add"}

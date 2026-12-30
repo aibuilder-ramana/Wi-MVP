@@ -114,6 +114,9 @@
 @utility h-input {
   height: var(--size-input);
 }
+@utility min-h-input {
+  min-height: var(--size-input);
+}
 @utility min-h-touch {
   min-height: var(--size-touch);
 }

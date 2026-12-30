@@ -203,7 +203,7 @@ export function BookingSheet({ expertId, suggestionId, firstName, headline, ques
                 <label className="flex flex-col gap-1.5">
                   <span className="text-[13px] font-medium text-text-secondary">Note for {first}</span>
                   <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={4} maxLength={4000}
-                            className="resize-none rounded-xl border border-border-control bg-surface-card px-3.5 py-2.5 text-[14px] leading-5 text-ink outline-none focus:border-brand-blue" />
+                            className="resize-none rounded-md border border-border-control bg-surface-card px-3.5 py-2.5 text-base leading-5 text-ink outline-none focus:border-brand-blue" />
                   <span className="caption text-text-muted">{first} sees this note with your booking, to prepare.</span>
                 </label>
 

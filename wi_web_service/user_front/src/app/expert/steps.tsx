@@ -527,12 +527,12 @@ function LinkAdder({ links, onChange, placeholder }: { links: Link[]; onChange: 
   return (
     <>
       <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); add(); }}>
-        <label className="flex h-12 min-w-0 flex-1 items-center gap-2 rounded-xl border border-border-control bg-surface-card px-3.5 focus-within:border-ink">
+        <label className="flex h-input min-w-0 flex-1 items-center gap-2 rounded-md border border-border-control bg-surface-card px-3.5 focus-within:border-ink">
           <GlobeIcon size={16} className="shrink-0 text-text-muted" />
           <input value={adding} onChange={(e) => { setAdding(e.target.value); setError(""); }} placeholder={placeholder}
-                 aria-label="Add a link" className="min-w-0 flex-1 bg-transparent text-[15px] text-ink outline-none placeholder:text-text-muted" />
+                 aria-label="Add a link" className="min-w-0 flex-1 bg-transparent text-base text-ink outline-none placeholder:text-text-muted" />
         </label>
-        <button type="submit" disabled={!adding.trim()} className="inline-flex h-12 items-center gap-1.5 rounded-xl border border-border-control bg-surface-card px-4 text-[15px] font-medium text-ink hover:bg-surface-subtle disabled:text-text-muted">
+        <button type="submit" disabled={!adding.trim()} className="inline-flex h-button items-center gap-1.5 rounded-lg border border-border-control bg-surface-card px-4 text-sm font-semibold text-ink hover:bg-surface-subtle disabled:text-text-muted">
           <PlusIcon size={16} />Add
         </button>
       </form>
@@ -894,12 +894,12 @@ function ExpertiseStep({ expert, onDone }: { expert: Expert; onDone: (e: Expert)
         {!items.length && !error && <Notice tone="info">We couldn&apos;t suggest any yet. Add your own below.</Notice>}
       </div>
       <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); void addOwn(); }}>
-        <label className="flex h-12 min-w-0 flex-1 items-center gap-2 rounded-xl border border-border-control bg-surface-card px-3.5 focus-within:border-ink">
+        <label className="flex h-input min-w-0 flex-1 items-center gap-2 rounded-md border border-border-control bg-surface-card px-3.5 focus-within:border-ink">
           <PlusIcon size={16} className="shrink-0 text-text-muted" />
           <input value={own} maxLength={60} onChange={(e) => { setOwn(e.target.value); setError(""); }} placeholder="Add your own, e.g. Child nutrition"
-                 aria-label="Add an area of expertise" className="min-w-0 flex-1 bg-transparent text-[15px] text-ink outline-none placeholder:text-text-muted" />
+                 aria-label="Add an area of expertise" className="min-w-0 flex-1 bg-transparent text-base text-ink outline-none placeholder:text-text-muted" />
         </label>
-        <button type="submit" disabled={adding || own.trim().length < 2} className="inline-flex h-12 items-center gap-1.5 rounded-xl border border-border-control bg-surface-card px-4 text-[15px] font-medium text-ink hover:bg-surface-subtle disabled:text-text-muted">
+        <button type="submit" disabled={adding || own.trim().length < 2} className="inline-flex h-button items-center gap-1.5 rounded-lg border border-border-control bg-surface-card px-4 text-sm font-semibold text-ink hover:bg-surface-subtle disabled:text-text-muted">
           {adding ? <Spinner size={16} /> : "Add"}
         </button>
       </form>
@@ -1054,7 +1054,7 @@ function Field({ label, value, onChange, autoComplete }: { label: string; value:
     <label className="flex flex-col gap-1.5 text-[13px] font-medium text-text-secondary">
       {label}
       <input value={value} onChange={(e) => onChange(e.target.value)} autoComplete={autoComplete}
-             className="h-12 rounded-xl border border-border-control bg-surface-card px-3.5 text-[15px] font-normal text-ink outline-none focus:border-ink" />
+             className="h-input rounded-md border border-border-control bg-surface-card px-3.5 text-base font-normal text-ink outline-none focus:border-ink" />
     </label>
   );
 }
@@ -1064,7 +1064,7 @@ function Area({ label, value, onChange, rows }: { label: string; value: string; 
     <label className="flex flex-col gap-1.5 text-[13px] font-medium text-text-secondary">
       {label}
       <textarea value={value} onChange={(e) => onChange(e.target.value)} rows={rows}
-                className="resize-y rounded-xl border border-border-control bg-surface-card px-3.5 py-3 text-[15px] font-normal leading-6 text-ink outline-none focus:border-ink" />
+                className="resize-y rounded-md border border-border-control bg-surface-card px-3.5 py-3 text-base font-normal leading-6 text-ink outline-none focus:border-ink" />
     </label>
   );
 }

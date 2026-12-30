@@ -55,7 +55,7 @@ export function WhatsAppGlyph({ size = 18 }: { size?: number }) {
   );
 }
 
-export const control = "h-12 rounded-xl border border-border-control bg-surface-card text-base text-ink outline-none transition-colors focus-within:border-ink focus:border-ink";
+export const control = "h-input rounded-md border border-border-control bg-surface-card text-base text-ink outline-none transition-colors focus-within:border-ink focus:border-ink";
 // Blue = action (the user app's one accent, globals.css "The calm look").
 export const primary = "inline-flex h-button w-full items-center justify-center gap-2 rounded-lg bg-brand-blue px-5 text-sm font-semibold text-white transition-colors hover:bg-brand-blue-hover disabled:cursor-not-allowed disabled:bg-surface-sunk disabled:text-text-muted";
 
@@ -108,7 +108,7 @@ export function PhoneInput({ phone, id, autoFocus, invalid, onEdit }: {
       <input id={id} type="tel" inputMode="tel" autoComplete="tel-national" autoFocus={autoFocus}
              value={phone.number} onChange={(e) => { phone.setNumber(e.target.value); onEdit?.(); }}
              placeholder="98765 43210" aria-invalid={invalid}
-             className="min-w-0 flex-1 bg-transparent px-3.5 text-[15px] tracking-wide text-ink outline-none placeholder:text-text-muted" />
+             className="min-w-0 flex-1 bg-transparent px-3.5 text-base tracking-wide text-ink outline-none placeholder:text-text-muted" />
     </div>
   );
 }

@@ -153,7 +153,7 @@ export function WhatsAppSignUp({ autoFocus = false, onSignedIn }: {
                className="absolute inset-0 opacity-0" />
         {Array.from({ length: CODE_LENGTH }, (_, i) => (
           <span key={i} aria-hidden="true"
-                className={cn("flex h-12 flex-1 items-center justify-center rounded-xl border bg-surface-card text-lg font-semibold text-ink",
+                className={cn("flex h-input flex-1 items-center justify-center rounded-md border bg-surface-card text-lg font-semibold text-ink",
                               error ? "border-danger-text" : i === Math.min(code.length, CODE_LENGTH - 1) && !busy ? "border-ink" : "border-border-control")}>
             {code[i] ?? ""}
           </span>

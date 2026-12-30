@@ -161,7 +161,7 @@ export function ClarifyPanel({ questions, disabled, onSubmit, onSkip, who = "Wi"
             })}
           </ul>
         )}
-        <label className="flex min-h-11 items-center gap-3 rounded-xl border border-border-subtle px-3 focus-within:border-ink sm:min-h-10">
+        <label className="flex min-h-input items-center gap-3 rounded-md border border-border-subtle px-3 focus-within:border-ink">
           <span className="sr-only">Your own answer: {q.ask}</span>
           <input value={typed[at]} placeholder={q.options.length ? "Something else…" : "Your answer"}
                  onChange={(e) => {

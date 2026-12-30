@@ -240,7 +240,7 @@ function Lengths({ chosen, onPick, single }: { chosen: number[]; onPick: (minute
               onSubmit={(e) => { e.preventDefault(); add(); }}>
           <input value={other} inputMode="numeric" maxLength={3} placeholder="Other" aria-label="Other length, in minutes"
                  onChange={(e) => { setOther(e.target.value.replace(/\D/g, "")); setOtherError(""); }}
-                 className="w-14 bg-transparent text-[14px] text-ink outline-none placeholder:text-text-muted" />
+                 className="w-14 bg-transparent text-base text-ink outline-none placeholder:text-text-muted" />
           <span className="text-[13px] text-text-muted">min</span>
           <button type="submit" disabled={!other} className="h-8 rounded-pill px-2.5 text-[13px] font-medium text-brand-blue disabled:text-text-muted">Add</button>
         </form>
@@ -252,7 +252,7 @@ function Lengths({ chosen, onPick, single }: { chosen: number[]; onPick: (minute
 
 function MoneyInput({ currency, minor, onChange, suffix }: { currency: Currency; minor: number; onChange: (minor: number) => void; suffix?: string }) {
   return (
-    <label className="flex h-12 max-w-[280px] items-center gap-2 rounded-xl border border-border-control bg-surface-card px-3.5 focus-within:border-ink">
+    <label className="flex h-input max-w-[280px] items-center gap-2 rounded-md border border-border-control bg-surface-card px-3.5 focus-within:border-ink">
       <span className="text-[16px] font-medium text-text-secondary">{SYMBOL[currency]}</span>
       <input inputMode="numeric" value={minor ? formatAmount(minor / 100, currency) : ""} aria-label="Amount"
              onChange={(e) => onChange(Number(e.target.value.replace(/\D/g, "") || 0) * 100)}

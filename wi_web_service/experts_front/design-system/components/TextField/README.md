@@ -1,6 +1,6 @@
 # TextField
 
-A label, a 50px input and optional helper or error text, stacked with an 8px gap.
+A label, a 40px (`size-input`, same as buttons) input and optional helper or error text, stacked with an 8px gap.
 
 - Label above the field in `label` style; never placeholder-only.
 - Input: `size-input`, `radius-md`, `border-control` border, 16px `ink` text (16px stops mobile zoom).

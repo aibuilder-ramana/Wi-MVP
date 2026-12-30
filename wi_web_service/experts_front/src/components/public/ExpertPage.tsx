@@ -145,13 +145,13 @@ export function ExpertPage({ id, address, data }: { id: string; address: string;
         <div className="flex min-w-0 flex-col lg:col-start-1 lg:row-start-2">
           {/* Ask a question: it opens the chat with them */}
           <Card title={`Ask ${first} a question`} note={own ? "This is your public page, as visitors see it. Ask and Book work for them, not for you." : `${first} replies in the chat on Wi.`}>
-            <form className="flex items-center gap-2 rounded-xl border border-border-control bg-surface-card p-1.5 pl-3.5 focus-within:border-ink"
+            <form className="flex h-input items-center gap-2 rounded-md border border-border-control bg-surface-card p-1 pl-3.5 focus-within:border-ink"
                   onSubmit={(e) => { e.preventDefault(); if (question.trim()) start("chat", question.trim()); }}>
               <input value={question} onChange={(e) => setQuestion(e.target.value)} maxLength={1000}
                      aria-label={`Your question for ${first}`} placeholder={`What would you like to ask ${first}?`}
-                     className="h-9 min-w-0 flex-1 border-0 bg-transparent text-[15px] text-ink outline-none placeholder:text-text-muted" />
+                     className="h-full min-w-0 flex-1 border-0 bg-transparent text-base text-ink outline-none placeholder:text-text-muted" />
               <button type="submit" disabled={own || owner === "unknown" || !question.trim() || busy !== null}
-                      className="inline-flex h-9 shrink-0 items-center rounded-lg bg-brand-blue px-4 text-sm font-medium text-white hover:bg-brand-blue-hover disabled:bg-surface-sunk disabled:text-text-muted">
+                      className="inline-flex h-full shrink-0 items-center rounded-sm bg-brand-blue px-4 text-sm font-medium text-white hover:bg-brand-blue-hover disabled:bg-surface-sunk disabled:text-text-muted">
                 {busy === "chat" ? <Spinner size={15} /> : "Ask"}
               </button>
             </form>

@@ -64,7 +64,7 @@
   --radius-xl: 8px; /* Cards, callouts, selection cards. */
   --radius-pill: 999px; /* Pills: tags, badges, 'Add' buttons, account chips. */
   --size-button: 40px; /* Height of primary and secondary buttons. */
-  --size-input: 50px; /* Height of text inputs. */
+  --size-input: 40px; /* Height of text inputs. */
   --size-touch: 44px; /* Minimum touch target for icon buttons, links and chips. */
   --size-screen: 390px; /* Mobile design width; web screens are designed here first. */
   --size-button-compact: 36px; /* Compact CTA: a shorter button, for in-content actions of lower rank. Hit area extended to size-touch. */
