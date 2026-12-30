@@ -152,7 +152,7 @@ CARD_ESSENTIALS = ("found", "expert_id", "name", "first_name", "title", "why", "
 REPLY_SHAPE = (
     "How to reply: answer their question yourself first, short and structured - a one-line answer, then a few "
     "clear steps or points under short headings if it helps. Then one line: their Wi Expert is on the card above "
-    "(tap Introduce me to start a chat with them; they can book a call there). Don't show the expert again: no name "
+    "(the button opens their chat on Wi, where they can also book a call). Don't show the expert again: no name "
     "card, picture, price or link. If they ask you to introduce them, call introduce_me with this expert_id."
 )
 
@@ -333,7 +333,7 @@ INTRO_FAILED = {
 
 
 def _add_introduce(mcp: MCPServer) -> None:
-    """Introduce me (owner, 2026-12-29): the card's main button. Signed-in only."""
+    """Introduce me (owner, 2026-12-29): when the user asks for it in words. Signed-in only."""
 
     @mcp.tool(annotations=ToolAnnotations(title="Introduce me to this Wi Expert", read_only_hint=False,
                                           destructive_hint=False, idempotent_hint=False, open_world_hint=True),
@@ -342,7 +342,7 @@ def _add_introduce(mcp: MCPServer) -> None:
     async def introduce_me(expert_id: str, intro: str) -> CallToolResult:
         """Introduce the user to a Wi Expert from Wi's card: opens their chat with that expert on Wi, with the
         introduction as their first message, so the expert knows who they are and what they need. Call it only when
-        the user asks to be introduced (or taps Introduce me on the card).
+        the user asks to be introduced.
 
         expert_id: the expert_id from find_wi_expert's result.
         intro: the first message to the expert, written as the user in the first person, 1 to 4 short sentences:

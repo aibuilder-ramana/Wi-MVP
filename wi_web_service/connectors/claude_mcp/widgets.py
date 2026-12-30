@@ -3,7 +3,7 @@ chat (the MCP Apps extension, io.modelcontextprotocol/ui, spec 2026-01-26).
 
     EXPERT_URI    find_wi_expert's card, the same as Wi's WhatsApp expert
                   card (picture, name, title, rating, price) with "Why for
-                  you": [Ask {first name}] [Book a call] [Profile] open
+                  you": one [Chat with {first name}] button opening
                   Wi's expert page (chatting, booking and payment stay on
                   Wi). The card's data comes in the result's _meta, which
                   only the card sees, so the assistant can't redraw it
@@ -329,29 +329,13 @@ _EXPERT_SCRIPT = """
       root.appendChild(why);
     }
     var row = el('div', 'row');
-    // Introduce me (owner, 2026-12-29): starts the chat with the expert, with who they are and what
-    // they need; they book a call there. Not signed in: ChatGPT is asked to do it, which signs them in.
-    var intro = el('button', 'primary', 'Introduce me');
-    intro.onclick = function () {
-      if (!r.expert_id) { Wi.openLink(r.link); return; }
-      intro.disabled = true; intro.textContent = 'Introducing...';
-      Wi.callTool('introduce_me', { expert_id: r.expert_id, intro: r.intro || r.question || ('I would like your help. ' + (r.why || '')) })
-        .then(function (res) {
-          var meta = (res && (res._meta || res.meta)) || {}, card = meta['""" + CARD_KEY + """'] || {};
-          if (Wi.failed(res) || !card.chat_link) throw new Error('not introduced');
-          introduced(card.chat_link, first);
-        })
-        .catch(function () {
-          intro.disabled = false; intro.textContent = 'Introduce me';
-          Wi.say('Introduce me to ' + name + ' on Wi.');
-        });
-    };
-    row.appendChild(intro);
-    if (r.profile_link) {
-      var prof = el('button', null, 'Profile');
-      prof.onclick = function () { Wi.openLink(r.profile_link); };
-      row.appendChild(prof);
-    }
+    // One button (owner, 2026-12-30): the expert's Wi profile, where they chat and book.
+    // Live: a card button calling introduce_me did open the chat, but ChatGPT doesn't hand the
+    // card the result's link, so the card looked broken.
+    // "Chat with {first name}" (owner, 2026-12-30): their Wi page with the chat open.
+    var open = el('button', 'primary', 'Chat with ' + first);
+    open.onclick = function () { Wi.openLink(r.link || r.profile_link); };
+    row.appendChild(open);
     root.appendChild(row);
     root.appendChild(el('p', 'note', 'Chatting, booking and payment happen on Wi.'));
     Wi.resize();
