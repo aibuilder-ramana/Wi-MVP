@@ -37,7 +37,7 @@ def replay(monkeypatch):
     async def newest(user_id):
         return sent.connection
 
-    sent.connection = SimpleNamespace(granted_scopes=[
+    sent.connection = SimpleNamespace(status="ACTIVE", granted_scopes=[
         "https://www.googleapis.com/auth/gmail.readonly", "https://www.googleapis.com/auth/calendar.events"])
     monkeypatch.setattr(api, "current_connection", newest)
     monkeypatch.setattr(api, "_last_human_message", last_question)
@@ -64,7 +64,7 @@ async def test_a_replayed_answer_with_buttons_goes_out_as_one_interactive_messag
 
 
 async def test_partial_consent_confirms_only_granted_permissions(replay):
-    replay.connection = SimpleNamespace(granted_scopes=["https://www.googleapis.com/auth/gmail.send"])
+    replay.connection = SimpleNamespace(status="ACTIVE", granted_scopes=["https://www.googleapis.com/auth/gmail.send"])
     result = await api.google_connected(api.GoogleConnectedRequest(user_id=str(uuid.uuid4())))
     assert result == {"notified": True, "replayed": True}
     assert replay.texts[0] == "Google connected! I can send email."

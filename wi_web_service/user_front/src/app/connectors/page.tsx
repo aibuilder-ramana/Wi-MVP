@@ -75,6 +75,11 @@ export default function Connectors() {
                         : "No Gmail or Calendar permissions enabled."
                       : google?.google_email ? "Reconnect to restore access." : "Connect one Google account."}
                   </span>
+                  {google?.delayed_google_sync?.length ? (
+                    <span className="caption text-text-secondary" role="status">
+                      {google.delayed_google_sync.join(" and ")} sync is delayed. Wi will retry automatically.
+                    </span>
+                  ) : null}
                 </div>
                 <StatusPill status={google?.connected ? "connected" : "off"} />
                 {google?.google_email && (

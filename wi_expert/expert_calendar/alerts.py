@@ -35,7 +35,7 @@ from wi_expert.config import get_settings
 from wi_expert.expert_chats import events, views
 from wi_expert.expert_onboarding.router import fail
 
-from . import google, loader
+from . import google
 from .router import _zone, cancel_for_expert, require_calendar_enabled
 from .schemas import AlertOut, AlertsOut, ResolveIn
 from .setup import v2_expert
@@ -189,10 +189,10 @@ async def _stop_old(expert_id: uuid.UUID, connection: GoogleConnection | None,
 async def _open_channel(expert_id: uuid.UUID, connection: GoogleConnection, address: str) -> bool:
     channel_id, token = str(uuid.uuid4()), secrets.token_urlsafe(32)
     try:
-        response = await asyncio.wait_for(asyncio.to_thread(_watch_sync, connection, {
+        response = await google.google_call(connection, lambda: _watch_sync(connection, {
             "id": channel_id, "type": "web_hook", "address": address, "token": token,
             "params": {"ttl": str(int(WATCH_TTL.total_seconds()))},
-        }), timeout=google.GOOGLE_TIMEOUT_SECONDS)
+        }))
     except Exception as error:  # noqa: BLE001 - the loop still checks; try again next round
         logger.warning("calendar watch failed", extra={"expert_id": str(expert_id), "error": type(error).__name__})
         return False

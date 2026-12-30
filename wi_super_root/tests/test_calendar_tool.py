@@ -197,7 +197,20 @@ async def test_confirming_creates_the_event_with_attendees(world):
     assert call["body"] == {"summary": "Lunch", "start": {"dateTime": "S"}, "end": {"dateTime": "E"},
                             "location": "Cafe", "attendees": [{"email": "a@example.test"}]}
     assert world.pending.status == PendingActionStatus.EXECUTED
-    assert world.pending.executed_result == {"event_id": "new-event"} and world.commits == 1
+    assert world.pending.executed_result == {"event_id": "new-event"} and world.commits == 2
+
+
+async def test_unconfirmed_event_cannot_be_replayed(world, monkeypatch):
+    world.pending = _pending("create_event", {"summary": "Focus", "start_iso": "S", "end_iso": "E"})
+
+    def timeout(self):
+        raise TimeoutError("private details")
+
+    monkeypatch.setattr(_Call, "execute", timeout)
+    text, _ = await run(drafts_tools.carry_out)
+    assert "Check Google Calendar" in text and "private" not in text
+    assert world.pending.status == PendingActionStatus.CANCELLED
+    assert world.pending.executed_result == {"outcome": "unconfirmed"}
 
 
 async def test_confirming_without_attendees_sends_none(world):

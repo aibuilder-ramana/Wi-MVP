@@ -27,6 +27,8 @@ from sqlalchemy import select
 from wi_common.db.models import PendingActionStatus, PendingAgentAction, User
 from wi_common.db.session import db_manager
 from wi_super_root import telemetry
+from wi_super_root.agent.connections.google import GoogleUnavailable
+from wi_super_root.agent.tools.google.requests import EMAIL_UNKNOWN
 from wi_super_root.agent.waiting import open_items
 from wi_super_root.agent.waiting import store as pending
 from wi_super_root.config import get_settings
@@ -81,6 +83,8 @@ async def undo(user_id: uuid.UUID, item_ref: str) -> str:
         claimed = await pending.claim(session, action)
         if claimed is None:
             telemetry.email_undo.add(1, {"outcome": "too_late"})
+            if (action.executed_result or {}).get("outcome") == "unconfirmed":
+                return EMAIL_UNKNOWN
             return TOO_LATE if action.status == PendingActionStatus.EXECUTED else "That email isn't being sent."
         claimed.status = PendingActionStatus.CANCELLED
         claimed.payload = {**(claimed.payload or {}), "undone": True}
@@ -98,21 +102,28 @@ async def send_due(action_id: uuid.UUID, now: datetime | None = None) -> str | N
         if action is None or not queued(action):
             return None
         claimed = await pending.claim(session, action)
-        if claimed is None or datetime.fromisoformat(claimed.payload["send_at"]) > (now or datetime.now(UTC)):
+        if claimed is None or not queued(claimed) or datetime.fromisoformat(claimed.payload["send_at"]) > (now or datetime.now(UTC)):
             return None
-        text, _ = await _executors()[KIND](claimed, session, claimed.user_id)
         user_id, from_number = claimed.user_id, str(claimed.payload.get("from_number") or "")
+        text, _ = await _executors()[KIND](claimed, session, user_id)
         if claimed.status == PendingActionStatus.PENDING:
-            # Not sent (Google disconnected, no permission to send...): the
-            # user is told why once. Left waiting, the sweep sent that
-            # message again every minute (live 2026-12-16).
-            claimed.status = PendingActionStatus.CANCELLED
-            claimed.payload = {**(claimed.payload or {}), "failed": True}
-            await session.commit()
-            telemetry.email_undo.add(1, {"outcome": "failed"})
-            await _tell(user_id, from_number, text)
-            return text
-    telemetry.email_undo.add(1, {"outcome": "sent"})
+            # The request never went to Gmail. Stop the countdown, preserve
+            # the draft and require another explicit yes after recovery.
+            claimed.payload = {k: v for k, v in claimed.payload.items() if k not in ("send_at", "from_number")}
+            if text == GoogleUnavailable.CHANGED.value:
+                claimed.status = PendingActionStatus.CANCELLED
+            else:
+                claimed.expires_at = max(claimed.expires_at, datetime.now(UTC) + GRACE)
+                text = f"I didn't send the email. {text} Your draft is saved. Confirm it again when you're ready."
+            outcome = "failed"
+        elif claimed.status == PendingActionStatus.EXECUTED:
+            outcome = "sent"
+        else:
+            outcome = (claimed.executed_result or {}).get("outcome", "failed")
+            if outcome == "rejected":
+                text = f"I didn't send the email. {text}"
+        await session.commit()
+    telemetry.email_undo.add(1, {"outcome": outcome})
     await _tell(user_id, from_number, text)
     return text
 

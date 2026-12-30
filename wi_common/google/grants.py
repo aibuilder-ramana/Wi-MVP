@@ -5,6 +5,9 @@ from sqlalchemy import update
 
 from wi_common.db.models import GoogleConnection, GoogleConnectionStatus
 from wi_common.db.session import db_manager
+from wi_common.telemetry import get_meter
+
+_reauth = get_meter("wi.google").create_counter("wi.google.reauth_required", unit="{transition}")
 
 
 async def mark_invalid_grant(connection_id: uuid.UUID, failed_token: str) -> bool:
@@ -17,4 +20,7 @@ async def mark_invalid_grant(connection_id: uuid.UUID, failed_token: str) -> boo
                 GoogleConnection.encrypted_refresh_token == failed_token,
             ).values(status=GoogleConnectionStatus.REAUTH_REQUIRED).returning(GoogleConnection.id)
         )
-        return result.scalar_one_or_none() is not None
+        changed = result.scalar_one_or_none() is not None
+    if changed:
+        _reauth.add(1)
+    return changed

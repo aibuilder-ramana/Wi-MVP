@@ -14,12 +14,10 @@ from sqlalchemy import select
 from wi_common.config import get_settings as get_common_settings
 from wi_common.db.models import (
     Expert,
-    ExpertAvailability,
     ExpertChatMessage,
     ExpertConsultation,
     GoogleConnection,
     GoogleConnectionStatus,
-    User,
 )
 from wi_common.db.session import db_manager
 from wi_expert.config import get_settings
@@ -27,7 +25,7 @@ from wi_expert.expert_calendar import google, google_routes
 from wi_expert.expert_calendar.slots import Interval
 from wi_expert.expert_chats import consultation
 from wi_expert.tests.support import client, live_db, requires_db, run  # noqa: F401 - fixtures
-from wi_expert.tests.test_expert_chats_api import _as, _extra_expert, _world
+from wi_expert.tests.test_expert_chats_api import _as, _world
 from wi_expert.tests.test_expert_chats_consultation import _booked, _booked_chat, _consult, _slots  # noqa: F401
 from wi_expert.tests.test_expert_chats_open import chats_on  # noqa: F401 - fixture
 from wi_expert.tests.test_expert_chats_twin import _run_jobs  # noqa: F401 - fixture
@@ -186,6 +184,19 @@ def test_the_callback_checks_state_cancel_session_and_expert(live_db, client, go
                          follow_redirects=False)
     assert expired.headers["location"] == "/experts/calendar?google=error"
     assert any(value.startswith(f'{google_routes.STATE_COOKIE}=""') for value in expired.headers.get_list("set-cookie"))
+
+
+@requires_db
+def test_callback_does_not_claim_calendar_connected_when_permission_declined(live_db, client, google_on, monkeypatch):  # noqa: F811
+    user, expert, connection = _expert_with_google(live_db)
+    live_db.sql("UPDATE experts SET calendar_google_connection_id = NULL WHERE id = :id", id=expert.id)
+    connection.granted_scopes = [GMAIL_SCOPE]
+    monkeypatch.setattr(google_routes.connections, "complete_connection", AsyncMock(return_value=(connection, False)))
+    signed = _as(client, user)
+    signed.cookies.set(google_routes.STATE_COOKIE, "expected", path=google_routes.CALLBACK_PATH)
+    response = signed.get("/auth/expert-calendar/callback", params={"code": "c", "state": "expected"}, follow_redirects=False)
+    assert response.headers["location"] == "/experts/calendar?google=permission"
+    assert live_db.get(Expert, expert.id).calendar_google_connection_id is None
 
 
 @requires_db

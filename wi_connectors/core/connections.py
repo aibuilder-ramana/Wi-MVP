@@ -37,7 +37,7 @@ async def connect(user_id: uuid.UUID, source_names: list[str]) -> dict[str, Base
                 raise_on_invalid_grant=True,
             )
         except InvalidGoogleGrant:
-            await _mark_reauth_required_once(connection.id, user_id, connection.encrypted_refresh_token)
+            await mark_reauth_required_once(connection.id, user_id, connection.encrypted_refresh_token)
             continue
         if not token:
             continue
@@ -78,7 +78,9 @@ def _connector_config(
     )
 
 
-async def _mark_reauth_required_once(connection_id: uuid.UUID, user_id: uuid.UUID, failed_token: str) -> None:
+async def mark_reauth_required_once(connection_id: uuid.UUID, user_id: uuid.UUID, failed_token: str) -> bool:
     """Notify only on the change INTO reauth-required, not on every later push."""
     if await mark_invalid_grant(connection_id, failed_token):
         await notify_reconnect_required(user_id)
+        return True
+    return False

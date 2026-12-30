@@ -271,6 +271,20 @@ def test_v3_google_attaches_to_the_signed_in_account_and_returns_to_the_sign_up(
 
 
 @requires_db
+def test_full_expert_consent_replaces_old_permissions(live_db):  # noqa: F811
+    from types import SimpleNamespace
+
+    from wi_common.tests.test_web_live_db import run
+    from wi_web_service.experts.signin import _store_user
+
+    user = _user(live_db, phone_number="+918000000052")
+    old = _connection(live_db, user, subject="g-asha", scopes=[GMAIL, CALENDAR])
+    profile = SimpleNamespace(email=old.google_email, subject_id=old.google_subject_id, name="Asha", picture=None)
+    run(_store_user(profile, "new", [CALENDAR], str(user.id)))
+    assert live_db.get(GoogleConnection, old.id).granted_scopes == [CALENDAR]
+
+
+@requires_db
 def test_v3_without_a_session_goes_back_to_the_sign_up(client, live_db, v3, expert):  # noqa: F811
     start = client.get("/auth/expert-google", params={"tz": "Asia/Kolkata"}, follow_redirects=False)
     assert start.status_code == 303 and start.headers["location"] == "/expert"

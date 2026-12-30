@@ -16,6 +16,7 @@ from wi_common.config import get_settings as get_data_access_settings
 from wi_common.db.models import GoogleConnection, GoogleConnectionStatus, User
 from wi_common.db.session import db_manager
 from wi_common.google.oauth import GoogleOAuthManager, GoogleProfile
+from wi_common.google.permissions import GMAIL_READ, GMAIL_SEND
 from wi_common.security.encryption import TokenEncryption
 from wi_common.utils.phone import generate_unique_invite_code
 
@@ -225,23 +226,19 @@ async def _upsert_connection(  # noqa: PLR0913 - one row, every field it needs
         )
         session.add(connection)
     else:
-        # Replaced outright, not merged with the old set - /connect/google
-        # always requests every AVAILABLE_SOURCES scope (never a single
-        # incremental source), so whatever Google just granted IS the
-        # complete current set. Merging used to let a scope this app no
-        # longer even requests (e.g. gmail.metadata, dropped in favor of
-        # gmail.readonly alone) linger in granted_scopes forever after a
-        # reconnect, since a union can only add, never drop, a stale entry.
-        # The expert Calendar flow opts in (merge_scopes) because it asks for
-        # one incremental source and must keep the connection's other grants.
-        granted_scopes = sorted(set(granted_scopes) | (set(connection.granted_scopes) if merge_scopes else set()))
+        # Calendar-only consent may keep the Gmail scopes of the same
+        # active grant. Full consent replaces permissions, and a disconnected
+        # or invalid grant can never vouch for a new credential.
+        if merge_scopes and connection.status == GoogleConnectionStatus.ACTIVE:
+            gmail = (GMAIL_READ | GMAIL_SEND).intersection(connection.granted_scopes or [])
+            granted_scopes = [*granted_scopes, *gmail]
         connection.encrypted_refresh_token = encrypted_refresh_token
 
     # Refresh this even on reconnect: Google remains authoritative for the
     # address attached to the stable subject id.
     connection.google_email = google_email
     connection.display_name = display_name
-    connection.granted_scopes = granted_scopes
+    connection.granted_scopes = sorted(set(granted_scopes))
     connection.disconnected_at = None
     connection.status = GoogleConnectionStatus.ACTIVE
     return connection, is_new

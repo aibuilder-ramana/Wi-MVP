@@ -39,6 +39,7 @@ export type WiConnector = {
   connected: boolean;
   google_email: string | null;
   google_permissions?: string[] | null;
+  delayed_google_sync?: string[] | null;
   linkedin_url: string | null;
   is_demo: boolean;
 };

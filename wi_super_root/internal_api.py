@@ -48,7 +48,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from wi_common.db.models import Problem, User
+from wi_common.db.models import GoogleConnectionStatus, Problem, User
 from wi_common.db.session import db_manager
 from wi_common.google.permissions import confirmation
 from wi_common.security.gate import NO_EXPERT_YET
@@ -76,7 +76,6 @@ logger = logging.getLogger("wi_super_root.internal_api")
 
 router = APIRouter(prefix="/internal", dependencies=[Depends(require_service_token)])
 
-CONNECTED_MESSAGE = "You're connected! ✅"
 
 
 class GoogleConnectedRequest(BaseModel):
@@ -182,10 +181,9 @@ async def google_connected(body: GoogleConnectedRequest) -> dict[str, bool]:
         return {"notified": False}
 
     newest = await current_connection(user_id)
-    if newest is not None and getattr(newest, "status", "ACTIVE") != "ACTIVE":
+    if newest is None or newest.status != GoogleConnectionStatus.ACTIVE:
         return {"notified": False, "replayed": False}
-    message = confirmation(newest.granted_scopes) if newest is not None else CONNECTED_MESSAGE
-    send_text_message(user.phone_number, message)
+    await asyncio.to_thread(send_text_message, user.phone_number, confirmation(newest.granted_scopes))
 
     last_question = await _last_human_message(user_id)
     if not last_question:
@@ -200,7 +198,7 @@ async def google_connected(body: GoogleConnectedRequest) -> dict[str, bool]:
     # signal in between, confirmed live as a real UX problem: it reads
     # as nothing happening, so the user assumes they need to resend.
     # An explicit text message is the only signal this path can give.
-    send_text_message(user.phone_number, "Let me get that for you...")
+    await asyncio.to_thread(send_text_message, user.phone_number, "Let me get that for you...")
 
     try:
         # ainvoke_agent returns an AgentReply (text and/or buttons), not a string.

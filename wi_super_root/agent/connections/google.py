@@ -194,7 +194,7 @@ async def send_connect_prompt(user_id: uuid.UUID, text: str = CONNECT_TEXT) -> s
     to_number = user.phone_number.lstrip("+")
     wamid = await asyncio.to_thread(
         _whatsapp_client.send_cta_url_button, to_number,
-        text, "Connect Google" if text == CONNECT_TEXT else "Reconnect Google", link,
+        text, _button_title(text), link,
     )
     if wamid:
         return "I just sent you a button to connect your Google account - tap it to continue."
@@ -208,6 +208,12 @@ WEB_CONNECT_PATH = "/connect/google"
 
 
 REFRESH_TEXT = "Your Google connection needs to be refreshed - reconnect it to continue."
+
+
+def _button_title(message: str) -> str:
+    if message == CONNECT_TEXT:
+        return "Connect Google"
+    return "Reconnect Google" if message == REFRESH_TEXT else "Enable access"
 
 
 def prompt_text(connection: GoogleConnection | None) -> str:
@@ -226,7 +232,7 @@ def web_connect_prompt(reconnect: bool = False, connection: GoogleConnection | N
     """On the website: a Connect Google button in the chat, never the
     WhatsApp token link (owner, 2026-12-15)."""
     text = prompt_text(connection) if connection is not None else (REFRESH_TEXT if reconnect else CONNECT_TEXT)
-    title = "Reconnect Google" if reconnect else "Connect Google"
+    title = _button_title(text)
     return text, {"kind": CONNECT_ARTIFACT_KIND, "text": text,
                   "buttons": [{"id": "connect:google", "title": title, "url": WEB_CONNECT_PATH}]}
 
@@ -262,6 +268,7 @@ async def not_connected_message(
     if on_web():
         text, artifact = web_connect_prompt(reconnect=connection is not None)
         artifact["text"] = message
+        artifact["buttons"][0]["title"] = _button_title(message)
         return message, artifact
     sent = await send_connect_prompt(user_id, message)
     if sent is not None:

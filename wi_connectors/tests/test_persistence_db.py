@@ -14,7 +14,9 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from sqlalchemy.pool import NullPool
 
 from wi_common.google.grants import mark_invalid_grant
+from wi_common.google.permissions import GMAIL_READ
 from wi_connectors.core import persistence as p
+from wi_connectors.wi_google import recovery
 
 TEST_URL = os.environ.get("NUDGES_TEST_DATABASE_URL")
 pytestmark = pytest.mark.skipif(not TEST_URL, reason="set NUDGES_TEST_DATABASE_URL to a disposable Postgres")
@@ -216,3 +218,22 @@ async def test_reauth_is_flagged_only_on_the_transition(db):
     assert sorted(results) == [False, True]
     assert await mark_invalid_grant(conn.id, conn.encrypted_refresh_token) is False   # already flagged: don't notify again
     assert await mark_invalid_grant(uuid.uuid4(), "enc") is False
+
+
+async def test_recovery_distinguishes_missing_watches_from_missing_syncs(db):
+    user, conn = await _user_and_connection(db)
+    async with db.session() as session:
+        session.add(conn)
+        conn.granted_scopes = list(GMAIL_READ)
+    assert await recovery._due("gmail") == [(user.id, True)]
+    assert not await recovery._due("calendar")
+    await p.save_watch_channel(conn.id, "gmail", expiration_at=datetime.now(UTC) + timedelta(days=6))
+    assert await recovery._due("gmail") == [(user.id, False)]
+    await p.save_sync_state(conn.id, "gmail", {"last_sync_token": "100"})
+    assert not await recovery._due("gmail")
+    await p.mark_sync_attempt_failed(conn.id, "gmail", "temporary")
+    assert await recovery._due("gmail") == [(user.id, False)]
+    await p.save_watch_channel(conn.id, "gmail", expiration_at=datetime.now(UTC) + timedelta(hours=6))
+    assert await recovery._due("gmail") == [(user.id, True)]
+    assert await mark_invalid_grant(conn.id, "enc")
+    assert not await recovery._due("gmail")

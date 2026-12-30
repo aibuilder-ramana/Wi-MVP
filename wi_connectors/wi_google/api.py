@@ -15,7 +15,7 @@ from wi_common.security.service_auth import require_service_token, verify_pubsub
 from wi_connectors.core import persistence
 from wi_connectors.core.kafka import publish
 
-from . import CALENDAR_PUSH_TOPIC, GMAIL_PUSH_TOPIC, calendar_watch, watch
+from . import CALENDAR_PUSH_TOPIC, GMAIL_PUSH_TOPIC, calendar_watch, recovery, watch
 
 logger = logging.getLogger("wi_connectors.wi_google.api")
 
@@ -120,24 +120,12 @@ async def google_calendar_webhook(request: Request) -> dict[str, str]:
     return {"status": "accepted"}
 
 
-async def _register_calendar(user_id: uuid.UUID) -> dict[str, Any]:
-    """Calendar's channel next to Gmail's watch. Its failure never fails
-    the Gmail registration: the next Gmail sync retries it."""
-    try:
-        return await calendar_watch.register_watch(user_id)
-    except Exception:
-        logger.exception("calendar channel registration failed user=%s", user_id)
-        return {"status": "error"}
-
-
 @router.post("/push/gmail/watch/{user_id}", dependencies=[Depends(require_service_token)])
 async def register_gmail_watch(user_id: str) -> dict[str, Any]:
     """Registers (or re-registers) a user's Gmail watch and Calendar
     channel - called by wi_web_service right after Google connects. On a
     first connect each also queues its initial catch-up sync."""
-    result = await watch.register_watch(uuid.UUID(user_id))
-    result["calendar"] = await _register_calendar(uuid.UUID(user_id))
-    return result
+    return await recovery.register_both(uuid.UUID(user_id))
 
 
 @router.post("/push/gmail/stop/{connection_id}", dependencies=[Depends(require_service_token)])

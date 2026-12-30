@@ -7,17 +7,20 @@ are wired up on the Google Cloud side.
 
 Gmail's watch has no channel id/resourceId to track - just a historyId
 and an expiration (max 7 days). Renewal is just calling register_watch
-again (watch() is idempotent per account); there is no cron for it -
-renew_watch_if_expiring runs after each push-triggered sync instead.
+again. Both the push consumer and the periodic recovery scan check expiry.
 """
+import asyncio
 import logging
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from wi_common.google import GoogleOAuthManager
+from wi_common.google.grants import mark_invalid_grant
+from wi_common.google.oauth import InvalidGoogleGrant
 from wi_connectors.config import get_settings
 from wi_connectors.core import persistence, sources
+from wi_connectors.core.connections import mark_reauth_required_once
 from wi_connectors.core.kafka import publish
 
 from . import GMAIL_PUSH_TOPIC
@@ -28,7 +31,7 @@ logger = logging.getLogger("wi_connectors.wi_google.watch")
 async def register_watch(user_id: uuid.UUID) -> dict[str, Any]:
     topic_name = get_settings().app.gmail_pubsub_topic
     if not topic_name:
-        raise RuntimeError("GMAIL_PUBSUB_TOPIC is not configured")
+        return {"status": "not_configured"}
 
     connections = await persistence.get_active_connections_for_user(user_id)
     connection = next(
@@ -38,11 +41,15 @@ async def register_watch(user_id: uuid.UUID) -> dict[str, Any]:
         return {"status": "no_gmail_connection"}
 
     oauth_manager = GoogleOAuthManager()
-    token_data = await oauth_manager.refresh_access_token(
-        connection.id, connection.encrypted_refresh_token, connection.granted_scopes,
-    )
+    try:
+        token_data = await oauth_manager.refresh_access_token(
+            connection.id, connection.encrypted_refresh_token, connection.granted_scopes, raise_on_invalid_grant=True,
+        )
+    except InvalidGoogleGrant:
+        changed = await mark_reauth_required_once(connection.id, user_id, connection.encrypted_refresh_token)
+        return {"status": "reauth_required" if changed else "retry_later"}
     if not token_data:
-        return {"status": "reauth_required"}
+        return {"status": "retry_later"}
 
     service = oauth_manager.build_service(connection, token_data["access_token"], "gmail", "v1")
     # Excludes promotions/social at the subscription level itself - same
@@ -57,14 +64,15 @@ async def register_watch(user_id: uuid.UUID) -> dict[str, Any]:
         f"CATEGORY_{category.upper()}"
         for category in get_settings().sync.exclude_gmail_categories_list
     ]
-    response = service.users().watch(
+    request = service.users().watch(
         userId="me",
         body={
             "topicName": topic_name,
             "labelIds": exclude_labels,
             "labelFilterBehavior": "exclude",
         },
-    ).execute()
+    )
+    response = await asyncio.to_thread(request.execute)
 
     expiration_at = datetime.fromtimestamp(int(response["expiration"]) / 1000, tz=UTC)
     await persistence.save_watch_channel(connection.id, "gmail", expiration_at=expiration_at)
@@ -101,23 +109,11 @@ async def register_watch(user_id: uuid.UUID) -> dict[str, Any]:
     }
 
 
-# Renew once the watch is this close to its 7-day expiry. There is no
-# cron: renewal rides on the push path itself (see renew_watch_if_expiring).
 _RENEW_WHEN_EXPIRING_WITHIN = timedelta(days=2)
 
 
 async def renew_watch_if_expiring(user_id: uuid.UUID, connection_id: uuid.UUID) -> None:
-    """Called after every push-triggered sync. users.watch() lasts at most
-    7 days, and with no scheduled job this is the only thing that extends
-    it - so each notification checks the stored expiry and re-registers
-    when it's within _RENEW_WHEN_EXPIRING_WITHIN (or unknown).
-
-    Limitation: a mailbox that receives no mail at all for the watch's
-    remaining lifetime gets no notification to renew on, so its watch
-    lapses. Reconnecting Google (or POST /push/gmail/watch/{user_id})
-    re-registers it, and the no-checkpoint/expired-history catch-up then
-    fetches the last INGESTION_GMAIL_CATCHUP_DAYS.
-    """
+    """Renew on push as well as during periodic recovery."""
     expires_at = await persistence.get_watch_expiration(connection_id, "gmail")
     if expires_at is not None and expires_at - datetime.now(UTC) > _RENEW_WHEN_EXPIRING_WITHIN:
         return
@@ -143,14 +139,18 @@ async def stop_watch(connection_id: uuid.UUID) -> dict[str, Any]:
         return {"status": "no_such_connection"}
 
     oauth_manager = GoogleOAuthManager()
-    token_data = await oauth_manager.refresh_access_token(
-        connection.id, connection.encrypted_refresh_token, connection.granted_scopes,
-    )
+    try:
+        token_data = await oauth_manager.refresh_access_token(
+            connection.id, connection.encrypted_refresh_token, connection.granted_scopes, raise_on_invalid_grant=True,
+        )
+    except InvalidGoogleGrant:
+        changed = await mark_invalid_grant(connection.id, connection.encrypted_refresh_token)
+        return {"status": "reauth_required" if changed else "retry_later"}
     if not token_data:
-        return {"status": "reauth_required"}
+        return {"status": "retry_later"}
 
     service = oauth_manager.build_service(connection, token_data["access_token"], "gmail", "v1")
-    service.users().stop(userId="me").execute()
+    await asyncio.to_thread(service.users().stop(userId="me").execute)
 
     logger.info("stopped gmail watch connection=%s", connection_id)
     return {"status": "stopped"}

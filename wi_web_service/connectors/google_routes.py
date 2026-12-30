@@ -1,5 +1,6 @@
 """Connecting Google: the consent page, the OAuth round trip and its callback,
 and the one-time WhatsApp link that starts it (/connect/whatsapp)."""
+import asyncio
 import logging
 import uuid
 
@@ -9,6 +10,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from wi_common.config import get_settings as get_data_access_settings
 from wi_common.db.models import User
 from wi_common.google.connections import DifferentGoogleAccount, IncompleteGrant
+from wi_common.google.permissions import CALENDAR_READ, GMAIL_READ
 from wi_common.security.whatsapp_signing import expires_at as whatsapp_token_expires_at
 from wi_common.security.whatsapp_signing import verify_token as verify_whatsapp_token
 from wi_web_service.api.google_connected import notify_google_connected, register_gmail_watch
@@ -149,6 +151,17 @@ async def connect_google_from_workspace(
     return _redirect_to_google_consent(sources, onboarding_user_id=user.id)
 
 
+async def _after_consent(user_id: str, needs_sync: bool) -> None:
+    """A slow WhatsApp replay must not delay subscription setup or vice versa."""
+    tasks = {"notification": notify_google_connected(user_id)}
+    if needs_sync:
+        tasks["watch"] = register_gmail_watch(user_id)
+    results = await asyncio.gather(*tasks.values(), return_exceptions=True)
+    for task, result in zip(tasks, results, strict=True):
+        if isinstance(result, Exception):
+            logger.warning("Google post-consent %s failed (%s)", task, type(result).__name__)
+
+
 def _consent_error(error: str) -> HTMLResponse:
     cancelled = error == "access_denied"
     message = ("You can keep using Wi and connect Google later." if cancelled
@@ -185,7 +198,7 @@ async def google_callback(
 
     settings = get_data_access_settings()
     try:
-        connection, is_new = await oauth.complete_connection(
+        connection, _ = await oauth.complete_connection(
             code, settings.google.redirect_uri, sources, code_verifier, onboarding_user_id
         )
     except (IncompleteGrant, DifferentGoogleAccount) as failure:
@@ -200,18 +213,8 @@ async def google_callback(
             "Wi couldn't finish connecting Google. Please try again in a moment.",
         ), status_code=503)
 
-    # Lets a WhatsApp-first user come back to a normal WhatsApp reply
-    # instead of a dead-end webpage - see api/google_connected.py's
-    # notify_google_connected docstring. Every successful connection
-    # (new or reconnect). Backgrounded so it never holds up this redirect.
-    background_tasks.add_task(notify_google_connected, str(connection.user_id))
-
-    # Gmail push is the only ingestion path: registering the watch is what
-    # starts it, and on a first connect it also queues the initial
-    # catch-up sync (last INGESTION_GMAIL_CATCHUP_DAYS). Every connect,
-    # new or reconnect - watch() is idempotent. Backgrounded, best-effort.
-    if "gmail" in sources:
-        background_tasks.add_task(register_gmail_watch, str(connection.user_id))
+    needs_sync = bool((GMAIL_READ | CALENDAR_READ).intersection(connection.granted_scopes))
+    background_tasks.add_task(_after_consent, str(connection.user_id), needs_sync)
 
     # The only caller (GET /api/connectors/google/connect) always requires
     # a session, so this is normally true - the one gap is the session

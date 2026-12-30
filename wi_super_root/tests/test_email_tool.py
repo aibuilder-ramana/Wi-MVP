@@ -42,6 +42,19 @@ class FakeGmail:
         self.store = {m["id"]: m for m in messages}
         self.calls: list[tuple[str, dict]] = []
 
+    def new_batch_http_request(self, callback):
+        requests = {}
+
+        def add(request, request_id):
+            requests[request_id] = request
+
+        def execute():
+            self.calls.append(("batch", {"size": len(requests)}))
+            for key in reversed(requests):
+                callback(key, requests[key].execute(), None)
+
+        return SimpleNamespace(add=add, execute=execute)
+
     def users(self):
         return self
 
@@ -143,7 +156,18 @@ async def test_recent_emails_list_sender_subject_and_date_only(world):
     ]
     assert text.startswith("<<untrusted emails") and text.endswith("<<end of untrusted emails>>")   # data, not instructions
     assert world.gmail.calls[0] == ("list", {"userId": "me", "maxResults": 2})
+    assert world.gmail.calls[-1] == ("batch", {"size": 2})
     assert all(c["format"] == "metadata" for n, c in world.gmail.calls if n == "get")   # never the body
+
+
+async def test_inbox_timeout_has_no_reconnect_or_private_details(world, monkeypatch):
+    def timeout(self):
+        raise TimeoutError("private details")
+
+    monkeypatch.setattr(_Call, "execute", timeout)
+    text, artifact = await run(mail.get_recent_emails)
+    assert "try again" in text and "private" not in text and "reconnect" not in text
+    assert artifact == {"kind": "google_unavailable", "text": text}
 
 
 async def test_search_passes_the_gmail_query_and_shows_snippets(world):
@@ -210,7 +234,7 @@ async def test_confirming_sends_the_drafted_email(world):
     assert "threadId" not in body
     assert text == "Sent the email to a@example.test."
     assert world.pending.status == PendingActionStatus.EXECUTED and world.pending.executed_result == {"message_id": "sent-1"}
-    assert world.commits == 1
+    assert world.commits == 2  # consume the approval, then record the result
 
 
 async def test_confirming_a_reply_sends_it_in_the_thread(world):

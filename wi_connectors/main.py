@@ -11,7 +11,7 @@
 Nothing here touches Graphiti or RAG - wi_consumers (wi_rag, wi_nudges,
 wi_personfinder) read the ingestion-events topic and do their own thing.
 
-This process runs three background tasks: the outbox relay (Postgres
+In addition to periodic Google watch recovery, this process runs the outbox relay (Postgres
 IngestionEvent rows -> ingestion-events topic) and wi_google's Gmail and
 Calendar push consumers. Schema changes are Alembic's job (migrations/), run as a deploy
 step - never created on boot.
@@ -34,7 +34,7 @@ from wi_common.utils.logging import configure_logging
 from wi_connectors.api import router as core_router
 from wi_connectors.config import get_settings
 from wi_connectors.core.kafka import log_task_exception, run_outbox_relay
-from wi_connectors.wi_google import calendar_push_consumer
+from wi_connectors.wi_google import calendar_push_consumer, recovery
 from wi_connectors.wi_google import push_consumer as gmail_push_consumer
 from wi_connectors.wi_google.api import router as google_router
 
@@ -53,6 +53,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # immediately instead of silently swallowed until shutdown.
     stop = asyncio.Event()
     tasks = {
+        "wi_google_watch_recovery": asyncio.create_task(recovery.run(stop)),
         "wi_connectors_outbox_relay": asyncio.create_task(run_outbox_relay(stop=stop)),
         "wi_connectors_gmail_push_consumer": asyncio.create_task(gmail_push_consumer.run(stop=stop)),
         "wi_connectors_calendar_push_consumer": asyncio.create_task(calendar_push_consumer.run(stop=stop)),

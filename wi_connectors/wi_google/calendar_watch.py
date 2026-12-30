@@ -5,9 +5,8 @@ CALENDAR_WEBHOOK_URL (/webhooks/google-calendar), carrying the channel id
 and the secret token we chose when creating the channel; the webhook
 checks both before queuing a sync.
 
-A channel expires (we ask for 7 days) and Google never renews it, so -
-with no cron - renew_if_expiring runs after every Calendar sync AND every
-Gmail sync. A new channel is created before the old one is stopped, so
+Renewal runs during the periodic recovery scan and after each Calendar
+and Gmail sync. A new channel is created before the old one is stopped, so
 there is no gap. The same check also creates a first channel for users who
 connected before Calendar push existed, on their next Gmail notification.
 """
@@ -20,8 +19,10 @@ from typing import Any
 
 from wi_common.db.models import GoogleConnection
 from wi_common.google import GoogleOAuthManager
+from wi_common.google.oauth import InvalidGoogleGrant
 from wi_connectors.config import get_settings
 from wi_connectors.core import persistence, sources
+from wi_connectors.core.connections import mark_reauth_required_once
 from wi_connectors.core.kafka import publish
 
 from . import CALENDAR_PUSH_TOPIC
@@ -43,7 +44,7 @@ async def _calendar_service(oauth_manager: GoogleOAuthManager, connection: Googl
     """The Calendar API client (an untyped googleapiclient Resource), or
     None when the grant can no longer be refreshed."""
     token_data = await oauth_manager.refresh_access_token(
-        connection.id, connection.encrypted_refresh_token, connection.granted_scopes,
+        connection.id, connection.encrypted_refresh_token, connection.granted_scopes, raise_on_invalid_grant=True,
     )
     if not token_data:
         return None
@@ -73,9 +74,13 @@ async def register_watch(user_id: uuid.UUID) -> dict[str, Any]:
         return {"status": "no_calendar_connection"}
 
     oauth_manager = GoogleOAuthManager()
-    service = await _calendar_service(oauth_manager, connection)
+    try:
+        service = await _calendar_service(oauth_manager, connection)
+    except InvalidGoogleGrant:
+        changed = await mark_reauth_required_once(connection.id, user_id, connection.encrypted_refresh_token)
+        return {"status": "reauth_required" if changed else "retry_later"}
     if service is None:
-        return {"status": "reauth_required"}
+        return {"status": "retry_later"}
 
     previous = await persistence.get_watch_channel(connection.id, CONNECTOR_TYPE)
     channel_id = str(uuid.uuid4())
@@ -145,7 +150,10 @@ async def stop_watch(connection_id: uuid.UUID) -> dict[str, Any]:
         return {"status": "no_channel"}
     connection = await persistence.get_connection_by_id(connection_id)
     if connection is not None and connection.encrypted_refresh_token:
-        service = await _calendar_service(GoogleOAuthManager(), connection)
+        try:
+            service = await _calendar_service(GoogleOAuthManager(), connection)
+        except InvalidGoogleGrant:
+            service = None
         if service is not None:
             await _stop_channel(service, channel["channel_id"], channel["resource_id"])
     await persistence.save_watch_channel(connection_id, CONNECTOR_TYPE)
