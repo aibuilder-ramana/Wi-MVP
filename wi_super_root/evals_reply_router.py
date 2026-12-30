@@ -301,6 +301,10 @@ CASES = [
     Case("Hinglish repeat", "kya bola? phir se bhejo", (SCOPE,), ASKED_SCOPE, Decision("repeat", SCOPE.ref)),
     Case("repeat the email one of two", "show me the email to asha again", (ASHA, RAVI), (), Decision("repeat", ASHA.ref)),
     Case("repeat is not a yes", "say that again", (RAVI,), SHOWED_RAVI, Decision("repeat", RAVI.ref)),
+    # Owner, 2026-12-30: redo my last request is a new request, not "show it again".
+    Case("retry is new, not repeat", "retry last prompt again", (LLD,), ASKED_LLD, NEW),
+    Case("try again is new", "try again", (RAVI,), (), NEW),
+    Case("Hinglish retry is new", "phir se try karo", (LLD,), (), NEW),
     # --- 19. undo a memory just saved --------------------------------------------------------------------------
     Case("undo the memory", "undo", (SAVED,), SAVED_IT, answer(SAVED, "u")),
     Case("don't remember that", "no, don't remember that", (SAVED,), SAVED_IT, answer(SAVED, "u")),

@@ -328,15 +328,17 @@ async def _after_check(user_id: uuid.UUID, check: PendingAgentAction, code: str,
     return plan
 
 
-async def _show_again(user_id: uuid.UUID, ref: str) -> Plan:
-    """"Show me the draft again": the named item, else the newest one."""
+async def _show_again(user_id: uuid.UUID, ref: str, message: str) -> Plan:
+    """"Show me the draft again": the named item, else the newest one. Nothing waiting:
+    the agent takes the message, with the conversation - "retry last prompt again" was
+    read as "show it again" and answered "Nothing is waiting..." (owner, 2026-12-30)."""
     item = await open_items.find(user_id, ref) if ref else None
     if item is None:
         async with db_manager.session() as session:
             live = await pending.live_items(session, user_id)
         item = live[0] if live else None
     if item is None:
-        return Plan(reply=_text(open_items.NOTHING_TO_REPEAT), tool="repeat")
+        return Plan(words=message)
     text, buttons = await open_items.show_again(user_id, item)
     return Plan(reply=_text(text, buttons), tool="repeat")
 
@@ -470,7 +472,7 @@ async def _not_an_answer(decision: Decision, items: Sequence[Item], user_id: uui
     if decision.decision in ("which", "check"):
         return await _ask(decision, items, user_id, message, decision.decision)
     if decision.decision == "repeat":
-        return await _show_again(user_id, decision.item)
+        return await _show_again(user_id, decision.item, message)
     if decision.decision == "ack":
         return Plan(reply=_text(decision.reply or ACK), tool="ack")
     if decision.decision == "rubbish":
