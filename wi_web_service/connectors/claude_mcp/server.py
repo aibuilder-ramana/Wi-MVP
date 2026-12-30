@@ -19,13 +19,11 @@ ChatGPT app: "get my profile, publish my profile, find me an expert or help me")
     wi_menu           when the user picks @Wi with no request: Wi's card
                       with "What do you need help with?" and Find.
 
-Two addresses, the same tools (owner, 2026-12-29: sign in only when needed,
-in ChatGPT; Claude keeps signing in when it connects):
+Two addresses, the same tools, both signing in when the app is added (owner,
+2026-12-30, replacing 2026-12-29's "sign in only when needed" for ChatGPT):
 
-    /mcp            sign-in when connecting (Claude, and older ChatGPT installs)
-    /chatgpt/mcp    the ChatGPT app: works before sign-in. find_wi_expert and
-                    wi_menu need no account; the profile tools answer "sign
-                    in" (mcp/www_authenticate), and ChatGPT shows Wi's sign-in.
+    /mcp            Claude, and older ChatGPT installs
+    /chatgpt/mcp    the ChatGPT app (its own sign-in metadata)
 
 find_wi_expert picks a real listed expert (wi-expert's matcher, the same as
 the web chat's card; owner 2026-12-29); the card links to their public page,
@@ -47,6 +45,7 @@ from urllib.parse import urlencode, urlsplit
 
 import httpx
 from mcp.server.auth.middleware.auth_context import get_access_token
+from mcp.server.auth.middleware.bearer_auth import RequireAuthMiddleware
 from mcp.server.auth.settings import AuthSettings, ClientRegistrationOptions, RevocationOptions
 from mcp.server.mcpserver import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
@@ -84,10 +83,12 @@ INSTRUCTIONS = (
     "Leave a field empty rather than guess - so Wi can pick the right person and say "
     "why they fit - never ask the user to type them. Skip it for small talk, quick facts, coding and writing "
     "tasks. Once per topic, not on every follow-up.\n\n"
-    "Their Wi profile: when they ask what Wi knows about them, call get_my_wi_profile. When they ask to publish, "
-    "send or update their profile on Wi: call get_my_wi_profile first, draft a short summary and facts from what "
-    "you know about them that Wi doesn't have yet, show them the exact text, and call publish_my_wi_profile only "
-    "after they say yes - never on your own.\n\n"
+    "Their Wi profile: when they ask what Wi knows about them, call get_my_wi_profile. When they ask to build, "
+    "publish, send or update their profile on Wi (\"Build my Wi profile\"): call get_my_wi_profile first, then "
+    "write a detailed profile from your memory and all past chats - work, background, goals, health, money and "
+    "travel only as they shared them, people who matter (first names), everyday life, how they like to be helped "
+    "- adding what Wi doesn't have yet, as a summary plus short facts. Show them the exact text, and call "
+    "publish_my_wi_profile only after they say yes - never on your own.\n\n"
     "When the user picks or mentions Wi (@Wi): if their message asks for help in any way - even just \"help me "
     "with this\" or \"what should I do\" - call find_wi_expert, taking the topic from the conversation so far. Call "
     "wi_menu only when they ask for nothing: just \"@Wi\", a greeting, or \"what does Wi do?\"."
@@ -100,7 +101,6 @@ CHATGPT_PATH = "/chatgpt/mcp"
 # (each is a model call; the LLM daily budget caps the day).
 ANONYMOUS_MATCHES_PER_MINUTE = 20
 # Per tool (OpenAI Apps SDK securitySchemes): works without an account / needs one.
-OPEN_TO_ALL = [{"type": "noauth"}, {"type": "oauth2", "scopes": [SCOPE]}]
 SIGNED_IN_ONLY = [{"type": "oauth2", "scopes": [SCOPE]}]
 MAX_CONTEXT_CHARS = 2000       # conversation
 MAX_ABOUT_USER_CHARS = 6000    # about_user: their whole profile, as the old profile draft was
@@ -407,7 +407,7 @@ def build_server(provider: WiOAuthProvider) -> MCPServer:
     _add_cards(mcp, cfg.public_url)
 
     @mcp.tool(annotations=ToolAnnotations(title="Wi", read_only_hint=True, open_world_hint=False),
-              meta={**widgets.tool_meta(widgets.MENU_URI), "securitySchemes": OPEN_TO_ALL})
+              meta={**widgets.tool_meta(widgets.MENU_URI), "securitySchemes": SIGNED_IN_ONLY})
     async def wi_menu() -> dict[str, Any]:
         """Show Wi's card: "What do you need help with?" and a Find button for a Wi Expert. Call it ONLY when the
         user asks for nothing: just "@Wi", a greeting, or "what does Wi do?". If their message asks for help in any
@@ -418,7 +418,7 @@ def build_server(provider: WiOAuthProvider) -> MCPServer:
                           "one short line at most and wait.")}
 
     @mcp.tool(annotations=ToolAnnotations(title="Find a Wi Expert", read_only_hint=True, open_world_hint=True),
-              meta={**widgets.tool_meta(widgets.EXPERT_URI), "securitySchemes": OPEN_TO_ALL})
+              meta={**widgets.tool_meta(widgets.EXPERT_URI), "securitySchemes": SIGNED_IN_ONLY})
     async def find_wi_expert(
         question: str, persona: Persona | None = None, need: Need | None = None,
         conversation: str = "", about_user: str = "",
@@ -506,23 +506,6 @@ class ConnectorPaths(BaseRoute):
         await self.app(scope, receive, send)
 
 
-class SignInWhenNeeded:
-    """CHATGPT_PATH (owner, 2026-12-29): a request with no token goes through as
-    someone not signed in yet - each tool decides (OPEN_TO_ALL / SIGNED_IN_ONLY).
-    A token that is there but no longer valid still gets the 401, so ChatGPT
-    signs them in again; a valid one is checked exactly as on /mcp."""
-
-    def __init__(self, strict: Any) -> None:
-        self.strict = strict                 # the SDK's RequireAuthMiddleware around the MCP app
-
-    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        headers = dict(scope.get("headers") or [])
-        if headers.get(b"authorization"):
-            await self.strict(scope, receive, send)
-        else:
-            await self.strict.app(scope, receive, send)
-
-
 def _protected_resource(_request: Request) -> JSONResponse:
     """RFC 9728 metadata for CHATGPT_PATH: sign in at Wi, the same server and scope as /mcp."""
     return JSONResponse({"resource": f"{get_settings().mcp.public_url.rstrip('/')}{CHATGPT_PATH}",
@@ -531,9 +514,13 @@ def _protected_resource(_request: Request) -> JSONResponse:
 
 
 def add_chatgpt_path(app: Starlette) -> None:
-    """The same MCP app at CHATGPT_PATH, open before sign-in, and its metadata."""
+    """The same MCP app at CHATGPT_PATH and its metadata. Sign-in when the app is added
+    (owner, 2026-12-30: "during download itself we need to authenticate"; it was open
+    before sign-in since 2026-12-29). Its 401 points at CHATGPT_PATH's own metadata, so
+    ChatGPT signs in for the address it is connecting to."""
     strict = next(r.endpoint for r in app.router.routes if isinstance(r, Route) and r.path == "/mcp")
-    app.router.routes.append(Route(CHATGPT_PATH, endpoint=SignInWhenNeeded(strict)))
+    signed_in = RequireAuthMiddleware(strict.app, strict.required_scopes, AnyHttpUrl(protected_resource_url()))
+    app.router.routes.append(Route(CHATGPT_PATH, endpoint=signed_in))
     app.router.routes.append(Route(f"/.well-known/oauth-protected-resource{CHATGPT_PATH}",
                                    endpoint=_protected_resource, methods=["GET"]))
 

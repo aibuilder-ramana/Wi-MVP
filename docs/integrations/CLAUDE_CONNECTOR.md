@@ -92,3 +92,26 @@ domain, set `MCP_PUBLIC_URL=https://mcp.getwi.app`; connected users connect agai
 ## Not yet
 
 - Listing the connector in Claude's directory.
+
+## ChatGPT app (`/chatgpt/mcp`)
+
+- **Sign in when the app is added** (owner, 2026-12-30; it was "sign in only when
+  needed" from 2026-12-29). Every request without a token gets a 401 that points at
+  `/.well-known/oauth-protected-resource/chatgpt/mcp`, so ChatGPT shows Wi's sign-in
+  and the Allow page as soon as the app is connected. Every tool is `SIGNED_IN_ONLY`.
+- **Build my Wi profile** (owner, 2026-12-30). The Wi card (`wi_menu`) has a button
+  that sends `widgets.PROFILE_PROMPT` as the user's message. The assistant calls
+  `get_my_wi_profile`, writes a detailed summary and short facts (work, background,
+  goals, health/money/travel only as shared, people by first name, everyday life, how
+  they like to be helped), shows it, and calls `publish_my_wi_profile` only after a yes.
+  Wi then removes sensitive details and files each fact (`user_profile_imports.py`).
+
+### Hand-run eval cases (run by hand only; never as part of a PR)
+
+| # | Do | Expect |
+|---|----|--------|
+| 1 | Add the Wi app in ChatGPT (developer mode, `https://beta.getwi.app/chatgpt/mcp`) | Wi's sign-in, then the Allow page, before any tool runs |
+| 2 | "@Wi" then tap **Build my Wi profile** | The prompt appears as your message; a detailed draft (summary + facts) is shown; nothing is published yet |
+| 3 | Reply "yes" to the draft | `publish_my_wi_profile` runs once; the reply says what was saved and what wasn't |
+| 4 | Reply "no, drop the health part" instead | A revised draft without health; still not published |
+| 5 | "Publish my profile to Wi" (no button) | The same flow: get profile, detailed draft, ask, publish only after yes |

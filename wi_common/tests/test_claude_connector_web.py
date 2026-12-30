@@ -632,7 +632,7 @@ def test_the_assistant_is_told_to_publish_only_after_a_yes():
     assert "never on your own" in text
 
 
-# --- ChatGPT: sign in only when needed (owner, 2026-12-29) ---------------------------------------------------
+# --- ChatGPT: sign in when the app is added (owner, 2026-12-30; was "when needed" 2026-12-29) ---------------------------------------------------
 
 def _chatgpt(app, method, params=None, id_=1, token=None):
     headers = {"Accept": "application/json, text/event-stream", "MCP-Protocol-Version": "2025-06-18"}
@@ -648,30 +648,26 @@ def test_claudes_address_still_needs_sign_in_to_connect(app):
     assert reply.status_code == 401
 
 
-def test_chatgpt_finds_a_real_expert_before_sign_in(app, world):
+def test_chatgpt_asks_to_sign_in_when_the_app_is_added(app, world):
     init = _chatgpt(app, "initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
                                         "clientInfo": {"name": "openai-mcp", "version": "1"}})
-    assert init.status_code == 200, init.text
-    tools = {t["name"]: t for t in _chatgpt(app, "tools/list", id_=2).json()["result"]["tools"]}
-    assert set(tools) == {"wi_menu", "find_wi_expert", "get_my_wi_profile", "publish_my_wi_profile", "introduce_me"}
-    assert tools["find_wi_expert"]["_meta"]["securitySchemes"] == server.OPEN_TO_ALL
-    assert tools["get_my_wi_profile"]["_meta"]["securitySchemes"] == server.SIGNED_IN_ONLY
-    result = _chatgpt(app, "tools/call", {"name": "find_wi_expert", "arguments": {"question": "my dog ate grapes"}},
-                      id_=3).json()["result"]
-    card = result["_meta"][widgets.CARD_KEY]
-    assert card["name"] == "Dr Meera Rao" and card["link"] == "https://mcp.getwi.app/@meera-rao?do=chat&ref=chatgpt"
-    assert world["calls"][-1][3] is None                                   # nobody signed in: no user sent
-
-
-def test_chatgpt_profile_tools_ask_to_sign_in(app, world):
-    for name, args in (("get_my_wi_profile", {}), ("publish_my_wi_profile", {"summary": "x", "items": []})):
-        result = _chatgpt(app, "tools/call", {"name": name, "arguments": args}, id_=3).json()["result"]
-        assert result["isError"] is True and result["content"][0]["text"].startswith("Sign in to Wi to ")
-        (challenge,) = result["_meta"]["mcp/www_authenticate"]
-        assert challenge.startswith('Bearer resource_metadata="https://mcp.getwi.app/.well-known/'
-                                    'oauth-protected-resource/chatgpt/mcp"')
-        assert 'error="insufficient_scope"' in challenge and "error_description=" in challenge
+    assert init.status_code == 401
+    challenge = init.headers["www-authenticate"]
+    assert 'resource_metadata="https://mcp.getwi.app/.well-known/oauth-protected-resource/chatgpt/mcp"' in challenge
+    assert _chatgpt(app, "tools/call", {"name": "find_wi_expert", "arguments": {"question": "q"}}).status_code == 401
     assert world["calls"] == []                                            # Wi was never asked
+
+
+def test_chatgpt_signed_in_finds_a_real_expert_and_every_tool_needs_sign_in(app, world):
+    access, _ = tokens.issue("access", USER, "client-1", ["wi"])
+    tools = {t["name"]: t for t in _chatgpt(app, "tools/list", id_=2, token=access).json()["result"]["tools"]}
+    assert set(tools) == {"wi_menu", "find_wi_expert", "get_my_wi_profile", "publish_my_wi_profile", "introduce_me"}
+    assert all(t["_meta"]["securitySchemes"] == server.SIGNED_IN_ONLY for t in tools.values())
+    assert tools["introduce_me"]["_meta"]["openai/widgetAccessible"] is True    # the model may call it from a card
+    result = _chatgpt(app, "tools/call", {"name": "find_wi_expert", "arguments": {"question": "my dog ate grapes"}},
+                      id_=3, token=access).json()["result"]
+    card = result["_meta"][widgets.CARD_KEY]
+    assert card["name"] == "Dr Meera Rao" and card["link"].startswith("https://mcp.getwi.app/@meera-rao?do=chat&ref=")
 
 
 def test_chatgpt_signed_in_uses_the_profile_tools(app, world):
@@ -691,26 +687,16 @@ def test_chatgpt_reads_where_to_sign_in(app):
     assert meta["authorization_servers"] == ["https://mcp.getwi.app"] and meta["scopes_supported"] == ["wi"]
 
 
-def test_searches_before_sign_in_are_limited(app, world, monkeypatch):
-    monkeypatch.setattr(server, "anonymous_matches", server._Window(1))
-    first = _chatgpt(app, "tools/call", {"name": "find_wi_expert", "arguments": {"question": "q one"}}, id_=3)
-    second = _chatgpt(app, "tools/call", {"name": "find_wi_expert", "arguments": {"question": "q two"}}, id_=4)
-    assert first.json()["result"]["structuredContent"]["found"] is True
-    assert second.json()["result"]["structuredContent"] == {"found": False}
-    assert len(world["calls"]) == 1
-
-
-# --- Introduce me (owner, 2026-12-29) -------------------------------------------------------------------------
-
 def test_the_card_carries_who_to_introduce_and_the_users_own_words(app, world):
+    access, _ = tokens.issue("access", USER, "client-1", ["wi"])
     result = _chatgpt(app, "tools/call", {"name": "find_wi_expert", "arguments": {"question": "my dog ate grapes"}},
-                      id_=3).json()["result"]
+                      id_=3, token=access).json()["result"]
     card = result["_meta"][widgets.CARD_KEY]
     assert card["expert_id"] == str(MEERA.expert_id) and card["intro"] == "My dog ate grapes an hour ago."
     assert result["structuredContent"]["expert_id"] == str(MEERA.expert_id)   # the model can introduce too
     world["match"] = MEERA.model_copy(update={"brief": ""})
     card = _chatgpt(app, "tools/call", {"name": "find_wi_expert", "arguments": {"question": " my dog ate grapes "}},
-                    id_=4).json()["result"]["_meta"][widgets.CARD_KEY]
+                    id_=4, token=access).json()["result"]["_meta"][widgets.CARD_KEY]
     assert card["intro"] == "my dog ate grapes"                                 # no summary: their question
 
 
@@ -724,16 +710,6 @@ def test_introduce_me_opens_the_chat_and_only_the_card_sees_the_link(app, world)
     assert result["_meta"][widgets.CARD_KEY] == {"found": True, "introduced": True,
                                                  "chat_link": "https://beta.getwi.app/c/SIGNED-LINK"}
     assert "SIGNED-LINK" not in json.dumps(result["content"]) + json.dumps(result["structuredContent"])
-
-
-def test_introduce_me_asks_to_sign_in_first(app, world):
-    tools = {t["name"]: t for t in _chatgpt(app, "tools/list", id_=2).json()["result"]["tools"]}
-    assert tools["introduce_me"]["_meta"]["securitySchemes"] == server.SIGNED_IN_ONLY
-    assert tools["introduce_me"]["_meta"]["openai/widgetAccessible"] is True    # the card's button calls it
-    result = _chatgpt(app, "tools/call", {"name": "introduce_me", "arguments": {
-        "expert_id": str(MEERA.expert_id), "intro": "hi"}}, id_=3).json()["result"]
-    assert result["isError"] is True and result["_meta"]["mcp/www_authenticate"]
-    assert world["calls"] == []
 
 
 @pytest.mark.parametrize(("expert_id", "intro", "refuse", "says"), [
@@ -765,3 +741,16 @@ def test_the_cards_have_no_border_and_the_reason_has_its_own_label():
     assert widgets.resource_meta("https://beta.getwi.app")["ui"]["prefersBorder"] is False
     script = widgets._EXPERT_SCRIPT  # noqa: SLF001
     assert "el('p', 'label', 'Why for you')" in script and "'Why for you: '" not in script
+
+
+def test_the_wi_card_offers_build_my_profile_with_the_prompt():
+    # Owner, 2026-12-30: give users a prompt that gets their assistant to write a detailed
+    # profile, which they check and then publish.
+    page = widgets._MENU_PAGE  # noqa: SLF001
+    assert "Build my Wi profile" in page and "__PROFILE_PROMPT__" not in page
+    assert json.dumps(widgets.PROFILE_PROMPT) in page
+    prompt = widgets.PROFILE_PROMPT
+    for part in ("Work:", "Goals:", "How I like to be helped", "only after I say yes", "passwords"):
+        assert part in prompt
+    text = server.INSTRUCTIONS
+    assert "Build my Wi profile" in text and "publish_my_wi_profile only after they say yes" in text
