@@ -6,7 +6,10 @@
 // back, skip any; Send answers sends them
 // as one message, the same text as before, so Wi rebuilds the full question
 // from them (wi_super_root agent/clarify/question.py complete_question).
-import { useState } from "react";
+// No Next button (owner, 2026-12-30): picking a choice, or Enter after typing, moves to
+// the next question by itself; the numbers on top go to any question; Send answers is
+// on the last question only.
+import { useEffect, useRef, useState } from "react";
 import { CheckIcon, ChevronDownIcon, ChevronLeftIcon, CloseIcon, cn } from "@/components/ui";
 import type { WiButton } from "@/lib/api/wi";
 
@@ -82,8 +85,22 @@ export function ClarifyPanel({ questions, disabled, onSubmit, onSkip }: {
   };
   const next = () => (last ? send() : setAt((i) => Math.min(i + 1, questions.length - 1)));
 
-  const pick = (option: string) =>
+  // After a pick, a short pause so the tick shows, then the next question (not on the last one).
+  const advance = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(advance.current), []);
+  const pick = (option: string) => {
+    const adding = !picked[at].includes(option);
     setPicked((xs) => xs.map((x, j) => (j !== at ? x : x.includes(option) ? x.filter((o) => o !== option) : [...x, option])));
+    window.clearTimeout(advance.current);
+    if (adding && !last) {
+      const from = at;
+      advance.current = window.setTimeout(() => setAt((i) => (i === from ? Math.min(i + 1, questions.length - 1) : i)), 350);
+    }
+  };
+  const goTo = (i: number) => {
+    window.clearTimeout(advance.current);
+    setAt(i);
+  };
 
   if (hidden) {
     return (
@@ -102,7 +119,7 @@ export function ClarifyPanel({ questions, disabled, onSubmit, onSkip }: {
         {questions.length > 1 ? (
           <nav aria-label="Questions" className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
             {questions.map((x, i) => (
-              <button key={x.ask} type="button" onClick={() => setAt(i)} aria-current={i === at ? "step" : undefined}
+              <button key={x.ask} type="button" onClick={() => goTo(i)} aria-current={i === at ? "step" : undefined}
                       title={x.ask}
                       className={cn("flex h-7 shrink-0 items-center gap-1 rounded-pill px-2.5 text-xs font-medium",
                                     i === at ? "bg-ink text-surface-card" : "text-text-secondary hover:bg-surface-subtle")}>
@@ -170,21 +187,17 @@ export function ClarifyPanel({ questions, disabled, onSubmit, onSkip }: {
         )}
         <span className="flex-1" />
         {at > 0 && (
-          <button type="button" onClick={() => setAt((i) => i - 1)} disabled={disabled}
+          <button type="button" onClick={() => goTo(at - 1)} disabled={disabled}
                   className="flex h-9 items-center gap-1 rounded-pill px-3 text-[13.5px] font-medium text-ink hover:bg-surface-subtle disabled:opacity-60">
             <ChevronLeftIcon size={15} /> Back
           </button>
         )}
-        {!last && (
-          <button type="button" onClick={next} disabled={disabled}
-                  className="h-9 rounded-pill border border-border-control px-4 text-[13.5px] font-medium text-ink hover:bg-surface-subtle disabled:opacity-60">
-            {answers[at].trim() ? "Next" : "Skip"}
+        {last && (
+          <button type="button" onClick={send} disabled={disabled || answered === 0}
+                  className="h-9 rounded-pill bg-brand-blue px-4 text-[13.5px] font-medium text-white hover:bg-brand-blue-hover disabled:bg-surface-sunk disabled:text-text-muted">
+            Send answers
           </button>
         )}
-        <button type="button" onClick={send} disabled={disabled || answered === 0}
-                className="h-9 rounded-pill bg-brand-blue px-4 text-[13.5px] font-medium text-white hover:bg-brand-blue-hover disabled:bg-surface-sunk disabled:text-text-muted">
-          Send answers
-        </button>
       </footer>
     </section>
   );
