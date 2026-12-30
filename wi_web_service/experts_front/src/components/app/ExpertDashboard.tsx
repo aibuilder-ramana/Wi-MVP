@@ -142,7 +142,7 @@ function PublicPage({ handle }: { handle: string; first?: string }) {
       <div className="flex gap-2">
         <button type="button" onClick={() => void copy("page")}
                 className="inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-lg bg-brand-blue px-3 text-[13.5px] font-semibold text-white hover:opacity-90">
-          {copied === "page" ? <><CheckIcon size={15} />Copied</> : <><LinkIcon size={15} />Copy link</>}
+          {copied === "page" ? <><CheckIcon size={15} />Copied</> : <><LinkIcon size={15} /><span className="truncate">{page.replace(/^https?:\/\//, "")}</span></>}
         </button>
         <a href={page} target="_blank" rel="noreferrer"
            className="inline-flex h-9 flex-1 items-center justify-center rounded-lg border border-border-control bg-surface-card px-3 text-[13.5px] font-semibold text-ink no-underline hover:bg-surface-subtle hover:text-ink">

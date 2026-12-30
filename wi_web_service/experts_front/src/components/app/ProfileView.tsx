@@ -31,9 +31,13 @@ export function ProfileView({ data }: { data: PublicExpert }) {
   const [copied, setCopied] = useState(false);
   const pitch = `Have a question? Ask ${first} on Wi:`;
 
+  // The button shows the link it copies (owner, 2026-12-30: "it should say askwi.ai/@..."):
+  // always the askwi.ai address, whichever Wi domain the app is open on.
+  const shareLink = data.slug ? `https://askwi.ai/@${data.slug}` : url;
+  const shown = shareLink.replace(/^https?:\/\//, "");
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(url || window.location.origin + pageHref);
+      await navigator.clipboard.writeText(shareLink || window.location.origin + pageHref);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1800);
     } catch { /* the link is on screen */ }
@@ -68,7 +72,7 @@ export function ProfileView({ data }: { data: PublicExpert }) {
           </Link>
           <button type="button" onClick={() => void copy()}
                   className="inline-flex h-9 items-center justify-center gap-2 rounded-md bg-brand-blue px-4 text-sm font-medium text-white hover:bg-brand-blue-hover">
-            {copied ? <><CheckIcon size={15} />Link copied</> : <><LinkIcon size={15} />Copy link</>}
+            {copied ? <><CheckIcon size={15} />Link copied</> : <><LinkIcon size={15} /><span className="truncate">{shown || "Copy link"}</span></>}
           </button>
           {pageHref && (
             // The public page is outside the app's pages: a plain link, a new tab.
