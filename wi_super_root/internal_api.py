@@ -103,6 +103,16 @@ SCHEDULED_TASK_NOTE = (
 )
 
 
+# In front of the request that waited for Google, run again once it connected: the agent
+# answers it now, and the chat doesn't show it a second time (window.REPLAY_PREFIX).
+REPLAY_NOTE = "[Google is connected now - answer the user's request that was waiting for it:]"
+
+
+def replay_text(question: str) -> str:
+    """The waiting request, marked as a replay (never marked twice)."""
+    return f"{REPLAY_NOTE} {question.removeprefix(REPLAY_NOTE).strip()}"
+
+
 def question_awaiting_connection(messages: Sequence[BaseMessage]) -> str | None:
     """The question to replay, or None. Pure, so it can be tested without a graph.
 
@@ -202,7 +212,7 @@ async def google_connected(body: GoogleConnectedRequest) -> dict[str, bool]:
 
     try:
         # ainvoke_agent returns an AgentReply (text and/or buttons), not a string.
-        reply = await ainvoke_agent(user_id, user.phone_number, last_question)
+        reply = await ainvoke_agent(user_id, user.phone_number, replay_text(last_question))
         await send_agent_reply(send_text_message, send_reply_buttons_message, user.phone_number, reply)
     except Exception:
         logger.error("replay after google-connected failed", exc_info=True, extra={"user_id": str(user_id)})
@@ -475,14 +485,15 @@ async def web_replay(body: WebReplayRequest) -> dict[str, object]:
     if not question:
         return {"messages": [], "replayed": False}
     logger.info("web replay after google connected", extra={"user_id": str(user.id)})
-    reply = await answer_on_web(user, question, chat_id)
+    reply = await answer_on_web(user, replay_text(question), chat_id)
     chat_info: dict[str, object] = {"id": str(chat_id)}
     async with db_manager.session() as session:
         found = await session.get(Problem, chat_id)
         if found is not None:
             found.last_message_at = datetime.now(UTC)
             chat_info = _chat_out(found)
-    return {"messages": _web_messages(reply), "chat": chat_info, "replayed": True, "question": question}
+    return {"messages": _web_messages(reply), "chat": chat_info, "replayed": True,
+            "question": question.removeprefix(REPLAY_NOTE).strip()}
 
 
 @router.post("/web/no-expert", response_model=dict)

@@ -360,7 +360,8 @@ async def test_after_google_connects_the_web_request_waiting_for_it_runs_again_i
                        ToolMessage("Connect Google", tool_call_id="c1", name="draft_send_email",
                                    artifact={"kind": api.CONNECT_ARTIFACT_KIND, "text": "Connect Google"})]
     reply = await api.web_replay(api.WebReplayRequest(user_id=endpoint.user.id))
-    assert endpoint.asked == ["send gmail to a@b.test"] and endpoint.answered_in == chat
+    # Marked as a replay, so the chat doesn't show their message twice (owner, 2026-12-30).
+    assert endpoint.asked == [api.replay_text("send gmail to a@b.test")] and endpoint.answered_in == chat
     assert reply["replayed"] is True and reply["question"] == "send gmail to a@b.test"
     assert [m["text"] for m in reply["messages"]] == ["Sure", "More"]
     assert endpoint.threads_read[-1] == f"web-{chat}"
@@ -372,3 +373,17 @@ async def test_an_answered_web_question_is_never_run_again(endpoint):
     endpoint.thread = [HumanMessage("what's the weather"), AIMessage("Sunny")]
     assert await api.web_replay(api.WebReplayRequest(user_id=endpoint.user.id)) == {"messages": [], "replayed": False}
     assert endpoint.asked == []
+
+
+def test_a_replayed_request_is_not_shown_again_and_never_marked_twice():
+    from langchain_core.messages import AIMessage as _AI
+    from langchain_core.messages import HumanMessage as _Human
+
+    from wi_super_root.agent.memory.chat import window
+
+    marked = api.replay_text("summarize my email from yesterday")
+    assert marked.startswith(window.REPLAY_PREFIX) and api.replay_text(marked) == marked
+    shown = window.exchanges([_Human("summarize my email from yesterday"), _AI("Connect Google first."),
+                              _Human(marked), _AI("Here are yesterday's emails")])
+    assert [(e.role, e.text) for e in shown] == [("user", "summarize my email from yesterday"),
+                                                 ("wi", "Connect Google first."), ("wi", "Here are yesterday's emails")]
