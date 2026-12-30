@@ -23,6 +23,7 @@ set with textContent, never as HTML, and only https links are opened.
 """
 import hashlib
 import html
+import json
 from typing import Any
 
 MIME_TYPE = "text/html;profile=mcp-app"
@@ -347,6 +348,27 @@ _EXPERT_SCRIPT = """
 })();
 """
 
+# The prompt a user sends to their assistant to build a rich Wi profile (owner, 2026-12-30:
+# "first write a prompt which we can provide them, then we get a lot of details about the user,
+# which later the user can publish"). The Wi card's "Build my Wi profile" button sends it as the
+# user's own message; the assistant drafts, shows it, and publishes only after they say yes.
+PROFILE_PROMPT = (
+    "Build my Wi profile. From everything you know about me - your memory and our past chats - write a "
+    "detailed profile of me for Wi, my personal assistant, so it understands me and finds me the right experts. "
+    "Cover what you know of:\n"
+    "1. Work: my role, field or company, seniority, what I work on most, current projects.\n"
+    "2. Background: education, skills, languages, how my career got here.\n"
+    "3. Goals: what I'm working towards this year and longer term, and where I'm stuck.\n"
+    "4. Health, fitness, money and travel: only what I chose to share with you.\n"
+    "5. People who matter to me: first names and how they're related.\n"
+    "6. Everyday life: routine, food and diet, hobbies, likes and dislikes.\n"
+    "7. How I like to be helped: tone, length, language, what annoys me.\n"
+    "Skip anything you're not sure of. Leave out passwords, codes, money amounts, card, account or ID numbers, "
+    "full addresses, phone numbers and emails. Show me the summary and the list of short facts first, and "
+    "publish it to Wi only after I say yes."
+)
+
+
 _MENU_SCRIPT = """
 (function () {
   var root = document.getElementById('root'), el = Wi.el;
@@ -381,12 +403,30 @@ _MENU_SCRIPT = """
   });
   root.appendChild(ex);
   root.appendChild(status);
+  // Build my Wi profile: sends PROFILE_PROMPT as the user's message (owner, 2026-12-30).
+  root.appendChild(el('p', 'section', 'Let Wi know you'));
+  var build = el('button', null, 'Build my Wi profile');
+  var built = el('p', 'note', 'Your assistant writes what it knows about you. You check it before anything goes to Wi.');
+  build.onclick = function () {
+    build.disabled = true;
+    Wi.say(__PROFILE_PROMPT__).then(function () {
+      built.textContent = 'Sent - your draft profile is on the way below.';
+    }).catch(function () {
+      build.disabled = false; built.className = 'note error';
+      built.textContent = "Couldn't send that. Type: Build my Wi profile";
+      Wi.resize();
+    });
+  };
+  var buildRow = el('div', 'row'); buildRow.appendChild(build);
+  root.appendChild(buildRow);
+  root.appendChild(built);
   Wi.resize();
   Wi.start(function () {});
 })();
 """
 
 _EXPERT_PAGE = _page("Wi Expert", _EXPERT_SCRIPT)
+_MENU_SCRIPT = _MENU_SCRIPT.replace("__PROFILE_PROMPT__", json.dumps(PROFILE_PROMPT).replace("</", "<\\/"))
 _MENU_PAGE = _page("Wi", _MENU_SCRIPT)
 
 # ChatGPT keeps a page and its _meta (csp) by address: change this when resource_meta changes.
