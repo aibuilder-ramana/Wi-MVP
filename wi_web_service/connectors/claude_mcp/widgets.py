@@ -3,7 +3,7 @@ chat (the MCP Apps extension, io.modelcontextprotocol/ui, spec 2026-01-26).
 
     EXPERT_URI    find_wi_expert's card, the same as Wi's WhatsApp expert
                   card (picture, name, title, rating, price) with "Why for
-                  you": one [View profile] button opening
+                  you": one [Chat with {first name}] button opening
                   Wi's expert page (chatting, booking and payment stay on
                   Wi). The card's data comes in the result's _meta, which
                   only the card sees, so the assistant can't redraw it
@@ -332,8 +332,9 @@ _EXPERT_SCRIPT = """
     // One button (owner, 2026-12-30): the expert's Wi profile, where they chat and book.
     // Live: a card button calling introduce_me did open the chat, but ChatGPT doesn't hand the
     // card the result's link, so the card looked broken.
-    var open = el('button', 'primary', 'View profile');
-    open.onclick = function () { Wi.openLink(r.profile_link || r.link); };
+    // "Chat with {first name}" (owner, 2026-12-30): their Wi page with the chat open.
+    var open = el('button', 'primary', 'Chat with ' + first);
+    open.onclick = function () { Wi.openLink(r.link || r.profile_link); };
     row.appendChild(open);
     root.appendChild(row);
     root.appendChild(el('p', 'note', 'Chatting, booking and payment happen on Wi.'));

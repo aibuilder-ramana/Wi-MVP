@@ -356,7 +356,7 @@ def test_the_cards_are_served_as_mcp_apps_with_the_logo(app, world):
     assert set(listed) == {widgets.EXPERT_URI, widgets.MENU_URI}
     expert = _mcp(app, access, "resources/read", {"uri": widgets.EXPERT_URI}, id_=4).json()["result"]["contents"][0]
     assert expert["_meta"]["openai/widgetDescription"] == widgets.EXPERT_SHOWN    # ChatGPT: don't show it again
-    for uri, needs in ((widgets.EXPERT_URI, "View profile"), (widgets.MENU_URI, "What do you need help with?")):
+    for uri, needs in ((widgets.EXPERT_URI, "'Chat with ' + first"), (widgets.MENU_URI, "What do you need help with?")):
         content = _mcp(app, access, "resources/read", {"uri": uri}, id_=3).json()["result"]["contents"][0]
         assert content["mimeType"] == "text/html;profile=mcp-app"
         assert content["text"].startswith("<!doctype html>") and needs in content["text"]
@@ -751,8 +751,8 @@ def test_introduce_me_says_why_it_could_not(app, world, expert_id, intro, refuse
 
 
 def test_the_card_has_one_button_that_opens_the_profile():
-    """Owner, 2026-12-30: no Introduce me + Profile, one button to the profile."""
+    """Owner, 2026-12-30: no Introduce me + Profile, one "Chat with {first name}" to their Wi page."""
     page = widgets.expert_html("https://beta.getwi.app")
-    assert "View profile" in page and "Wi.openLink(r.profile_link || r.link)" in page
+    assert "'Chat with ' + first" in page and "Wi.openLink(r.link || r.profile_link)" in page
     assert "callTool('introduce_me'" not in page and "'Profile'" not in page and "Book a call" not in page
     assert "Open chat with" in page                       # introduce_me asked for in words still shows the chat

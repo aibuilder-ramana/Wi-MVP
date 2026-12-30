@@ -152,7 +152,7 @@ CARD_ESSENTIALS = ("found", "expert_id", "name", "first_name", "title", "why", "
 REPLY_SHAPE = (
     "How to reply: answer their question yourself first, short and structured - a one-line answer, then a few "
     "clear steps or points under short headings if it helps. Then one line: their Wi Expert is on the card above "
-    "(View profile opens their Wi page, where they can chat with them and book a call). Don't show the expert again: no name "
+    "(the button opens their chat on Wi, where they can also book a call). Don't show the expert again: no name "
     "card, picture, price or link. If they ask you to introduce them, call introduce_me with this expert_id."
 )
 
