@@ -51,6 +51,10 @@ _WI_NOTE = re.compile(r"^\s*\[(?:Pending-action classifier|Criticality|details t
 # The start of internal_api.SCHEDULED_TASK_NOTE (which imports the pipeline,
 # so it can't be imported here; a test keeps the two in step).
 SCHEDULED_TASK_PREFIX = "[Scheduled task the user set up earlier"
+# The start of internal_api.REPLAY_NOTE: the request that waited for Google, run again once
+# it connected. Hidden like a scheduled task - the user's own message is already in the
+# chat above (owner, 2026-12-30: "no need to send the message again").
+REPLAY_PREFIX = "[Google is connected now"
 
 
 @dataclass(frozen=True)
@@ -69,7 +73,7 @@ def user_text(content: Any) -> str:
     while (stripped := _WI_NOTE.sub("", text, count=1)) != text:
         text = stripped
     text = text.strip()
-    return "" if text.startswith(SCHEDULED_TASK_PREFIX) else text
+    return "" if text.startswith((SCHEDULED_TASK_PREFIX, REPLAY_PREFIX)) else text
 
 
 def _wi_text(message: AIMessage) -> str:

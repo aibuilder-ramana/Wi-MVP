@@ -228,7 +228,8 @@ export default function WiChat() {
 
   // Back from connecting Google (/?connected=google): the request that was
   // waiting for it ("send an email to ...") runs again here, once the chat
-  // has been read (owner, 2026-12-16: it only ran again on WhatsApp).
+  // has been read (owner, 2026-12-16: it only ran again on WhatsApp). Only Wi's
+  // answer is added: their message is already above (owner, 2026-12-30).
   const replayed = useRef(false);
   useEffect(() => {
     if (!member || !loaded || replayed.current) return;
@@ -246,7 +247,6 @@ export default function WiChat() {
           if (!reply.replayed || !reply.messages.length) return;
           setMessages((m) => [
             ...m,
-            { key: nextKey(), role: "user" as const, text: reply.question ?? "" },
             ...reply.messages.map((r) => ({ key: nextKey(), role: "wi" as const, text: r.text, buttons: r.buttons,
                                             expert: r.expert, noExpert: r.no_expert,
                                             reveal: !reducedMotion() && !parseQuestions(r.text) })),
