@@ -45,6 +45,7 @@ from wi_common.db.session import db_manager
 from wi_super_root import telemetry
 from wi_super_root.agent.llm import fast_client
 from wi_super_root.agent.memory.chat import messages as thread_messages
+from wi_super_root.agent.memory.chat import search as chat_search
 from wi_super_root.agent.memory.chat import threads
 from wi_super_root.agent.memory.chat.checkpoints import get_checkpointer
 from wi_super_root.config import get_settings
@@ -87,12 +88,8 @@ def _turn_times(messages: list[BaseMessage], times: dict[str, datetime]) -> dict
     return result
 
 
-# Tools whose results hold Gmail or Calendar content (agent/tools/google/).
-GOOGLE_TOOLS = frozenset({
-    "get_recent_emails", "search_emails", "draft_send_email", "draft_reply_email",
-    "get_upcoming_events", "find_events", "find_free_slots", "draft_create_event", "draft_update_event",
-    "draft_delete_event", "draft_respond_to_invite",
-})
+# Tools whose results hold Gmail or Calendar content (search.GOOGLE_TOOLS).
+GOOGLE_TOOLS = chat_search.GOOGLE_TOOLS
 CLEARED_TOOL = "(Email or calendar content, not kept after 30 days.)"
 CLEARED_REPLY = "(An answer from your email or calendar, not kept after 30 days.)"
 
@@ -148,6 +145,8 @@ async def compact_thread(user_id: uuid.UUID, now: datetime, thread_id: str | Non
     if not messages:
         return "empty"
     times = _turn_times(messages, await _message_times(config, messages))
+    # Kept chats are searchable (search.py): the user's words and Wi's replies, never Gmail or Calendar turns.
+    await chat_search.index(user_id, thread_id, messages, times)
     updated, cleared = clear_google_turns(messages, times, cutoff)
     if not cleared:
         return "kept"
@@ -204,6 +203,7 @@ async def _sweep_threads(now: datetime) -> dict[str, int]:
                     outcome = await compact_thread(owner, now, thread_id)              # a web chat
                 else:
                     await get_checkpointer().adelete_thread(thread_id)                 # a web chat that is gone
+                    await chat_search.forget_thread(thread_id)
                     outcome = "deleted"
         except Exception:
             # Not "thread": LogRecord reserves it, and logging raised inside

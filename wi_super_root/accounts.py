@@ -41,6 +41,7 @@ from wi_common.db.models import User
 from wi_common.db.session import db_manager
 from wi_super_root.agent.graph import append_to_thread
 from wi_super_root.agent.memory.chat import messages as thread_messages
+from wi_super_root.agent.memory.chat import search as chat_search
 from wi_super_root.agent.memory.chat import threads
 from wi_super_root.agent.memory.chat import window as memory_context
 from wi_super_root.agent.memory.chat.checkpoints import get_checkpointer
@@ -122,6 +123,7 @@ async def _fold_guest_web_chats(from_id: uuid.UUID, into_id: uuid.UUID) -> int:
         await graph.aupdate_state({"configurable": {"thread_id": threads.web_thread(target)}}, {"messages": words})
     for chat in chats:
         await get_checkpointer().adelete_thread(threads.web_thread(chat))
+        await chat_search.forget_thread(threads.web_thread(chat))
     async with db_manager.session() as session:
         await session.execute(text("DELETE FROM problems WHERE id = ANY(:ids)"), {"ids": list(chats)})
         await session.execute(text("UPDATE problems SET last_message_at = now() WHERE id = :t"), {"t": target})

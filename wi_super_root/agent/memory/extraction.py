@@ -31,11 +31,12 @@ from typing import Any
 
 from langchain_core.messages import BaseMessage, HumanMessage
 from langchain_core.runnables import RunnableConfig
-from sqlalchemy import text
+from sqlalchemy import func, select, text
 
 from llm_gateway.budget import LLMBudgetExceeded
 from llm_gateway.clients import acomplete
 from llm_gateway.usage import Feature, LLMUsage
+from wi_common.db.models import PendingActionStatus, PendingAgentAction
 from wi_common.db.session import db_manager
 from wi_super_root.agent.llm import fast_client
 from wi_super_root.agent.memory import save_checks, user_preferences
@@ -43,7 +44,10 @@ from wi_super_root.agent.memory import user_memories as user_memory
 from wi_super_root.agent.memory.chat import messages as thread_messages
 from wi_super_root.agent.memory.chat import threads
 from wi_super_root.agent.memory.chat.window import user_text
+from wi_super_root.agent.waiting import open_items
+from wi_super_root.agent.waiting import store as pending
 from wi_super_root.config import get_settings
+from wi_super_root.whatsapp.reply import OutboundMessage
 
 logger = logging.getLogger("wi_super_root.agent.memory.extraction")
 
@@ -178,6 +182,8 @@ async def extract(user_id: uuid.UUID, words: list[str]) -> int:
     raw = await acomplete(client, _FIND_PROMPT, f"Saved already:\n{known}\n\nThe user's messages:\n{joined}",
                           400, _FIND_FORMAT, 0.0)
     count = 0
+    texts: list[str] = []
+    ids: dict[str, list[str]] = {"memory_ids": [], "preference_ids": []}
     for what, quote in parse_candidates(raw):
         if quote.lower() not in joined.lower():
             continue          # not the user's own words: never saved
@@ -188,15 +194,72 @@ async def extract(user_id: uuid.UUID, words: list[str]) -> int:
                 continue
             if shaped.place == "preference":
                 await user_preferences.save(session, user_id, key=shaped.key, text_=shaped.text, source=SOURCE)
+                await session.flush()
+                ids["preference_ids"] += [str(p.id) for p in await user_preferences.active(session, user_id)
+                                          if p.key == shaped.key]
             else:
-                await user_memory.save(
+                result = await user_memory.save(
                     session, user_id, text_=shaped.text, key=shaped.key, importance=shaped.importance,
                     triggers=shaped.triggers, source=SOURCE,
                     expires_at=user_memory.ends_at(shaped.until, None) if shaped.until else None,
                 )
+                await session.flush()
+                ids["memory_ids"].append(str(result.memory.id))
             await session.commit()
             count += 1
+            texts.append(shaped.text)
+    if texts:
+        await _offer_undo(user_id, texts, ids)
     return count
+
+
+# ---------------------------------------------------------------- telling the user
+
+# How long the "I also remembered ... [Undo]" note waits for the user's next message.
+ANNOUNCE_DAYS = 7
+AUTO = "auto"
+ANNOUNCED = "announced"
+
+
+async def _offer_undo(user_id: uuid.UUID, texts: list[str], ids: dict[str, list[str]]) -> None:
+    """One undo item for what was just saved; the user's next reply from Wi
+    says so, with [Undo] (announcement). Best effort."""
+    try:
+        await pending.create_pending_action(
+            user_id, pending.UNDO_MEMORY_KIND,
+            {**ids, "summary": "; ".join(texts)[:500], AUTO: True, ANNOUNCED: False}, ANNOUNCE_DAYS * 24 * 60)
+    except Exception:
+        logger.warning("could not offer undo for automatic memories", exc_info=True)
+
+
+async def announcement(user_id: uuid.UUID) -> OutboundMessage | None:
+    """"I also remembered: ..." with [Undo], once, after Wi's reply to the
+    user's next message (owner, 2026-12-30: show what Wi saved without
+    being asked). On the channel of that message, where the tap then works."""
+    try:
+        async with db_manager.session() as session:
+            rows = (await session.execute(
+                select(PendingAgentAction).where(
+                    PendingAgentAction.user_id == user_id, PendingAgentAction.kind == pending.UNDO_MEMORY_KIND,
+                    PendingAgentAction.status == PendingActionStatus.PENDING,
+                    PendingAgentAction.expires_at > func.now(),
+                    PendingAgentAction.payload[AUTO].as_boolean().is_(True),
+                    PendingAgentAction.payload[ANNOUNCED].as_boolean().is_(False),
+                ).order_by(PendingAgentAction.created_at.desc()).limit(1)
+            )).scalars().all()
+            if not rows:
+                return None
+            item = rows[0]
+            item.payload = {**(item.payload or {}), ANNOUNCED: True, pending.CHANNEL: pending.here()}
+            await session.commit()
+            summary = str(item.payload.get("summary") or "")
+            ref = pending.ref(item)
+    except Exception:
+        logger.warning("could not read automatic memories to announce", exc_info=True)
+        return None
+    if not summary:
+        return None
+    return OutboundMessage(text=f"I also remembered: \"{summary}\".", buttons=[open_items.button(ref, "u", "Undo")])
 
 
 async def _finish(user_id: uuid.UUID, claimed_at: datetime, newest: datetime | None) -> None:

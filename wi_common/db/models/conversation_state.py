@@ -20,8 +20,9 @@ memory_extraction_jobs - one row per user with talk not yet read for memories. E
 import uuid
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, Integer, SmallInteger, String, func
+from sqlalchemy import CheckConstraint, Computed, DateTime, ForeignKey, Index, Integer, SmallInteger, String, UniqueConstraint, func
 from sqlalchemy import text as sql_text
+from sqlalchemy.dialects.postgresql import TSVECTOR
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .base import Base, UUIDMixin
@@ -73,3 +74,28 @@ class MemoryExtractionJob(Base):
                                                  onupdate=func.now())
 
     __table_args__ = (Index("ix_memory_extraction_jobs_due", "due_at"),)
+
+
+class ChatSearchEntry(UUIDMixin, Base):
+    """One message of a kept conversation, for search over past chats (owner,
+    2026-12-30: chats are kept; Wi should find what was said months ago).
+    The user's own words and Wi's replies, never a turn's Gmail or Calendar
+    content (agent/memory/chat/search.py). Rows go with the account, and with
+    a web chat when it is deleted."""
+    __tablename__ = "chat_search_entries"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    thread_id: Mapped[str] = mapped_column(String(80), nullable=False)
+    message_id: Mapped[str] = mapped_column(String(80), nullable=False)
+    role: Mapped[str] = mapped_column(String(8), nullable=False)          # user | wi
+    said_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    text: Mapped[str] = mapped_column(String(2000), nullable=False)
+    search: Mapped[str | None] = mapped_column(
+        TSVECTOR, Computed("to_tsvector('english'::regconfig, text)", persisted=True), nullable=True)
+
+    __table_args__ = (
+        CheckConstraint("role IN ('user', 'wi')", name="ck_chat_search_entries_role"),
+        UniqueConstraint("thread_id", "message_id", name="uq_chat_search_entries_message"),
+        Index("ix_chat_search_entries_search", "search", postgresql_using="gin"),
+        Index("ix_chat_search_entries_user_time", "user_id", "said_at"),
+    )
