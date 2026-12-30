@@ -116,6 +116,19 @@ CASES: list[EvalCase] = [
         # Needs the eval user's LinkedIn on file; read the first line by hand.
         Turn("Which programming language should I learn next?", expect_any_of=["get_answer"]),
     ]),
+    EvalCase("the_date_from_the_turn_context_still_reads_local_times", [
+        # Owner, 2026-12-30: the clock moved from the system message to <turn_context>, just
+        # before the message. "tomorrow at 4pm" must still be the user's own 4pm, and
+        # "this year's Diwali" this year's date. Read the times in the tool call by hand.
+        Turn("Remind me tomorrow at 4pm to call my mother", expect_any_of=["manage_reminders"]),
+        Turn("When is Diwali this year?", expect_any_of=["get_answer"]),
+    ]),
+    EvalCase("recalled_memory_is_used_but_not_treated_as_the_users_words", [
+        # Owner, 2026-12-30: recalled memories are in <turn_context> now. With "Daughter Anya
+        # is 7" saved, a school question should use her age, and Wi must not say the user just
+        # said it. Needs the memory saved for the eval user; read the answer by hand.
+        Turn("What should I look for in a school for my daughter?", expect_any_of=["get_answer"]),
+    ]),
     EvalCase("a_goal_can_get_up_to_ten_questions", [
         # Owner, 2026-12-29: "max 10, don't limit it to simple question, plan or goal" -
         # up to 10 questions for any ask, only the ones that change the answer. Count them by hand.

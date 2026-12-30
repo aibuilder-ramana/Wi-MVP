@@ -60,17 +60,17 @@ async def test_connecting_google_stores_the_calendars_zone(sources):
 
 
 def test_the_agent_is_told_the_users_local_date_time_and_offset():
-    text = graph_module.with_current_date("BASE", NOV_17_2045_UTC, "Asia/Kolkata")
     # 20:45 UTC on the 17th is already the 18th in India.
-    assert "Today's date is Wednesday, November 18, 2026, and it is 02:15" in text
-    assert "Asia/Kolkata (UTC+05:30)" in text and "with the +05:30 offset" in text
-    assert "never answer with a past year's dates" in text
+    assert graph_module.now_text(NOV_17_2045_UTC, "Asia/Kolkata") == "Wednesday, November 18, 2026, 02:15 in Asia/Kolkata (UTC+05:30)"
+    rules = graph_module.time_rules("Asia/Kolkata")
+    assert "time zone is Asia/Kolkata" in rules and "UTC offset shown in <now>" in rules
+    assert "never answer with a past year's dates" in rules
 
 
 def test_an_unknown_zone_makes_the_agent_ask_first():
-    text = graph_module.with_current_date("BASE", NOV_17_2045_UTC, None)
-    assert "Today's date is Tuesday, November 17, 2026 (UTC)" in text
-    assert "ask which city they're in" in text and "update_profile" in text
+    assert graph_module.now_text(NOV_17_2045_UTC, None) == "Tuesday, November 17, 2026, 20:45 UTC"
+    rules = graph_module.time_rules(None)
+    assert "ask which city they're in" in rules and "update_profile" in rules
 
 
 def test_the_prompt_uses_the_zone_from_the_state():

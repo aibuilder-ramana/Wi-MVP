@@ -56,6 +56,8 @@ def test_the_agent_prompt_uses_the_window():
     sent = prompt({"messages": _thread(15), "timezone": "Asia/Kolkata", "profile": ""})
     assert isinstance(sent[0], SystemMessage) and "You are Wi" in sent[0].content
     assert [m.content for m in sent if isinstance(m, HumanMessage)][0] == "question 6"
+    humans = [i for i, m in enumerate(sent) if isinstance(m, HumanMessage)]
+    assert sent[humans[-2]].content.startswith("<turn_context>")   # just before the latest user message
 
 
 # --- the helpers' view -------------------------------------------------------------
