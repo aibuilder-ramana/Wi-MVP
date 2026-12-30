@@ -80,6 +80,12 @@ def render_continue_page(action: str, title: str, message: str, expired: str) ->
 """)
 
 
+def google_connection_error(message: str, cancelled: bool = False) -> str:
+    title = "Google connection cancelled" if cancelled else "Google connection incomplete"
+    retry = "" if cancelled else '<a class="btn btn-primary" href="/connect/google">Try again</a>'
+    return _page(f'<h1>{title}</h1><p>{escape(message)}</p>{retry} <a class="btn" href="/">Return to Wi</a>')
+
+
 def render_error_page(message: str) -> str:
     safe_message = escape(message)
     return _page(f"""

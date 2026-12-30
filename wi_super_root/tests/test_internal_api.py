@@ -63,23 +63,12 @@ async def test_a_replayed_answer_with_buttons_goes_out_as_one_interactive_messag
     assert "Set?" not in replay.texts
 
 
-async def test_a_grant_missing_a_box_says_so_instead_of_youre_connected(replay, monkeypatch):
-    """Live 2026-12-29: "You're connected!" and then, on the next ask, Connect Google again."""
+async def test_partial_consent_confirms_only_granted_permissions(replay):
     replay.connection = SimpleNamespace(granted_scopes=["https://www.googleapis.com/auth/gmail.send"])
-    prompts = []
-
-    async def prompt(user_id, text):
-        prompts.append(text)
-        return "sent"
-
-    monkeypatch.setattr(api, "send_connect_prompt", prompt)
     result = await api.google_connected(api.GoogleConnectedRequest(user_id=str(uuid.uuid4())))
-    assert result == {"notified": True, "replayed": False}
-    assert prompts == [api.MISSING_PERMISSION]
-    assert api.CONNECTED_MESSAGE not in replay.texts
+    assert result == {"notified": True, "replayed": True}
+    assert replay.texts[0] == "Google connected! I can send email."
 
-
-# ------------------------------------------- which question, if any, is replayed
 
 def _connect_prompt(tool="calendar_lookup", kind="connect_prompt"):
     return ToolMessage(content="I just sent you a button", name=tool, tool_call_id="c1", artifact={"kind": kind, "text": ""})

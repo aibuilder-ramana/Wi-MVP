@@ -75,7 +75,7 @@ def world(monkeypatch):
 
     connection = SimpleNamespace(google_email="me@x.test")
 
-    async def authed_service(_user, _api, _version, account=""):
+    async def authed_service(_user, _api, _version, account="", *, sending=False):
         return (state.calendar, connection) if state.connected else (None, None)
 
     async def authed_services(_user, _api, _version):
@@ -652,7 +652,7 @@ async def test_a_change_is_carried_out_on_the_account_that_has_the_meeting(world
     async def authed_services(_user, _api, _version):
         return [(world.calendar, home), (work_cal, work)], None
 
-    async def authed_service(_user, _api, _version, account=""):
+    async def authed_service(_user, _api, _version, account="", *, sending=False):
         used.append(account)
         return (work_cal if account == "me@work.test" else world.calendar), work
 

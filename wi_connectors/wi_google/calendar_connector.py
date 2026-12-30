@@ -19,6 +19,7 @@ from googleapiclient.discovery import build
 from googleapiclient.errors import HttpError
 
 from wi_common.config import get_settings as get_data_access_settings
+from wi_common.google.permissions import CALENDAR_READ
 from wi_connectors.core import persistence, sources
 from wi_connectors.core.connector import BaseConnector, ConnectorConfig
 from wi_connectors.core.retry import RateLimiter, call_with_retry
@@ -48,12 +49,7 @@ class CalendarConnector(BaseConnector):
     CONNECTOR_TYPE = "calendar"
     # Any scope that can read events. New connections ask for
     # .../auth/calendar (wi_common.google.oauth.SCOPES).
-    REQUIRED_SCOPES = [
-        "https://www.googleapis.com/auth/calendar",
-        "https://www.googleapis.com/auth/calendar.readonly",
-        "https://www.googleapis.com/auth/calendar.events",
-        "https://www.googleapis.com/auth/calendar.events.readonly",
-    ]
+    REQUIRED_SCOPES = sorted(CALENDAR_READ)
 
     def __init__(self, config: ConnectorConfig, sync_state: dict[str, Any] | None = None):
         super().__init__(config, sync_state)
@@ -75,7 +71,6 @@ class CalendarConnector(BaseConnector):
                 token_uri="https://oauth2.googleapis.com/token",  # noqa: S106 - a public endpoint URL, not a secret
                 client_id=google_config.client_id,
                 client_secret=google_config.client_secret,
-                scopes=self.config.scopes,
             )
             if credentials.expired and credentials.refresh_token:
                 credentials.refresh(Request())

@@ -40,7 +40,7 @@ import logging
 import uuid
 from collections.abc import Sequence
 from datetime import UTC, datetime
-from typing import Any, Optional
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
 from langchain_core.messages import BaseMessage, HumanMessage, ToolMessage
@@ -50,6 +50,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from wi_common.db.models import Problem, User
 from wi_common.db.session import db_manager
+from wi_common.google.permissions import confirmation
 from wi_common.security.gate import NO_EXPERT_YET
 from wi_common.security.service_auth import require_service_token
 from wi_common.utils.phone import find_user_by_phone, phone_digits
@@ -57,10 +58,7 @@ from wi_rag.graph import get_graph_service
 from wi_super_root import claude_connector
 from wi_super_root.agent.connections.google import (
     CONNECT_ARTIFACT_KIND,
-    MISSING_PERMISSION,
-    lacks_permission,
     newest_connection,
-    send_connect_prompt,
 )
 from wi_super_root.agent.graph import ainvoke_agent, get_agent_graph, record_assistant_message
 from wi_super_root.agent.memory.chat import threads
@@ -184,14 +182,8 @@ async def google_connected(body: GoogleConnectedRequest) -> dict[str, bool]:
         return {"notified": False}
 
     newest = await newest_connection(user_id)
-    if lacks_permission(newest):
-        # A box was left unticked on Google's consent screen: say so now,
-        # not "You're connected!" followed by a connect prompt on the next ask.
-        if await send_connect_prompt(user_id, MISSING_PERMISSION) is None:
-            send_text_message(user.phone_number, MISSING_PERMISSION)
-        return {"notified": True, "replayed": False}
-
-    send_text_message(user.phone_number, CONNECTED_MESSAGE)
+    message = confirmation(newest.granted_scopes) if newest is not None else CONNECTED_MESSAGE
+    send_text_message(user.phone_number, message)
 
     last_question = await _last_human_message(user_id)
     if not last_question:

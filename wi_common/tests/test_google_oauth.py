@@ -239,6 +239,37 @@ async def test_refresh_failures_return_none(google, monkeypatch, status, body):
     google.status, google.body = status, body
     assert await GoogleOAuthManager().refresh_access_token("conn-1", _encrypted(), []) is None
     assert google.calls, "must fail at Google, not before"
+    if body["error"] != "invalid_grant":
+        assert await GoogleOAuthManager().refresh_access_token(
+            "conn-1", _encrypted(), [], raise_on_invalid_grant=True,
+        ) is None
+
+
+@pytest.mark.asyncio
+async def test_only_structured_invalid_grant_requires_reconnect(google, caplog):
+    google.status = 400
+    google.body = {"error": "invalid_grant", "error_description": "sensitive detail"}
+    with pytest.raises(google_oauth.InvalidGoogleGrant):
+        await GoogleOAuthManager().refresh_access_token("conn-1", _encrypted(), [], raise_on_invalid_grant=True)
+    assert "sensitive detail" not in caplog.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("error", ["invalid_scope", "invalid_client", "temporarily_unavailable"])
+async def test_other_errors_never_require_reconnect(google, error):
+    google.status = 400
+    google.body = {"error": error, "error_description": "invalid_grant"}
+    assert await GoogleOAuthManager().refresh_access_token(
+        "conn-1", _encrypted(), [], raise_on_invalid_grant=True,
+    ) is None
+
+
+@pytest.mark.asyncio
+async def test_refresh_timeout_does_not_require_reconnect(google):
+    google.error = requests.exceptions.Timeout()
+    assert await GoogleOAuthManager().refresh_access_token(
+        "conn-1", _encrypted(), [], raise_on_invalid_grant=True,
+    ) is None
 
 
 @pytest.mark.asyncio
@@ -250,7 +281,9 @@ async def test_refresh_network_failure_returns_none(google):
 
 @pytest.mark.asyncio
 async def test_refresh_with_an_undecryptable_token_returns_none_without_calling_google(google):
-    assert await GoogleOAuthManager().refresh_access_token("conn-1", "not-a-fernet-token", []) is None
+    assert await GoogleOAuthManager().refresh_access_token(
+        "conn-1", "not-a-fernet-token", [], raise_on_invalid_grant=True,
+    ) is None
     assert google.calls == []
 
 
@@ -262,7 +295,7 @@ def test_credentials_are_built_from_the_stored_refresh_token():
     assert creds.token == "ya29.live"
     assert creds.refresh_token == "1//stored"
     assert creds.client_id == CLIENT_ID
-    assert creds.scopes == ["openid"]
+    assert not creds.scopes
 
 
 def test_build_service_passes_the_credentials_to_the_discovery_client(monkeypatch):
@@ -343,3 +376,20 @@ async def test_an_undecryptable_token_cannot_be_revoked(revoke_endpoint):
     assert await revoke_google_access("garbage") is False
     assert revoke_endpoint.requests == []
 
+
+
+@pytest.mark.parametrize("granted", [None, "", []])
+def test_missing_scope_evidence_never_enables_requested_permissions(granted):
+    creds = SimpleNamespace(granted_scopes=granted, scopes=["gmail.send"])
+    assert google_oauth.granted_scopes(creds) == []
+
+
+@pytest.mark.parametrize("mask", range(8))
+def test_confirmation_only_describes_selected_permissions(mask):
+    from wi_common.google.permissions import ROOT, confirmation
+
+    names = ["gmail.readonly", "gmail.send", "calendar.events"]
+    reply = confirmation([ROOT + name for i, name in enumerate(names) if mask & (1 << i)])
+    for i, phrase in enumerate(["read email", "send email", "manage calendar events"]):
+        assert (phrase in reply) == bool(mask & (1 << i))
+    assert "reconnect" not in reply.lower()

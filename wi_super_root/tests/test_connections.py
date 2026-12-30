@@ -1,6 +1,6 @@
 """The connection helpers every Google / LinkedIn tool leans on,
 against a real Postgres: finding the active connection, what a failed token
-refresh does to it (REAUTH_REQUIRED, once), the connect / reconnect prompts
+refresh does to it (REAUTH_REQUIRED only on invalid_grant), the connect / reconnect prompts
 (template first, plain link when the template send fails), and saving a
 LinkedIn profile. Google, Meta and the LinkedIn lookup are faked."""
 import uuid
@@ -16,6 +16,7 @@ from wi_common.db.models import (
     GoogleConnectionStatus,
     User,
 )
+from wi_common.google.permissions import GMAIL_SEND_SCOPE
 from wi_common.security.whatsapp_signing import verify_token
 from wi_meta import Rejected, Sent
 from wi_super_root.agent.connections import google, linkedin
@@ -30,7 +31,7 @@ async def db():
         yield manager
 
 
-ALL_SCOPES = [google.GMAIL_SEND_SCOPE, "https://www.googleapis.com/auth/gmail.readonly",
+ALL_SCOPES = [GMAIL_SEND_SCOPE, "https://www.googleapis.com/auth/gmail.readonly",
               "https://www.googleapis.com/auth/calendar.events"]
 
 
@@ -56,7 +57,11 @@ class FakeOAuth:
     token: dict | None = {"access_token": "live-token"}
     built: list = []
 
-    async def refresh_access_token(self, connection_id, encrypted_refresh_token, scopes):
+    revoked = False
+
+    async def refresh_access_token(self, connection_id, encrypted_refresh_token, scopes, *, raise_on_invalid_grant):
+        if self.revoked and raise_on_invalid_grant:
+            raise google.InvalidGoogleGrant
         return self.token
 
     def build_service(self, connection, access_token, name, version):
@@ -68,6 +73,7 @@ class FakeOAuth:
 def oauth(monkeypatch):
     FakeOAuth.token = {"access_token": "live-token"}
     FakeOAuth.built = []
+    FakeOAuth.revoked = False
     monkeypatch.setattr(google, "GoogleOAuthManager", FakeOAuth)
     return FakeOAuth
 
@@ -107,10 +113,10 @@ async def test_an_active_connection_builds_the_service_with_a_fresh_token(db, oa
     assert oauth.built == [(connection_id, "live-token", "calendar", "v3")]
 
 
-async def test_a_failed_refresh_flips_the_connection_to_reauth_required(db, oauth):
+async def test_invalid_grant_flips_the_connection_to_reauth_required(db, oauth):
     user_id = await add_user(db)
     connection_id = await _google(db, user_id)
-    oauth.token = None
+    oauth.revoked = True
     service, connection = await google.authed_service(user_id, "gmail", "v1")
     assert service is None and connection.id == connection_id
     assert await _google_status(db, connection_id) == GoogleConnectionStatus.REAUTH_REQUIRED
@@ -148,9 +154,44 @@ async def test_reading_covers_every_account_that_works(db, oauth):
     assert [c.id for _, c in services] == [home, work] and broken is None
 
 
+@pytest.mark.parametrize("web", [True, False])
+async def test_transient_failure_keeps_account_active_and_skips_connect_prompt(db, oauth, monkeypatch, web):
+    monkeypatch.setattr(google, "on_web", lambda: web)
+    user_id = await add_user(db, phone_number="+14155550123")
+    conn = await _google(db, user_id)
+    oauth.token = None
+    services, failure = await google.authed_services(user_id, "gmail", "v1")
+    assert not services and failure is google.GoogleUnavailable.RETRY_LATER
+    text, artifact = await google.not_connected_message(user_id, failure)
+    assert artifact["kind"] == google.UNAVAILABLE_ARTIFACT_KIND
+    assert "try again" in text and "connect" not in text and "buttons" not in artifact
+    assert await _google_status(db, conn) == GoogleConnectionStatus.ACTIVE
+    oauth.token = {"access_token": "restored"}
+    assert (await google.authed_service(user_id, "gmail", "v1"))[0] is not None
+
+
+async def test_transient_failure_keeps_other_account_available(db, oauth, monkeypatch):
+    user_id, home, work = await _two_accounts(db)
+
+    async def refresh(self, connection_id, *args, **kwargs):
+        return None if connection_id == home else self.token
+
+    monkeypatch.setattr(oauth, "refresh_access_token", refresh)
+    services, failure = await google.authed_services(user_id, "gmail", "v1")
+    assert [c.id for _, c in services] == [work] and failure is None
+    assert await _google_status(db, home) == GoogleConnectionStatus.ACTIVE
+
+
+async def test_send_only_does_not_require_inbox_permission(db, oauth):
+    user_id = await add_user(db)
+    await _google(db, user_id, scopes=[GMAIL_SEND_SCOPE])
+    assert (await google.authed_service(user_id, "gmail", "v1"))[0] is None
+    assert (await google.authed_service(user_id, "gmail", "v1", sending=True))[0] is not None
+
+
 async def test_no_working_account_names_one_to_reconnect(db, oauth):
     user_id, home, _ = await _two_accounts(db)
-    oauth.token = None
+    oauth.revoked = True
     services, broken = await google.authed_services(user_id, "gmail", "v1")
     assert services == [] and broken.id == home
 
@@ -171,8 +212,8 @@ async def test_recording_a_refresh_failure_is_transition_only(db):
     connection_id = await _google(db, user_id, status=GoogleConnectionStatus.REAUTH_REQUIRED)
     async with db.session() as session:
         before = (await session.get(GoogleConnection, connection_id)).updated_at
-    await google._record_refresh_failure(connection_id)
-    await google._record_refresh_failure(uuid.uuid4())   # a vanished row is ignored
+    await google.mark_invalid_grant(connection_id, "enc")
+    await google.mark_invalid_grant(uuid.uuid4(), "enc")   # a vanished row is ignored
     async with db.session() as session:
         row = await session.get(GoogleConnection, connection_id)
     assert row.status == GoogleConnectionStatus.REAUTH_REQUIRED and row.updated_at == before
@@ -311,14 +352,14 @@ async def test_a_connection_without_gmail_read_is_never_refreshed_and_asks_for_t
     """Live 2026-12-29: a grant without one scope broke on its first refresh
     (invalid_scope) and the user got a bare "Connect Google" again."""
     user_id = await add_user(db, phone_number="+14155550123")
-    await _google(db, user_id, scopes=[google.GMAIL_SEND_SCOPE, "https://www.googleapis.com/auth/calendar.events"])
+    await _google(db, user_id, scopes=[GMAIL_SEND_SCOPE, "https://www.googleapis.com/auth/calendar.events"])
     calls = []
 
     async def refresh(*args):
         calls.append(args)
         return {"access_token": "t"}
 
-    monkeypatch.setattr(FakeOAuth, "refresh_access_token", lambda self, *a: refresh(*a))
+    monkeypatch.setattr(FakeOAuth, "refresh_access_token", lambda self, *a, **kw: refresh(*a))
     services, broken = await google.authed_services(user_id, "gmail", "v1")
     assert services == [] and broken is not None and calls == []
     calendar, _ = await google.authed_services(user_id, "calendar", "v3")
@@ -332,7 +373,7 @@ async def test_a_connection_without_gmail_read_is_never_refreshed_and_asks_for_t
 
 @pytest.mark.parametrize(("scopes", "text"), [
     (None, None),
-    ([google.GMAIL_SEND_SCOPE], "MISSING"),
+    ([GMAIL_SEND_SCOPE], "MISSING"),
 ])
 def test_the_prompt_names_what_is_wrong(scopes, text):
     connection = SimpleNamespace(granted_scopes=ALL_SCOPES if scopes is None else scopes)

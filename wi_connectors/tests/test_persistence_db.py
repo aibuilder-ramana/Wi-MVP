@@ -2,6 +2,7 @@
 (NUDGES_TEST_DATABASE_URL, the same throwaway database CI's nudges tests use;
 skipped without it): ingestion documents,
 checkpoints, push channels and connection lookups."""
+import asyncio
 import os
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -12,6 +13,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
+from wi_common.google.grants import mark_invalid_grant
 from wi_connectors.core import persistence as p
 
 TEST_URL = os.environ.get("NUDGES_TEST_DATABASE_URL")
@@ -183,8 +185,34 @@ async def test_two_active_connections_with_one_address_pick_the_oldest(db):
     assert (await p.get_connection_by_google_email("shared@example.test")).id == older.id
 
 
+async def test_sync_skips_transient_failure_and_only_notifies_once_for_invalid_grant(db, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from wi_connectors.core import connections
+
+    user, conn = await _user_and_connection(db)
+    monkeypatch.setattr(connections.sources, "names_for_scopes", lambda scopes: ["gmail"])
+    refresh = AsyncMock(return_value=None)
+    notify = AsyncMock()
+    monkeypatch.setattr(connections.GoogleOAuthManager, "refresh_access_token", refresh)
+    monkeypatch.setattr(connections, "notify_reconnect_required", notify)
+
+    assert await connections.connect(user.id, ["gmail"]) == {}
+    assert refresh.await_args.kwargs["raise_on_invalid_grant"] is True
+    notify.assert_not_awaited()
+    assert [c.id for c in await p.get_active_connections_for_user(user.id)] == [conn.id]
+
+    refresh.side_effect = connections.InvalidGoogleGrant
+    assert await connections.connect(user.id, ["gmail"]) == {}
+    assert await p.get_active_connections_for_user(user.id) == []
+    assert await connections.connect(user.id, ["gmail"]) == {}
+    notify.assert_awaited_once_with(user.id)
+
+
 async def test_reauth_is_flagged_only_on_the_transition(db):
     _, conn = await _user_and_connection(db)
-    assert await p.mark_connection_reauth_required(conn.id) is True
-    assert await p.mark_connection_reauth_required(conn.id) is False   # already flagged: don't notify again
-    assert await p.mark_connection_reauth_required(uuid.uuid4()) is False
+    assert not await mark_invalid_grant(conn.id, "stale")
+    results = await asyncio.gather(*(mark_invalid_grant(conn.id, conn.encrypted_refresh_token) for _ in range(2)))
+    assert sorted(results) == [False, True]
+    assert await mark_invalid_grant(conn.id, conn.encrypted_refresh_token) is False   # already flagged: don't notify again
+    assert await mark_invalid_grant(uuid.uuid4(), "enc") is False

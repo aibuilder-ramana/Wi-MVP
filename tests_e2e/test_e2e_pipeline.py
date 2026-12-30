@@ -145,7 +145,7 @@ class FakeExtractor:
 
 
 class _FakeOAuth:
-    async def refresh_access_token(self, connection_id, encrypted_refresh_token, scopes):
+    async def refresh_access_token(self, connection_id, encrypted_refresh_token, scopes, *, raise_on_invalid_grant=False):
         return {"access_token": "test-access-token", "refresh_token": "test-refresh-token"}
 
 

@@ -6,8 +6,8 @@ separate tools rather than one combined module.
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, time, timedelta, timezone
-from typing import Annotated, Any, List, Literal, Optional, Tuple
+from datetime import UTC, date, datetime, time, timedelta
+from typing import Annotated, Any, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from langchain_core.runnables import RunnableConfig
@@ -349,7 +349,7 @@ async def _add_at_once(user_id: uuid.UUID, item: PendingAgentAction, ttl: int) -
 
 async def remove_added_event(action: PendingAgentAction, session: AsyncSession, user_id: uuid.UUID) -> tuple[str, dict[str, Any] | None]:
     """[Undo] on an event added at once: it is deleted from the calendar."""
-    service, connection = await authed_service(user_id, "calendar", "v3", account=action.payload.get("account", ""))
+    service, connection = await authed_service(user_id, "calendar", "v3", account=action.payload.get("account", ""), sending=True)
     if service is None:
         return await not_connected_message(user_id, connection)
     service.events().delete(calendarId="primary", eventId=action.payload["event_id"]).execute()
@@ -361,7 +361,7 @@ async def remove_added_event(action: PendingAgentAction, session: AsyncSession, 
 
 async def create_event(action: PendingAgentAction, session: AsyncSession, user_id: uuid.UUID) -> tuple[str, dict[str, Any] | None]:
     """The confirmed event draft (waiting/drafts.py): creates the real event."""
-    service, connection = await authed_service(user_id, "calendar", "v3", account=action.payload.get("account", ""))
+    service, connection = await authed_service(user_id, "calendar", "v3", account=action.payload.get("account", ""), sending=True)
     if service is None:
         return await not_connected_message(user_id, connection)
 
@@ -562,7 +562,7 @@ async def draft_update_event(  # noqa: PLR0913 - LangChain @tool: the parameters
 
 async def update_event(action: PendingAgentAction, session: AsyncSession, user_id: uuid.UUID) -> tuple[str, dict[str, Any] | None]:
     """The confirmed change (waiting/drafts.py): applies it to the real event."""
-    service, connection = await authed_service(user_id, "calendar", "v3", account=action.payload.get("account", ""))
+    service, connection = await authed_service(user_id, "calendar", "v3", account=action.payload.get("account", ""), sending=True)
     if service is None:
         return await not_connected_message(user_id, connection)
 
@@ -621,7 +621,7 @@ async def draft_delete_event(event_query: str, config: RunnableConfig) -> tuple[
 
 async def delete_event(action: PendingAgentAction, session: AsyncSession, user_id: uuid.UUID) -> tuple[str, dict[str, Any] | None]:
     """The confirmed deletion (waiting/drafts.py): deletes the real event."""
-    service, connection = await authed_service(user_id, "calendar", "v3", account=action.payload.get("account", ""))
+    service, connection = await authed_service(user_id, "calendar", "v3", account=action.payload.get("account", ""), sending=True)
     if service is None:
         return await not_connected_message(user_id, connection)
 
@@ -834,7 +834,7 @@ async def draft_respond_to_invite(
 
 async def respond_to_invite(action: PendingAgentAction, session: AsyncSession, user_id: uuid.UUID) -> tuple[str, dict[str, Any] | None]:
     """The confirmed invite answer (waiting/drafts.py): sends it to the organizer."""
-    service, connection = await authed_service(user_id, "calendar", "v3", account=action.payload.get("account", ""))
+    service, connection = await authed_service(user_id, "calendar", "v3", account=action.payload.get("account", ""), sending=True)
     if service is None:
         return await not_connected_message(user_id, connection)
 

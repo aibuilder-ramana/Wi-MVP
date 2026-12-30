@@ -212,7 +212,7 @@ async def _connect(mode: str, claims: dict[str, object], code: str,
     profile = token_data["profile"]
     if not profile.email or not profile.email_verified:
         raise ValueError("Google did not return a verified email")
-    encrypted = google_connections.encryption.encrypt({"refresh_token": token_data["refresh_token"] or ""})
+    encrypted = google_connections.encrypt_grant(token_data["refresh_token"])
     user_id, connection_id = await _store_user(profile, encrypted, token_data["scopes"], uid)
     return user_id, connection_id, profile
 

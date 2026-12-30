@@ -8,7 +8,7 @@ import os
 import uuid
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Dict, List, Optional, Tuple, TypedDict, cast
+from typing import Any, TypedDict, cast
 
 # Google returns every scope a user has EVER granted this app, not just
 # the ones this specific request asked for - so a user who granted
@@ -20,6 +20,7 @@ from typing import Any, Dict, List, Optional, Tuple, TypedDict, cast
 # must be set before Flow is ever constructed below.
 os.environ.setdefault("OAUTHLIB_RELAX_TOKEN_SCOPE", "1")
 
+from google.auth.exceptions import RefreshError
 from google.auth.transport.requests import Request
 from google.oauth2 import id_token as google_id_token
 from google.oauth2.credentials import Credentials
@@ -33,6 +34,10 @@ from wi_common.security.encryption import TokenEncryption
 logger = logging.getLogger("wi_common.google.oauth")
 
 
+class InvalidGoogleGrant(Exception):
+    """Google explicitly rejected the refresh grant. The user must reconnect."""
+
+
 def granted_scopes(creds: Credentials) -> list[str]:
     """The scopes Google actually granted. `creds.scopes` is only what was
     asked for: each scope has its own box on Google's consent screen, so a
@@ -41,7 +46,7 @@ def granted_scopes(creds: Credentials) -> list[str]:
     granted = creds.granted_scopes
     if isinstance(granted, str):
         granted = granted.split()
-    return list(granted or creds.scopes or [])
+    return sorted(set(granted or []))
 
 
 class GoogleCredentials:
@@ -268,7 +273,7 @@ class GoogleOAuthManager:
             self._client_config(redirect_uri), scopes=list(self.IDENTITY_SCOPES), code_verifier=code_verifier,
         )
         flow.redirect_uri = redirect_uri
-        flow.fetch_token(code=code)
+        flow.fetch_token(code=code, timeout=15)
         return self._verify_identity(flow.credentials)
 
     async def exchange_code_for_tokens(
@@ -304,7 +309,7 @@ class GoogleOAuthManager:
             code_verifier=code_verifier,
         )
         flow.redirect_uri = redirect_uri
-        flow.fetch_token(code=code)
+        flow.fetch_token(code=code, timeout=15)
         creds = flow.credentials
 
         profile = self._verify_identity(creds)
@@ -340,16 +345,21 @@ class GoogleOAuthManager:
         connection_id: uuid.UUID,
         encrypted_refresh_token: str,
         scopes: list[str],
+        *,
+        raise_on_invalid_grant: bool = False,
     ) -> RefreshedGoogleToken | None:
         """Refresh the access token. `scopes` is the connection's saved
         grant, kept for callers; it is never sent to Google - see
-        refresh_access_token_sync.
+        refresh_access_token_sync. Only callers responsible for changing
+        connection state opt into InvalidGoogleGrant. Watch and expert
+        callers still receive None on any failure.
 
         The OAuth client is synchronous, so the blocking refresh runs in a
         worker thread and never holds the event loop.
         """
         return await asyncio.to_thread(
             self.refresh_access_token_sync, connection_id, encrypted_refresh_token, scopes,
+            raise_on_invalid_grant=raise_on_invalid_grant,
         )
 
     def refresh_access_token_sync(
@@ -357,6 +367,8 @@ class GoogleOAuthManager:
         connection_id: uuid.UUID,
         encrypted_refresh_token: str,
         scopes: list[str],
+        *,
+        raise_on_invalid_grant: bool = False,
     ) -> RefreshedGoogleToken | None:
         """The blocking refresh; call it from a worker thread (or via
         refresh_access_token) so a slow Google never freezes the loop.
@@ -386,9 +398,21 @@ class GoogleOAuthManager:
                 'refresh_token': creds.refresh_token,
                 'expiry': creds.expiry.isoformat() if creds.expiry else None
             }
-        except Exception:
-            logger.exception("Token refresh failed for %s", connection_id)
-            return None
+        except RefreshError as exc:
+            # google-auth puts the token endpoint's parsed response in args[1].
+            # Never infer revocation from free text or log the response body.
+            response = exc.args[1] if len(exc.args) > 1 else None
+            if isinstance(response, dict) and response.get("error") == "invalid_grant" and not exc.retryable:
+                logger.warning("Google rejected refresh grant for %s", connection_id)
+                if raise_on_invalid_grant:
+                    raise InvalidGoogleGrant from None
+            else:
+                code = response.get("error") if isinstance(response, dict) else None
+                category = code if code in ("invalid_scope", "invalid_client", "temporarily_unavailable") else "other"
+                logger.warning("Google refresh failed for %s (%s, retryable=%s)", connection_id, category, exc.retryable)
+        except Exception as exc:  # noqa: BLE001 - unexpected failures never invalidate a grant
+            logger.error("Google refresh failed for %s (%s)", connection_id, type(exc).__name__)
+        return None
 
     def get_credentials(self, connection: 'GoogleConnection', access_token: str) -> Credentials:
         """Build a Credentials object for an already-refreshed access token.
@@ -402,7 +426,7 @@ class GoogleOAuthManager:
             token_uri="https://oauth2.googleapis.com/token",  # noqa: S106 - a public endpoint URL, not a secret
             client_id=self.settings.google.client_id,
             client_secret=self.settings.google.client_secret,
-            scopes=connection.granted_scopes
+            # An SDK-managed refresh must also omit the requested scope list.
         )
 
     def build_service(self, connection: 'GoogleConnection', access_token: str, service_name: str, version: str) -> Any:

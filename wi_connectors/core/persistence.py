@@ -27,7 +27,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 logger = logging.getLogger("wi_connectors.core.persistence")
@@ -408,18 +408,3 @@ async def get_connection_by_google_email(google_email: str) -> GoogleConnection 
                 normalized_email, [str(c.id) for c in matches],
             )
         return matches[0] if matches else None
-
-
-async def mark_connection_reauth_required(connection_id: uuid.UUID) -> bool:
-    """Flips the connection to REAUTH_REQUIRED. Returns False (no write)
-    if it was already in that state - callers use this to notify the user
-    only on the transition INTO that state, not on every subsequent sync
-    pass that hits the same still-broken connection.
-    """
-    async with db_manager.session() as session:
-        conn = await session.get(GoogleConnection, connection_id)
-        if conn is None or conn.status == GoogleConnectionStatus.REAUTH_REQUIRED:
-            return False
-        conn.status = GoogleConnectionStatus.REAUTH_REQUIRED
-        await session.commit()
-        return True
