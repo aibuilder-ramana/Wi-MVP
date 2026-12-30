@@ -59,10 +59,10 @@ def deletion(monkeypatch):
     from wi_web_service.api import account_deletion as module
 
     calls = []
-    connection = SimpleNamespace(encrypted_refresh_token="enc", status="ACTIVE")
+    connection = SimpleNamespace(user_id=uuid.uuid4(), encrypted_refresh_token="enc", status="ACTIVE")
 
     class _Session:
-        async def get(self, model, key):
+        async def get(self, model, key, *, with_for_update=False):
             return connection
 
         async def execute(self, stmt):
@@ -87,7 +87,7 @@ def deletion(monkeypatch):
 async def test_account_deletion_stops_the_watch_revokes_then_deletes_everything(deletion, monkeypatch):
     module, calls, connection = deletion
     monkeypatch.setattr(httpx, "AsyncClient", _FakeHttp(calls))
-    await module.delete_account(uuid.uuid4())
+    await module.delete_account(connection.user_id)
     kinds = [c[0] if c[0] == "REVOKE" else c[1].split("/")[3] + ":" + c[0] for c in calls]
     assert kinds[:3] == ["sync:POST", "push:POST", "REVOKE"]
     assert calls[-1][0] == "DELETE" and "/internal/users/" in calls[-1][1]
@@ -95,7 +95,7 @@ async def test_account_deletion_stops_the_watch_revokes_then_deletes_everything(
 
 
 async def test_account_deletion_fails_loudly_when_the_rest_cannot_be_deleted(deletion, monkeypatch):
-    module, calls, _ = deletion
+    module, calls, connection = deletion
     monkeypatch.setattr(httpx, "AsyncClient", _FakeHttp(calls, fail="/internal/users/"))
     with pytest.raises(module.AccountDeletionFailed):
-        await module.delete_account(uuid.uuid4())
+        await module.delete_account(connection.user_id)
