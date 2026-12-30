@@ -70,7 +70,7 @@ export function PhoneField({
             onChange={(e) => onDigitsChange(nationalDigits(e.target.value, country))}
             aria-invalid={error ? true : undefined}
             aria-describedby={error ? errorId : undefined}
-            className="h-full w-full min-w-0 bg-transparent text-base text-ink tabular-nums outline-none placeholder:text-text-muted"
+            className="field-text h-full w-full min-w-0 bg-transparent text-ink tabular-nums outline-none placeholder:text-text-muted"
           />
         </div>
       </div>

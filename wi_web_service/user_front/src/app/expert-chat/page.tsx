@@ -86,7 +86,7 @@ function ChatFromAddress() {
   if (!chatId) {
     return (
       <div className="flex flex-col items-start gap-3 px-4 py-8 sm:px-8">
-        <p className="m-0 text-sm text-text-secondary">This chat doesn&apos;t exist. Experts appear here when Wi recommends one.</p>
+        <p className="caption m-0 text-text-secondary">This chat doesn&apos;t exist. Experts appear here when Wi recommends one.</p>
         <Link href="/" className={buttonSecondary}>
           Back to Wi
         </Link>
@@ -313,7 +313,7 @@ function ExpertChat({ chatId, expert = "", book }: {
   if (failed) {
     return (
       <div className="flex flex-col items-start gap-3 px-4 py-8 sm:px-8">
-        <p className="m-0 text-sm text-text-secondary">{failed}</p>
+        <p className="caption m-0 text-text-secondary">{failed}</p>
         <Link href="/" className={buttonSecondary}>
           Back to Wi
         </Link>
@@ -414,7 +414,7 @@ function ExpertChat({ chatId, expert = "", book }: {
                     onKeyDown={onKeyDown}
                     placeholder={chatId ? `Message ${first}` : `Ask ${first} your question`}
                     maxLength={4000}
-                    className="max-h-48 min-h-9 flex-1 resize-none bg-transparent py-1.5 text-base leading-[22px] text-ink outline-none [field-sizing:content] placeholder:text-text-muted"
+                    className="field-text max-h-48 min-h-9 flex-1 resize-none bg-transparent py-1.5 text-ink outline-none [field-sizing:content] placeholder:text-text-muted"
                   />
                   <button
                     type="submit"
@@ -427,7 +427,7 @@ function ExpertChat({ chatId, expert = "", book }: {
                 </form>
                 </>
               )}
-              <p className="m-0 mx-auto mt-2 max-w-[680px] text-center text-xs text-text-muted">{first} reads this chat before your consultation.</p>
+              <p className="fine m-0 mx-auto mt-2 max-w-[680px] text-center text-text-muted">{first} reads this chat before your consultation.</p>
             </div>
           </>
         )}
@@ -473,16 +473,16 @@ function ExpertChat({ chatId, expert = "", book }: {
 
       <aside aria-label={`About ${first}`} className="hidden w-[300px] shrink-0 flex-col gap-[18px] border-l border-border-subtle bg-surface-page p-5 xl:flex">
         <div className="flex items-center gap-3">
-          <ExpertAvatar profile={profile} size="size-12 text-base" />
+          <ExpertAvatar profile={profile} size="header-title size-12" />
           <div className="flex min-w-0 flex-col gap-0.5">
             {profileHref ? (
-              <a href={profileHref} className="text-sm font-semibold text-ink hover:underline">
+              <a href={profileHref} className="label text-ink hover:underline">
                 {profile.name}
               </a>
             ) : (
-              <span className="text-sm font-semibold">{profile.name}</span>
+              <span className="label">{profile.name}</span>
             )}
-            <span className="text-xs text-text-muted">
+            <span className="fine text-text-muted">
               {[profile.verified ? "Verified by Wi" : null, profile.years_experience ? `${profile.years_experience} years` : null, profile.city]
                 .filter(Boolean)
                 .join(" · ")}
@@ -502,9 +502,9 @@ function ExpertChat({ chatId, expert = "", book }: {
             </span>
             {/* Book a consultation is in the header (one button on every screen size). */}
             {hasBooking ? (
-              <span className="text-xs text-success">Consultation booked. Details are in the chat.</span>
+              <span className="fine text-success">Consultation booked. Details are in the chat.</span>
             ) : (
-              <span className="text-xs text-text-muted">
+              <span className="fine text-text-muted">
                 {profile.offerings.length > 1 ? `Also ${profile.offerings.slice(1).map((o) => `${o.duration_minutes} min`).join(", ")}.` : "Video consultation."}
               </span>
             )}
@@ -512,10 +512,10 @@ function ExpertChat({ chatId, expert = "", book }: {
         )}
         {profile.expertises.length > 0 && (
           <div className="flex flex-col gap-1.5">
-            <span className="text-xs font-medium text-text-muted">Helps with</span>
+            <span className="tag text-text-muted">Helps with</span>
             <div className="flex flex-wrap gap-1.5">
               {profile.expertises.map((x) => (
-                <span key={x.id} className="inline-flex h-6 items-center rounded-pill bg-surface-subtle px-2.5 text-xs text-text-secondary">
+                <span key={x.id} className="fine inline-flex h-6 items-center rounded-pill bg-surface-subtle px-2.5 text-text-secondary">
                   {x.name}
                 </span>
               ))}
@@ -544,9 +544,9 @@ function NewChatIntro({ profile, href, canBook, onBook }: { profile: ExpertProfi
   const first = profile.first_name || profile.name;
   return (
     <div className="flex flex-col items-center gap-3 py-6 text-center">
-      <ExpertAvatar profile={profile} size="size-16 text-xl" />
+      <ExpertAvatar profile={profile} size="h2 size-16" />
       <div className="flex flex-col gap-1">
-        <span className="text-lg font-semibold leading-6">{profile.name}</span>
+        <span className="h3 font-semibold">{profile.name}</span>
         {profile.headline && <span className="caption text-text-secondary">{profile.headline}</span>}
       </div>
       <p className="caption m-0 max-w-[420px] text-text-secondary">
@@ -573,7 +573,7 @@ function MessageRow({ message: m, first, asking, onBook, onPick }: {
 }) {
   if (m.sender === "user") {
     return (
-      <div className={cn("max-w-[80%] self-end whitespace-pre-wrap break-words rounded-xl bg-surface-subtle px-3.5 py-2.5 text-sm leading-[21px]", m.status === "pending" && "opacity-70")}>
+      <div className={cn("body max-w-[80%] self-end whitespace-pre-wrap break-words rounded-xl bg-surface-subtle px-3.5 py-2.5", m.status === "pending" && "opacity-70")}>
         {m.body}
       </div>
     );
@@ -581,7 +581,7 @@ function MessageRow({ message: m, first, asking, onBook, onPick }: {
   if (m.kind === "system") {
     const isBooked = m.meta.event === "booked";
     return (
-      <span className={cn("inline-flex items-center gap-1.5 self-center rounded-pill px-3 py-1 text-xs", isBooked ? "bg-success-tint font-medium text-success" : "bg-surface-subtle text-text-secondary")}>
+      <span className={cn("tag inline-flex items-center gap-1.5 self-center rounded-pill px-3 py-1", isBooked ? "bg-success-tint font-medium text-success" : "bg-surface-subtle text-text-secondary")}>
         {isBooked && <CheckIcon size={12} />}
         {m.body}
       </span>
@@ -590,7 +590,7 @@ function MessageRow({ message: m, first, asking, onBook, onPick }: {
   if (m.status === "pending" && !m.body) return null;   // the "is replying" line stands for it
   return (
     <div className="flex flex-col gap-1.5">
-      <span className="text-xs text-text-muted">{first}</span>
+      <span className="fine text-text-muted">{first}</span>
       {m.kind === "slots" ? (
         m.body && <p className="answer m-0 whitespace-pre-wrap">{m.body}</p>
       ) : m.meta.questions?.length ? (
@@ -720,7 +720,7 @@ function Pay({
               <span aria-hidden="true" className={cn("size-[18px] shrink-0 rounded-pill border-[1.5px]", method === o.key ? "border-[5px] border-brand-blue" : "border-border-control")} />
               <span className="flex flex-col">
                 <span className="label">{o.title}</span>
-                <span className="text-xs text-text-muted">{o.sub}</span>
+                <span className="fine text-text-muted">{o.sub}</span>
               </span>
             </button>
           ))}
@@ -759,7 +759,7 @@ function Booked({ first, label, line, onDone }: { first: string; label: string; 
   return (
     <div className="flex-1 overflow-y-auto">
       <div className="flex w-full max-w-[680px] flex-col gap-5 px-4 py-8 sm:px-8">
-        <span className="inline-flex h-[22px] items-center gap-1 self-start rounded-pill bg-success-tint px-2 text-xs font-medium text-success">
+        <span className="tag inline-flex h-[22px] items-center gap-1 self-start rounded-pill bg-success-tint px-2 text-success">
           <CheckIcon size={12} /> Booked
         </span>
         <h2 className="h2 m-0">

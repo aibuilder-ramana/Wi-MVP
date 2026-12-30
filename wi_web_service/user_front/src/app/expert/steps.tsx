@@ -256,7 +256,7 @@ function StepRail({ at }: { at: number }) {
 // padded so it never touches its edges when it shrinks to fit on a wide screen.
 const googleButton = "wi-btn wi-btn--secondary w-full";
 
-export const textButton = "self-center text-sm font-medium text-text-secondary underline-offset-4 hover:text-ink hover:underline";
+export const textButton = "link-text self-center text-text-secondary underline-offset-4 hover:text-ink hover:underline";
 
 // --- Google -----------------------------------------------------------------------
 
@@ -529,7 +529,7 @@ function LinkAdder({ links, onChange, placeholder }: { links: Link[]; onChange: 
         <label className="wi-field flex min-w-0 flex-1 items-center gap-2">
           <GlobeIcon size={16} className="shrink-0 text-text-muted" />
           <input value={adding} onChange={(e) => { setAdding(e.target.value); setError(""); }} placeholder={placeholder}
-                 aria-label="Add a link" className="min-w-0 flex-1 bg-transparent text-base text-ink outline-none placeholder:text-text-muted" />
+                 aria-label="Add a link" className="field-text min-w-0 flex-1 bg-transparent text-ink outline-none placeholder:text-text-muted" />
         </label>
         <button type="submit" disabled={!adding.trim()} className="wi-btn wi-btn--secondary">
           <PlusIcon size={16} />Add
@@ -896,7 +896,7 @@ function ExpertiseStep({ expert, onDone }: { expert: Expert; onDone: (e: Expert)
         <label className="wi-field flex min-w-0 flex-1 items-center gap-2">
           <PlusIcon size={16} className="shrink-0 text-text-muted" />
           <input value={own} maxLength={60} onChange={(e) => { setOwn(e.target.value); setError(""); }} placeholder="Add your own, e.g. Child nutrition"
-                 aria-label="Add an area of expertise" className="min-w-0 flex-1 bg-transparent text-base text-ink outline-none placeholder:text-text-muted" />
+                 aria-label="Add an area of expertise" className="field-text min-w-0 flex-1 bg-transparent text-ink outline-none placeholder:text-text-muted" />
         </label>
         <button type="submit" disabled={adding || own.trim().length < 2} className="wi-btn wi-btn--secondary">
           {adding ? <Spinner size={16} /> : "Add"}
@@ -1063,7 +1063,7 @@ function Area({ label, value, onChange, rows }: { label: string; value: string; 
     <label className="label flex flex-col gap-1.5 text-text-secondary">
       {label}
       <textarea value={value} onChange={(e) => onChange(e.target.value)} rows={rows}
-                className="resize-y rounded-md border border-border-control bg-surface-card px-3.5 py-3 text-base font-normal leading-6 text-ink outline-none focus:border-ink" />
+                className="field-text resize-y rounded-md border border-border-control bg-surface-card px-3.5 py-3 text-ink outline-none focus:border-ink" />
     </label>
   );
 }

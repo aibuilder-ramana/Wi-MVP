@@ -59,7 +59,7 @@ export function WebChatRow({ onNavigate }: { onNavigate?: () => void }) {
             onKeyDown={(e) => {
               if (e.key === "Escape") setEditing(false);
             }}
-            className="min-w-0 flex-1 border-0 bg-transparent text-sm text-ink outline-none"
+            className="field-text min-w-0 flex-1 border-0 bg-transparent text-ink outline-none"
           />
         </form>
       </li>
@@ -74,7 +74,7 @@ export function WebChatRow({ onNavigate }: { onNavigate?: () => void }) {
         aria-current={active ? "page" : undefined}
         title={title}
         className={cn(
-          "flex h-10 items-center gap-2.5 rounded-md px-2 text-sm no-underline lg:h-8",
+          "caption flex h-10 items-center gap-2.5 rounded-md px-2 no-underline lg:h-8",
           webChat && "pr-8",
           active ? "bg-tint-selected font-medium text-ink" : "text-text-secondary hover:bg-surface-sunk hover:text-ink",
         )}

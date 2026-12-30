@@ -121,8 +121,8 @@ export function ProfileView({ data }: { data: PublicExpert }) {
                        className="-mx-2 flex items-center gap-3 rounded-md px-2 py-2 no-underline hover:bg-surface-subtle">
                       <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-surface-subtle text-text-secondary"><GlobeIcon size={15} /></span>
                       <span className="flex min-w-0 flex-col">
-                        <span className="truncate text-sm font-medium text-ink">{l.label && !/^https?:/.test(l.label) ? l.label : host(l.url)}</span>
-                        <span className="truncate text-xs text-text-muted">{host(l.url)}</span>
+                        <span className="label truncate text-ink">{l.label && !/^https?:/.test(l.label) ? l.label : host(l.url)}</span>
+                        <span className="fine truncate text-text-muted">{host(l.url)}</span>
                       </span>
                     </a>
                   </li>
@@ -141,7 +141,7 @@ export function ProfileView({ data }: { data: PublicExpert }) {
                   return (
                     <li key={o.duration_minutes}>
                       <button type="button" aria-pressed={on} onClick={() => setMinutes(o.duration_minutes)}
-                              className={cn("flex h-11 w-full items-center justify-between rounded-lg border px-3.5 text-sm",
+                              className={cn("caption flex h-11 w-full items-center justify-between rounded-lg border px-3.5",
                                             on ? "border-brand-blue bg-tint-selected" : "border-border-subtle hover:bg-surface-subtle")}>
                         <span className="inline-flex items-center gap-2 text-ink"><ClockIcon size={15} className="text-text-muted" />{length(o.duration_minutes)} video call</span>
                         <span className="font-semibold text-ink">{o.price}</span>
@@ -151,7 +151,7 @@ export function ProfileView({ data }: { data: PublicExpert }) {
                 })}
               </ul>
             ) : (
-              <p className="m-0 text-sm text-text-muted">Set your prices so people can book you.</p>
+              <p className="caption m-0 text-text-muted">Set your prices so people can book you.</p>
             )}
             <h3 className="label m-0 mt-4 text-text-secondary">
               Next open times{data.timezone ? ` · ${zoneCity(data.timezone)} time` : ""}
@@ -169,7 +169,7 @@ export function ProfileView({ data }: { data: PublicExpert }) {
                 })}
               </ul>
             ) : (
-              <p className="m-0 mt-2 text-sm text-text-muted">No open times right now. People can still ask you for one in the chat.</p>
+              <p className="caption m-0 mt-2 text-text-muted">No open times right now. People can still ask you for one in the chat.</p>
             )}
           </Card>
 
@@ -178,8 +178,8 @@ export function ProfileView({ data }: { data: PublicExpert }) {
               <div className="flex items-center gap-3 rounded-lg border border-border-subtle p-3">
                 <WiQr value={url} size={72} label={`QR code for ${profile.name}'s Wi page`} />
                 <div className="flex min-w-0 flex-col gap-0.5">
-                  <span className="truncate text-sm font-medium text-ink">{host(url)}{new URL(url, "https://x").pathname}</span>
-                  <span className="text-xs leading-4 text-text-muted">{askLine(data.ask_me ?? null)}</span>
+                  <span className="label truncate text-ink">{host(url)}{new URL(url, "https://x").pathname}</span>
+                  <span className="fine text-text-muted">{askLine(data.ask_me ?? null)}</span>
                 </div>
               </div>
             )}

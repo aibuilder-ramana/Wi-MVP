@@ -356,7 +356,7 @@ export default function WiChat() {
       <div
         key={m.key}
         ref={pin ? pinRef : undefined}
-        className="max-w-[80%] self-end whitespace-pre-wrap break-words rounded-xl bg-surface-subtle px-3.5 py-2.5 text-sm leading-[21px] text-ink"
+        className="body max-w-[80%] self-end whitespace-pre-wrap break-words rounded-xl bg-surface-subtle px-3.5 py-2.5 text-ink"
       >
         {m.text}
       </div>
@@ -452,7 +452,7 @@ export default function WiChat() {
               {guest ? (
                 <>
                   <h1 className="hero m-0 text-ink">Better decisions, together.</h1>
-                  <p className="m-0 text-base leading-6 text-text-secondary">
+                  <p className="body m-0 text-text-secondary">
                     Get the best of AI and human expertise, from people you know to trusted experts.
                   </p>
                 </>
@@ -477,7 +477,7 @@ export default function WiChat() {
                       void send(text);
                     }}
                     disabled={sending}
-                    className={cn("inline-flex h-10 items-center rounded-pill border border-border-subtle bg-surface-card px-4 text-sm text-ink hover:bg-surface-subtle", icon && "gap-2")}
+                    className={cn("caption inline-flex h-10 items-center rounded-pill border border-border-subtle bg-surface-card px-4 text-ink hover:bg-surface-subtle", icon && "gap-2")}
                   >
                     {icon && <span className="text-text-muted">{icon}</span>}
                     {text}
@@ -605,7 +605,7 @@ function Composer({
           onKeyDown={onKeyDown}
           placeholder={placeholder}
           maxLength={4000}
-          className="max-h-48 min-h-9 flex-1 resize-none bg-transparent py-1.5 text-base leading-[22px] text-ink outline-none [field-sizing:content] placeholder:text-text-muted"
+          className="field-text max-h-48 min-h-9 flex-1 resize-none bg-transparent py-1.5 text-ink outline-none [field-sizing:content] placeholder:text-text-muted"
         />
         <SendButton disabled={!draft.trim() || disabled} />
       </div>
@@ -713,9 +713,9 @@ function ExpertMatch({ card, member, question }: { card: ExpertCard; member: boo
   const ask = member ? undefined : (event: React.MouseEvent) => { event.preventDefault(); openSignUp(); };
   return (
     <div className="flex max-w-[560px] flex-col gap-3 rounded-xl border border-border-subtle bg-surface-card px-4 pb-3.5 pt-4">
-      <span className="text-xs font-semibold text-brand-blue">Best match</span>
+      <span className="tag font-semibold text-brand-blue">Best match</span>
       <div className="flex items-center gap-3">
-        <span className="flex size-10 shrink-0 items-center justify-center rounded-pill bg-surface-sunk text-sm font-semibold text-text-secondary">
+        <span className="label flex size-10 shrink-0 items-center justify-center rounded-pill bg-surface-sunk text-text-secondary">
           {card.initials}
         </span>
         <div className="flex min-w-0 flex-col">
@@ -739,7 +739,7 @@ function ExpertMatch({ card, member, question }: { card: ExpertCard; member: boo
           <span className="label inline-flex items-center gap-1.5 text-success">
             <CheckIcon size={15} />Booked {booked.label}
           </span>
-          <Link href={expertChatHref(booked.chatId)} className="text-sm font-medium text-brand-blue">Message {card.first_name}</Link>
+          <Link href={expertChatHref(booked.chatId)} className="link-text text-brand-blue">Message {card.first_name}</Link>
         </div>
       ) : (
         <div className="flex gap-2 pt-0.5">

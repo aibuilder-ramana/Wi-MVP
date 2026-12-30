@@ -47,14 +47,14 @@ export function PhotoEditButton({ className = "", empty = false }: { className?:
     return (
       <>
         <button type="button" onClick={pick} disabled={state === "busy"} aria-label="Add your photo"
-                className="absolute inset-0 flex flex-col items-center justify-end gap-1 rounded-full pb-7 text-sm font-semibold text-brand-blue transition-colors hover:bg-black/5 disabled:opacity-60">
+                className="link-text absolute inset-0 flex flex-col items-center justify-end gap-1 rounded-full pb-7 text-brand-blue transition-colors hover:bg-black/5 disabled:opacity-60">
           <span className="inline-flex items-center gap-1.5 rounded-full border border-border-control bg-white px-3 py-1.5 shadow-sm">
             {state === "busy"
               ? <span className="size-3.5 animate-spin rounded-full border-2 border-brand-blue border-t-transparent" />
               : <PencilIcon size={13} />}
             Add photo
           </span>
-          {state === "failed" && <span role="alert" className="text-xs font-normal text-red-600">Couldn’t upload. Try a JPEG or PNG.</span>}
+          {state === "failed" && <span role="alert" className="fine text-danger-text">Couldn’t upload. Try a JPEG or PNG.</span>}
         </button>
         {fileInput}
       </>
@@ -70,7 +70,7 @@ export function PhotoEditButton({ className = "", empty = false }: { className?:
           ? <span className="size-4 animate-spin rounded-full border-2 border-brand-blue border-t-transparent" />
           : <PencilIcon size={15} />}
       </button>
-      {state === "failed" && <span role="alert" className="mt-1 whitespace-nowrap text-xs text-red-600">Couldn’t upload. Try a JPEG or PNG.</span>}
+      {state === "failed" && <span role="alert" className="fine mt-1 whitespace-nowrap text-danger-text">Couldn’t upload. Try a JPEG or PNG.</span>}
       {fileInput}
     </div>
   );

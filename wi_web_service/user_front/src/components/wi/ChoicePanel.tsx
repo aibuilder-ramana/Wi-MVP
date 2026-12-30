@@ -91,7 +91,7 @@ export function ChoicePanel({ choosing, disabled, onPick }: {
           <li key={c.button.id}>
             <button type="button" disabled={disabled} onClick={() => onPick(c.button)}
                     className="flex min-h-11 w-full items-center gap-3 rounded-xl border border-border-subtle px-3 py-2 text-left text-ink transition-colors hover:bg-surface-subtle disabled:opacity-60">
-              <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-surface-subtle text-xs font-semibold text-text-secondary">
+              <span className="tag flex size-6 shrink-0 items-center justify-center rounded-md bg-surface-subtle font-semibold text-text-secondary">
                 {i + 1}
               </span>
               <span className="flex min-w-0 flex-1 flex-col">

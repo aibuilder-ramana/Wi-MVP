@@ -22,7 +22,7 @@ import {
 function Initial({ letter, color }: { letter: string; color?: string }) {
   return (
     <span
-      className="flex size-9 shrink-0 items-center justify-center rounded-pill bg-tint-blue text-sm font-bold text-text-chip"
+      className="label flex size-9 shrink-0 items-center justify-center rounded-pill bg-tint-blue font-bold text-text-chip"
       style={color ? { boxShadow: `inset 0 0 0 2px ${color}` } : undefined}
     >
       {letter}
@@ -87,7 +87,7 @@ export default function Circle() {
 
       <Card>
         <form onSubmit={ask} className="flex flex-col gap-3">
-          <label htmlFor="circle-ask" className="text-base font-semibold">
+          <label htmlFor="circle-ask" className="header-title">
             Who should I ask about…
           </label>
           <div className="flex flex-wrap gap-2">
@@ -321,7 +321,7 @@ function PersonPanel({ id, onClose, onOpen }: { id: string; onClose: () => void;
                       key={k.id}
                       type="button"
                       onClick={() => onOpen(k.id)}
-                      className="min-h-touch rounded-pill border border-border-control px-3 text-sm text-ink hover:border-brand-blue"
+                      className="caption min-h-touch rounded-pill border border-border-control px-3 text-ink hover:border-brand-blue"
                     >
                       {k.name}
                     </button>

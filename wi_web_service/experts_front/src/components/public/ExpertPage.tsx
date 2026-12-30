@@ -149,9 +149,9 @@ export function ExpertPage({ id, address, data }: { id: string; address: string;
                   onSubmit={(e) => { e.preventDefault(); if (question.trim()) start("chat", question.trim()); }}>
               <input value={question} onChange={(e) => setQuestion(e.target.value)} maxLength={1000}
                      aria-label={`Your question for ${first}`} placeholder={`What would you like to ask ${first}?`}
-                     className="h-full min-w-0 flex-1 border-0 bg-transparent text-base text-ink outline-none placeholder:text-text-muted" />
+                     className="field-text h-full min-w-0 flex-1 border-0 bg-transparent text-ink outline-none placeholder:text-text-muted" />
               <button type="submit" disabled={own || owner === "unknown" || !question.trim() || busy !== null}
-                      className="inline-flex h-full shrink-0 items-center rounded-sm bg-brand-blue px-4 text-sm font-medium text-white hover:bg-brand-blue-hover disabled:bg-surface-sunk disabled:text-text-muted">
+                      className="label inline-flex h-full shrink-0 items-center rounded-sm bg-brand-blue px-4 text-white hover:bg-brand-blue-hover disabled:bg-surface-sunk disabled:text-text-muted">
                 {busy === "chat" ? <Spinner size={15} /> : "Ask"}
               </button>
             </form>
@@ -184,7 +184,7 @@ export function ExpertPage({ id, address, data }: { id: string; address: string;
                 return (
                   <li key={o.duration_minutes}>
                     <button type="button" aria-pressed={on} onClick={() => setMinutes(o.duration_minutes)}
-                            className={cn("flex h-11 w-full items-center justify-between rounded-lg border px-3.5 text-sm",
+                            className={cn("caption flex h-11 w-full items-center justify-between rounded-lg border px-3.5",
                                           on ? "border-brand-blue bg-tint-selected" : "border-border-subtle hover:bg-surface-subtle")}>
                       <span className="inline-flex items-center gap-2 text-ink"><VideoIcon size={15} className="text-text-muted" />{length(o.duration_minutes)}</span>
                       <span className="font-semibold text-ink">{o.price}</span>
@@ -194,7 +194,7 @@ export function ExpertPage({ id, address, data }: { id: string; address: string;
               })}
             </ul>
           ) : (
-            <p className="m-0 text-sm text-text-secondary">{first} hasn&apos;t set call prices yet. You can still chat.</p>
+            <p className="caption m-0 text-text-secondary">{first} hasn&apos;t set call prices yet. You can still chat.</p>
           )}
           <div>
             <h3 className="label m-0 text-text-secondary">
@@ -213,13 +213,13 @@ export function ExpertPage({ id, address, data }: { id: string; address: string;
                 })}
               </ul>
             ) : (
-              <p className="m-0 mt-1.5 text-sm text-text-muted">No open times right now. Ask {first} in the chat and they&apos;ll find one.</p>
+              <p className="caption m-0 mt-1.5 text-text-muted">No open times right now. Ask {first} in the chat and they&apos;ll find one.</p>
             )}
-            {times.length > 0 && <p className="m-0 mt-1 text-xs text-text-muted">You pick your time after Book a consultation.</p>}
+            {times.length > 0 && <p className="fine m-0 mt-1 text-text-muted">You pick your time after Book a consultation.</p>}
           </div>
           <div className="hidden lg:block">{own ? <OwnNote /> : null}{actions}</div>
           {!own && !signedIn && session.status !== "loading" && (
-            <p className="m-0 hidden text-center text-xs text-text-muted lg:block">You&apos;ll confirm your number on WhatsApp first. Reminders come there too.</p>
+            <p className="fine m-0 hidden text-center text-text-muted lg:block">You&apos;ll confirm your number on WhatsApp first. Reminders come there too.</p>
           )}
         </aside>
 
@@ -249,8 +249,8 @@ export function ExpertPage({ id, address, data }: { id: string; address: string;
                        className="-mx-2 flex items-center gap-3 rounded-md px-2 py-2 no-underline hover:bg-surface-subtle">
                       <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-surface-subtle text-text-secondary"><GlobeIcon size={15} /></span>
                       <span className="flex min-w-0 flex-col">
-                        <span className="truncate text-sm font-medium text-ink">{l.label && !/^https?:/.test(l.label) ? l.label : host(l.url)}</span>
-                        <span className="truncate text-xs text-text-muted">{host(l.url)}</span>
+                        <span className="label truncate text-ink">{l.label && !/^https?:/.test(l.label) ? l.label : host(l.url)}</span>
+                        <span className="fine truncate text-text-muted">{host(l.url)}</span>
                       </span>
                     </a>
                   </li>
@@ -273,8 +273,8 @@ export function ExpertPage({ id, address, data }: { id: string; address: string;
                 <div className="flex min-w-0 flex-1 items-center gap-3 rounded-lg border border-border-subtle p-3">
                   <WiQr value={url} size={64} label={`QR code for ${profile.name}'s Wi page`} />
                   <div className="flex min-w-0 flex-col gap-0.5">
-                    <span className="truncate text-sm font-medium text-ink">{host(url)}{new URL(url, "https://x").pathname}</span>
-                    <span className="text-xs leading-4 text-text-muted">{askLine(data.ask_me ?? null)}</span>
+                    <span className="label truncate text-ink">{host(url)}{new URL(url, "https://x").pathname}</span>
+                    <span className="fine text-text-muted">{askLine(data.ask_me ?? null)}</span>
                   </div>
                 </div>
               )}
@@ -304,7 +304,7 @@ export function ExpertPage({ id, address, data }: { id: string; address: string;
         {own ? <OwnNote /> : null}
         {actions}
         {!own && !signedIn && session.status !== "loading" && (
-          <p className="m-0 text-center text-xs text-text-muted">You&apos;ll confirm your number on WhatsApp first.</p>
+          <p className="fine m-0 text-center text-text-muted">You&apos;ll confirm your number on WhatsApp first.</p>
         )}
       </div>
     </main>

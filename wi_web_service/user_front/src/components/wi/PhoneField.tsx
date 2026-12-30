@@ -108,7 +108,7 @@ export function PhoneInput({ phone, id, autoFocus, invalid, onEdit }: {
       <input id={id} type="tel" inputMode="tel" autoComplete="tel-national" autoFocus={autoFocus}
              value={phone.number} onChange={(e) => { phone.setNumber(e.target.value); onEdit?.(); }}
              placeholder="98765 43210" aria-invalid={invalid}
-             className="min-w-0 flex-1 bg-transparent px-3.5 text-base tracking-wide text-ink outline-none placeholder:text-text-muted" />
+             className="field-text min-w-0 flex-1 bg-transparent px-3.5 tracking-wide text-ink outline-none placeholder:text-text-muted" />
     </div>
   );
 }

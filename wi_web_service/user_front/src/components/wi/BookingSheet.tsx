@@ -150,7 +150,7 @@ export function BookingSheet({ expertId, suggestionId, firstName, headline, ques
 
             {failed && !loading ? (
               <div className="flex flex-col items-start gap-2">
-                <p className="m-0 text-sm text-text-secondary">Couldn&apos;t load {first}&apos;s times.</p>
+                <p className="caption m-0 text-text-secondary">Couldn&apos;t load {first}&apos;s times.</p>
                 <button type="button" onClick={refresh}
                         className="wi-btn wi-btn--secondary">
                   Retry
@@ -195,15 +195,15 @@ export function BookingSheet({ expertId, suggestionId, firstName, headline, ques
                   </div>
                 ) : (
                   <div className="flex flex-col gap-2 rounded-xl bg-surface-subtle px-4 py-3">
-                    <p className="m-0 text-sm text-ink">No open times in the next days.</p>
-                    <Link href={fallbackHref} className="text-sm font-medium text-brand-blue">Ask {first} for other times</Link>
+                    <p className="caption m-0 text-ink">No open times in the next days.</p>
+                    <Link href={fallbackHref} className="link-text text-brand-blue">Ask {first} for other times</Link>
                   </div>
                 )}
 
                 <label className="flex flex-col gap-1.5">
                   <span className="label text-text-secondary">Note for {first}</span>
                   <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={4} maxLength={4000}
-                            className="resize-none rounded-md border border-border-control bg-surface-card px-3.5 py-2.5 text-base leading-5 text-ink outline-none focus:border-brand-blue" />
+                            className="field-text resize-none rounded-md border border-border-control bg-surface-card px-3.5 py-2.5 text-ink outline-none focus:border-brand-blue" />
                   <span className="caption text-text-muted">{first} sees this note with your booking, to prepare.</span>
                 </label>
 

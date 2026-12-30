@@ -24,7 +24,7 @@ export function TextArea({ label, hideLabel, helper, id, className, rows = 5, ..
         id={inputId}
         rows={rows}
         aria-describedby={helper ? `${inputId}-note` : undefined}
-        className="w-full resize-none rounded-md border border-border-control bg-surface-card px-3.5 py-3 text-base leading-normal text-ink outline-none placeholder:text-text-muted focus:outline-2 focus:outline-brand-blue"
+        className="field-text w-full resize-none rounded-md border border-border-control bg-surface-card px-3.5 py-3 text-ink outline-none placeholder:text-text-muted focus:outline-2 focus:outline-brand-blue"
         {...rest}
       />
       {helper && (

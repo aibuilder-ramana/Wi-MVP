@@ -39,12 +39,12 @@ export function TextField({
           autofilled ? "bg-autofill" : "bg-surface-card",
         )}
       >
-        {prefix && <span className="shrink-0 text-base text-text-secondary">{prefix}</span>}
+        {prefix && <span className="field-text shrink-0 text-text-secondary">{prefix}</span>}
         <input
           id={inputId}
           aria-invalid={error ? true : undefined}
           aria-describedby={error || helper ? noteId : undefined}
-          className="h-full w-full min-w-0 bg-transparent text-base text-ink outline-none placeholder:text-text-muted"
+          className="field-text h-full w-full min-w-0 bg-transparent text-ink outline-none placeholder:text-text-muted"
           {...rest}
         />
       </div>

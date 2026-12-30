@@ -121,7 +121,7 @@ export function ClarifyPanel({ questions, disabled, onSubmit, onSkip, who = "Wi"
             {questions.map((x, i) => (
               <button key={x.ask} type="button" onClick={() => goTo(i)} aria-current={i === at ? "step" : undefined}
                       title={x.ask}
-                      className={cn("flex h-7 shrink-0 items-center gap-1 rounded-pill px-2.5 text-xs font-medium",
+                      className={cn("tag flex h-7 shrink-0 items-center gap-1 rounded-pill px-2.5",
                                     i === at ? "bg-ink text-surface-card" : "text-text-secondary hover:bg-surface-subtle")}>
                 {answers[i].trim() && i !== at ? <CheckIcon size={12} /> : null}
                 {i + 1}
@@ -150,7 +150,7 @@ export function ClarifyPanel({ questions, disabled, onSubmit, onSkip, who = "Wi"
                   <button type="button" aria-pressed={on} onClick={() => pick(o)}
                           className={cn("caption flex min-h-11 w-full items-center gap-3 rounded-xl border px-3 text-left text-ink transition-colors disabled:opacity-60 sm:min-h-10",
                                         on ? "border-ink bg-tint-selected" : "border-border-subtle hover:bg-surface-subtle")}>
-                    <span className={cn("flex size-6 shrink-0 items-center justify-center rounded-md text-xs font-semibold",
+                    <span className={cn("tag flex size-6 shrink-0 items-center justify-center rounded-md font-semibold",
                                         on ? "bg-ink text-surface-card" : "bg-surface-subtle text-text-secondary")}>
                       {on ? <CheckIcon size={13} /> : i + 1}
                     </span>

@@ -130,7 +130,7 @@ export function WhatsAppSignUp({ autoFocus = false, onSignedIn }: {
         <button type="submit" disabled={busy} className={primary}>
           {busy ? <Spinner size={16} /> : <><WhatsAppGlyph size={17} />Continue with WhatsApp</>}
         </button>
-        <p className="m-0 text-center text-xs leading-[18px] text-text-muted">
+        <p className="fine m-0 text-center text-text-muted">
           We&apos;ll send a 6-digit code to this number on WhatsApp.
         </p>
       </form>
@@ -153,7 +153,7 @@ export function WhatsAppSignUp({ autoFocus = false, onSignedIn }: {
                className="absolute inset-0 opacity-0" />
         {Array.from({ length: CODE_LENGTH }, (_, i) => (
           <span key={i} aria-hidden="true"
-                className={cn("wi-field flex flex-1 items-center justify-center px-0 text-lg font-semibold",
+                className={cn("h3 wi-field flex flex-1 items-center justify-center px-0 font-semibold",
                               error ? "border-danger-text" : i === Math.min(code.length, CODE_LENGTH - 1) && !busy ? "border-ink" : "border-border-control")}>
             {code[i] ?? ""}
           </span>
@@ -163,7 +163,7 @@ export function WhatsAppSignUp({ autoFocus = false, onSignedIn }: {
       <button type="button" disabled={busy || code.length !== CODE_LENGTH} onClick={() => void verify(code)} className={primary}>
         {busy ? <Spinner size={16} /> : "Verify"}
       </button>
-      <p className="m-0 text-center text-xs text-text-muted">
+      <p className="fine m-0 text-center text-text-muted">
         {wait > 0 ? (
           <>Didn&apos;t get it? Send again in 0:{String(wait).padStart(2, "0")}</>
         ) : (

@@ -240,7 +240,7 @@ function Lengths({ chosen, onPick, single }: { chosen: number[]; onPick: (minute
               onSubmit={(e) => { e.preventDefault(); add(); }}>
           <input value={other} inputMode="numeric" maxLength={3} placeholder="Other" aria-label="Other length, in minutes"
                  onChange={(e) => { setOther(e.target.value.replace(/\D/g, "")); setOtherError(""); }}
-                 className="w-14 bg-transparent text-base text-ink outline-none placeholder:text-text-muted" />
+                 className="field-text w-14 bg-transparent text-ink outline-none placeholder:text-text-muted" />
           <span className="caption text-text-muted">min</span>
           <button type="submit" disabled={!other} className="label h-8 rounded-pill px-2.5 text-brand-blue disabled:text-text-muted">Add</button>
         </form>

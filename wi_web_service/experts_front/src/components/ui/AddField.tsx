@@ -64,7 +64,7 @@ export function AddField({
         onChange={(e) => setValue(inputMode === "numeric" ? e.target.value.replace(/\D/g, "") : e.target.value)}
         onKeyDown={onKey}
         onBlur={() => !value.trim() && onCancel?.()}
-        className="h-full w-full min-w-0 bg-transparent text-base text-ink outline-none placeholder:text-text-muted"
+        className="field-text h-full w-full min-w-0 bg-transparent text-ink outline-none placeholder:text-text-muted"
       />
       <button
         type="button"

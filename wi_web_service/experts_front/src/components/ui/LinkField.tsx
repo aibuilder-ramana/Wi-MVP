@@ -57,7 +57,7 @@ export function LinkField({
           onBlur={onBlur}
           aria-invalid={error ? true : undefined}
           aria-describedby={error ? errorId : undefined}
-          className="h-full w-full min-w-0 bg-transparent text-base text-ink outline-none placeholder:text-text-muted"
+          className="field-text h-full w-full min-w-0 bg-transparent text-ink outline-none placeholder:text-text-muted"
         />
         {valid && (
           <span

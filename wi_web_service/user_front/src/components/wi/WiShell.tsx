@@ -172,7 +172,7 @@ function NavRow({
         aria-label={collapsed ? label : undefined}
         title={collapsed ? label : undefined}
         className={cn(
-          "relative flex items-center rounded-md text-sm no-underline",
+          "caption relative flex items-center rounded-md no-underline",
           collapsed ? "size-9 justify-center" : "h-10 gap-2.5 px-2 lg:h-8",
           active ? "bg-tint-selected font-medium text-ink" : "text-text-secondary hover:bg-surface-sunk hover:text-ink",
         )}
@@ -237,7 +237,7 @@ function Menu({
 
       {member && !collapsed && shownExperts.length > 0 && (
         <section aria-label="Experts" className="flex flex-col gap-px">
-          <h2 className="m-0 px-2 pb-1.5 text-xs font-medium text-text-muted">Experts</h2>
+          <h2 className="tag m-0 px-2 pb-1.5 text-text-muted">Experts</h2>
           <ul className="m-0 flex list-none flex-col gap-px p-0">
             {shownExperts.map((e) => {
               return (
@@ -245,14 +245,14 @@ function Menu({
                   <Link
                     href={expertChatHref(e.id)}
                     onClick={onNavigate}
-                    className="flex h-10 items-center gap-2.5 rounded-md px-2 text-sm text-text-secondary no-underline hover:bg-surface-sunk hover:text-ink lg:h-8"
+                    className="caption flex h-10 items-center gap-2.5 rounded-md px-2 text-text-secondary no-underline hover:bg-surface-sunk hover:text-ink lg:h-8"
                   >
                     <span className="tag flex size-5 shrink-0 items-center justify-center rounded-pill bg-surface-sunk text-text-secondary">
                       {e.avatar.initials}
                     </span>
                     <span className="min-w-0 flex-1 truncate">{e.title}</span>
                     {e.unread > 0 && (
-                      <span className="text-xs text-text-muted" aria-label={`${e.unread} new`}>
+                      <span className="fine text-text-muted" aria-label={`${e.unread} new`}>
                         {e.unread}
                       </span>
                     )}
@@ -396,7 +396,7 @@ function Frame({ children }: { children: ReactNode }) {
                   {custom.initials}
                 </span>
               )}
-              <h1 className="m-0 min-w-0 truncate text-base font-semibold leading-6 text-ink">
+              <h1 className="header-title m-0 min-w-0 truncate text-ink">
                 {custom.href ? (
                   <a href={custom.href} title="View profile" className="text-ink no-underline hover:underline">{custom.title}</a>
                 ) : custom.title}
@@ -407,7 +407,7 @@ function Frame({ children }: { children: ReactNode }) {
               )}
             </div>
           ) : (
-            <h1 className="m-0 min-w-0 flex-1 truncate text-base font-semibold leading-6 text-ink">{titleOf(pathname)}</h1>
+            <h1 className="header-title m-0 min-w-0 flex-1 truncate text-ink">{titleOf(pathname)}</h1>
           )}
           {/* User | Expert for experts; Become an expert for everyone else signed in (owner, 2026-12-16). */}
           {custom?.action && (
