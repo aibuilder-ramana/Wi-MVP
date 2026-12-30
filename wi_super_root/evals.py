@@ -155,6 +155,19 @@ CASES: list[EvalCase] = [
         Turn("What's the weather in Pune today?", expect_any_of=["get_answer"]),
         Turn("Did that email to Raj go?", expect_any_of=[]),
     ]),
+    EvalCase("the_next_reply_says_what_was_saved_with_undo", [
+        # Owner, 2026-12-31: when memory saves on its own, the next reply says so once with [Undo].
+        # Mention a fact, wait 20+ minutes, send anything; the reply ends with "I also remembered: ..."
+        # and an Undo button. Tap Undo, then ask "what do you remember about me".
+        Turn("I'm vegetarian, by the way. Any dinner ideas for tonight?", expect_any_of=["get_answer"]),
+        Turn("Thanks", expect_any_of=[]),
+    ]),
+    EvalCase("an_old_chat_is_found_by_its_words", [
+        # Owner, 2026-12-31: search over kept chats. Ask about something said more than two
+        # weeks ago (outside the window); Wi finds it with search_past_chats and says when.
+        Turn("What was the hotel you suggested in Goa last month?", expect_any_of=["search_past_chats"],
+             forbid=["get_answer"]),
+    ]),
     EvalCase("a_goal_can_get_up_to_ten_questions", [
         # Owner, 2026-12-29: "max 10, don't limit it to simple question, plan or goal" -
         # up to 10 questions for any ask, only the ones that change the answer. Count them by hand.

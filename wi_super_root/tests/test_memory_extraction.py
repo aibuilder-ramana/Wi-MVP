@@ -166,3 +166,31 @@ async def test_at_the_budget_cap_the_job_waits_instead_of_being_dropped(db, monk
 def test_the_setting_switches_it(monkeypatch, enabled):
     monkeypatch.setattr(get_settings().agent, "memory_extraction_enabled", enabled)
     assert extraction.enabled() is enabled
+
+
+@needs_db
+async def test_the_next_reply_says_what_was_saved_once_with_undo(monkeypatch):
+    from wi_common.db.models import PendingAgentAction  # noqa: PLC0415
+    from wi_super_root.agent.waiting import drafts  # noqa: PLC0415
+
+    monkeypatch.setattr(get_settings().agent, "memory_extraction_enabled", True)
+    async with bound_database(UserPreference, UserMemory, MemoryExtractionJob, PendingAgentAction) as db:
+        user_id = await add_user(db)
+        client = _Client(_found(("Daughter Anya is 7", "my daughter Anya just turned 7")), _shaped())
+        monkeypatch.setattr(extraction, "fast_client", lambda usage: client)
+        monkeypatch.setattr(shape, "fast_client", lambda usage: client)
+        await extraction.extract(user_id, ["my daughter Anya just turned 7"])
+
+        note = await extraction.announcement(user_id)
+        assert note is not None and note.text == 'I also remembered: "Daughter Anya is 7".'
+        [undo] = note.buttons
+        assert undo["title"] == "Undo"
+        assert await extraction.announcement(user_id) is None           # said once
+
+        # The tap forgets it, as for "remember".
+        from wi_super_root.agent.waiting import open_items  # noqa: PLC0415
+        ref, _ = open_items.parse_tap(undo["id"])
+        text, _ = await drafts.undo_added({"configurable": {"user_id": user_id}}, ref)
+        assert text == "Okay - I won't remember that."
+        async with db.session() as session:
+            assert (await session.execute(select(UserMemory))).scalars().all() == []

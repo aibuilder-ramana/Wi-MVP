@@ -499,7 +499,11 @@ async def _run_agent(graph: Any, config: RunnableConfig, content: str) -> AgentR
     log_tools_used(result.get("messages") or [])
     # No "... still waiting - want to finish it?" after the answer (owner,
     # 2026-12-15: don't show it). What waits stays on the waiting list.
-    return reply_from_result(result)
+    reply = reply_from_result(result)
+    # What Wi saved on its own since their last message: said once, with [Undo] (memory/extraction.py).
+    if reply.messages and memory_extraction.enabled() and (note := await memory_extraction.announcement(config["configurable"]["user_id"])):
+        reply.messages.append(note)
+    return reply
 
 
 def tools_used(messages: Sequence[BaseMessage]) -> list[dict[str, Any]]:

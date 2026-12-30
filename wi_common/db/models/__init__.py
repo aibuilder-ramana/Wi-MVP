@@ -10,7 +10,13 @@ etc.) resolve normally as long as this module is imported first.
 from .agent_action import PendingActionStatus, PendingAgentAction
 from .auth_state import AuthLoginCode, AuthRateLimit, AuthUsedToken
 from .base import Base, BaseModel, SoftDeleteMixin, SoftDeleteModel, TimestampMixin, UUIDMixin
-from .conversation_state import CLARIFICATION_SCOPES, CLARIFICATION_STATUSES, ClarificationAnswer, MemoryExtractionJob
+from .conversation_state import (
+    CLARIFICATION_SCOPES,
+    CLARIFICATION_STATUSES,
+    ChatSearchEntry,
+    ClarificationAnswer,
+    MemoryExtractionJob,
+)
 from .enums import (
     CalendarEventStatus,
     GoogleConnectionStatus,
@@ -137,6 +143,7 @@ __all__ = [
     "PendingAgentAction", "PendingActionStatus",
     "InboundMessage",
     "UserMemory",
+    "ChatSearchEntry",
     "ClarificationAnswer",
     "MemoryExtractionJob",
     "CLARIFICATION_STATUSES",

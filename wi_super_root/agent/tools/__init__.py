@@ -19,6 +19,7 @@ from wi_super_root.agent.tools.google.email_tool import (
 from wi_super_root.agent.tools.reminders.reminders_tool import manage_reminders
 from wi_super_root.agent.tools.user.about_me_tool import about_me
 from wi_super_root.agent.tools.user.memory_tool import forget, remember
+from wi_super_root.agent.tools.user.past_chats_tool import search_past_chats
 from wi_super_root.agent.tools.user.profile_tool import update_profile
 from wi_super_root.agent.tools.user.sign_up_tool import sign_up_first
 
@@ -65,6 +66,7 @@ BASE_TOOLS = [
     about_me,
     remember,
     forget,
+    search_past_chats,
 ]
 
 # Added only for numbers allowed to use reminders (graph.get_agent_graph).

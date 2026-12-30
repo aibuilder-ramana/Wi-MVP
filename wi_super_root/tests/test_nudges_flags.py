@@ -64,13 +64,14 @@ from wi_super_root.whatsapp.reply import AgentReply
 # 2026-12-18: career questions are answered first; LinkedIn is offered after, never asked instead.
 # 2026-12-29: ...and answered through get_answer (questions, research, an expert), never by the agent.
 # 2026-12-29: Swiggy food ordering removed from the prompt.
-ORIGINAL_AGENT_PROMPT_SHA256 = "b74ce2b8a2f2ae6a428400b0ede8b43add79447c326dc454d6cb3882bffee810"
+# 2026-12-31: search_past_chats finds what was said in older chats (W-176).
+ORIGINAL_AGENT_PROMPT_SHA256 = "ead3d8e8872ad150241df8dce552e555dc1fbe33794225b2d29c10cf3b8a3f11"
 ORIGINAL_TOOL_NAMES = [
     "get_answer", "connect_account", "career_context", "connect_linkedin", "get_recent_emails",
     "search_emails", "draft_send_email", "get_upcoming_events", "find_events",
     "draft_create_event", "draft_update_event", "draft_delete_event",
     "draft_reply_email", "find_free_slots", "draft_respond_to_invite",
-    "update_profile", "about_me", "remember", "forget",
+    "update_profile", "about_me", "remember", "forget", "search_past_chats",
 ]
 
 
