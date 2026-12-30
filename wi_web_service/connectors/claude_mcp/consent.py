@@ -16,6 +16,7 @@ and this user (HMAC with MCP_TOKEN_SECRET), so another site can't submit it.
 import hashlib
 import hmac
 import html
+import json
 import logging
 import uuid
 from dataclasses import dataclass
@@ -85,9 +86,16 @@ def _expired() -> HTMLResponse:
     return _page("<h1>This link has expired</h1><p>Go back to Claude and connect Wi again.</p>", 400)
 
 
-def _sign_in(request_id: str) -> HTMLResponse:
+# Where the page remembers the number that last signed in on this browser.
+REMEMBERED_NUMBER_KEY = "wi_connect_number"
+
+
+def _sign_in(request_id: str, known_number: str | None = None) -> HTMLResponse:
+    """The number step. `known_number`: the Wi account already signed in on this browser,
+    filled in for them (owner, 2026-12-30). The WhatsApp code is still asked for (#513)."""
     rid = html.escape(request_id, quote=True)
-    return _page(f"""<h1>Sign in to Wi</h1>
+    known = json.dumps(known_number or "").replace("<", "\\u003c")
+    page = _page(f"""<h1>Sign in to Wi</h1>
 <p>Enter the WhatsApp number you use with Wi. We'll send you a code on WhatsApp.</p>
 <div id="step-phone"><div class="phone-row">
 <div><label for="country">Country code</label><input id="country" type="tel" inputmode="tel" autocomplete="tel-country-code" value="+91" aria-label="Country code"></div>
@@ -100,8 +108,28 @@ def _sign_in(request_id: str) -> HTMLResponse:
 <script>
 (function () {{
   var msg = document.getElementById('msg');
+  var country = document.getElementById('country'), phone = document.getElementById('phone');
   // The country code is its own field (+91 by default, anyone can change it);
   // a number typed with its own "+..." is used as it is.
+  // Filled in for them: the Wi account signed in on this browser, else the number that
+  // last signed in here; else the country code from where they are (ipwho.is, as the web app).
+  var remembered = '';
+  try {{ remembered = window.localStorage.getItem('{REMEMBERED_NUMBER_KEY}') || ''; }} catch (e) {{}}
+  var known = {known} || remembered;
+  function fill(number) {{
+    var digits = number.replace(/[^0-9]/g, ''), code = country.value.replace(/[^0-9]/g, '');
+    if (code && digits.indexOf(code) === 0) phone.value = digits.slice(code.length);
+    else {{ country.value = ''; phone.value = '+' + digits; }}
+  }}
+  var typed = false;
+  country.addEventListener('input', function () {{ typed = true; }});
+  if (known) fill(known);
+  else fetch('https://ipwho.is/', {{credentials: 'omit'}})
+    .then(function (r) {{ return r.json(); }})
+    .then(function (d) {{
+      if (!typed && d && d.success !== false && /^[0-9]{{1,4}}$/.test(String(d.calling_code || ''))) country.value = '+' + d.calling_code;
+    }})
+    .catch(function () {{}});
   function fullNumber() {{
     var number = document.getElementById('phone').value.trim();
     if (number.charAt(0) === '+') return number;
@@ -122,11 +150,16 @@ def _sign_in(request_id: str) -> HTMLResponse:
   document.getElementById('verify').addEventListener('click', function () {{
     msg.textContent = '';
     post('/consent/verify', {{phone_number: fullNumber(), code: document.getElementById('code').value, request: '{rid}'}})
-      .then(function () {{ window.location.href = '/consent?request=' + encodeURIComponent('{rid}'); }})
+      .then(function () {{
+        try {{ window.localStorage.setItem('{REMEMBERED_NUMBER_KEY}', fullNumber()); }} catch (e) {{}}
+        window.location.href = '/consent?request=' + encodeURIComponent('{rid}');
+      }})
       .catch(function (e) {{ msg.textContent = e.message; }});
   }});
 }})();
 </script>""")
+    page.headers["Cache-Control"] = "no-store"     # it may carry the person's own number
+    return page
 
 
 def _assistant(client_name: str) -> tuple[str, str]:
@@ -228,7 +261,7 @@ class ConsentRoutes:
             return _expired()
         user = await get_signed_in_user_or_none(request)
         if user is None or not _proved(request, request_id, user.id):
-            return _sign_in(request_id)
+            return _sign_in(request_id, user.phone_number if user else None)
         return _allow(request_id, str(pending.get("client_name") or ""), _who(user.name, user.phone_number), user.id)
 
     async def decide(self, request: Request) -> Response:

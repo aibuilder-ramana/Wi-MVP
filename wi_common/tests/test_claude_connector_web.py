@@ -408,6 +408,8 @@ def test_signed_in_on_wi_still_enters_the_number_to_connect(app, world):
     consent_url, request_id = _consent_url(_authorize(app, client_id, _pkce()[1]))
     page = app.get(consent_url)                                             # signed in, no code entered
     assert "Sign in to Wi" in page.text and "Allow" not in page.text
+    assert 'var known = "+919800000000"' in page.text                       # their number, filled in
+    assert page.headers["cache-control"] == "no-store"
     refused = app.post("/consent", data={"request": request_id, "token": consent.form_token(request_id, USER),
                                          "decision": "allow"}, follow_redirects=False)
     assert refused.status_code == 403
@@ -520,6 +522,17 @@ def test_the_sign_in_form_has_its_own_country_code_field():
     page = consent._sign_in("req-1").body.decode()
     assert 'id="country"' in page and 'value="+91"' in page          # +91 by default, editable
     assert "fullNumber()" in page                                    # both requests send code + number
+
+
+def test_the_sign_in_form_fills_in_what_this_browser_knows():
+    # Owner, 2026-12-30: detect the country code; fill in the number on the same browser.
+    signed_out = consent._sign_in("req-1").body.decode()
+    assert 'var known = ""' in signed_out
+    assert "localStorage.getItem('wi_connect_number')" in signed_out           # last number signed in here
+    assert "localStorage.setItem('wi_connect_number', fullNumber())" in signed_out
+    assert "https://ipwho.is/" in signed_out and "d.calling_code" in signed_out  # else: country from location
+    hostile = consent._sign_in("req-1", "</script><b>").body.decode()
+    assert "</script><b>" not in hostile                                     # never breaks out of the script
 
 
 def test_claude_is_told_to_offer_an_expert_on_its_own_including_travel():
