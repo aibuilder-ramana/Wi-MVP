@@ -372,8 +372,7 @@ function ExpertChat({ chatId, expert = "", book }: {
             </div>
             <div className="sticky bottom-0 bg-surface-card px-4 pb-4 pt-2 sm:px-6">
               {closed ? (
-                <div className="mx-auto flex max-w-[680px] flex-col items-center gap-2.5 rounded-[20px] border border-border-control bg-surface-card px-4 py-4 text-center">
-                  <p className="m-0 text-[15px] leading-6 text-ink">To go further with your own situation, book a consultation with {first}.</p>
+                <div className="mx-auto flex max-w-[680px] justify-center py-2">
                   {canBook && (
                     <button type="button" onClick={() => setView("length")} className={cn(buttonPrimary, "rounded-pill")}>
                       Book a consultation

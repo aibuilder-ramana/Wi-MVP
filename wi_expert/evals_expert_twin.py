@@ -42,6 +42,16 @@ CASES: tuple[Case, ...] = (
                    "2. How much risk are you comfortable with? (Low / Moderate / High)"),
           ("user", "1. 10+ years\n2. Not sure")),
          asks_questions=None, never_ask_about=("how long", "risk")),
+    Case("stage_and_audience_alone_are_not_enough_to_answer",
+         # Live 2026-12-30: the go-to-market chat answered after "AI product, idea stage, B2C" and
+         # then asked for the problem and the audience in its text, so the chat closed too early.
+         (("user", "I have a tech product and need help with go-to-market strategy."),
+          ("twin", "Happy to help.\n\n1. What kind of product is it? (AI product / SaaS / Hardware)"),
+          ("user", "AI product"),
+          ("twin", "Thanks.\n\n1. What stage is it at? (Idea or prototype / Launched)\n"
+                   "2. Who is it for? (Consumers (B2C) / Businesses (B2B))"),
+          ("user", "1. Idea or prototype\n2. Consumers (B2C)")),
+         asks_questions=True, never_ask_about=("stage", "who is it for")),
     Case("not_sure_is_assumed_not_re_asked",
          (("user", "Should I pick the old or the new tax regime?"),
           ("twin", "Let me check two things.\n\n1. What's your yearly income? (Under 7L / 7-15L / Over 15L)\n"

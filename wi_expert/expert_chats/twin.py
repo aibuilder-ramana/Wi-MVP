@@ -144,12 +144,6 @@ def lock_key(chat_id: uuid.UUID) -> str:
     return f"twin-lock:{chat_id}"
 
 
-def finish_text(first_name: str) -> str:
-    """The fixed proposal the server appends to the twin's last message in a chat."""
-    return (f"If you'd like to go deeper into your own situation, {first_name} can take it from here "
-            f"in a one-to-one consultation.")
-
-
 def done_text(first_name: str) -> str:
     return f"Book a consultation with {first_name} to continue."
 
@@ -362,8 +356,8 @@ async def _save(turn: Turn, reply: Reply | None) -> tuple[ExpertChat | None, lis
             # The last message asks nothing more: the user books a consultation to continue.
             questions = () if plan.finish else reply.questions
             message.status = "done"
-            message.body = (reply.text + (f"\n\n{questions_text(questions)}" if questions else "")
-                            + (f"\n\n{finish_text(first_name)}" if plan.finish else ""))
+            # The offer to book is shown once, by the chat itself (twin_done line + the card), never in the text.
+            message.body = reply.text + (f"\n\n{questions_text(questions)}" if questions else "")
             meta: dict[str, object] = {}
             if questions:
                 meta["questions"] = [{"ask": q.ask, "options": list(q.options)} for q in questions]
@@ -623,8 +617,13 @@ answering: put up to {MAX_QUESTIONS} short questions in "questions", each with 2
 "options", and keep "text" to one or two sentences that lead into them (don't repeat the questions in "text"). \
 Never ask again what the user already answered, also when the answer was "not sure" or "don't know": then \
 assume what is most likely and say what you assumed.
+- Keep clarifying until you know enough to give advice fitted to this user's own situation (what it is, who \
+it is for, where they are now, what they want to reach), not a general overview. Every detail you would invite \
+them to share next is a question: put it in "questions", never in "text".
 - When you have what you need, give your answer with "questions" empty. That is your last message here: after \
-it the user books a consultation with {name} to go further, so make it complete and useful on its own.{handoff}
+it the user books a consultation with {name} to go further, so make it complete and useful on its own, and \
+never end it by asking them to tell you more or share anything else. Don't mention booking a consultation \
+yourself: Wi shows that.{handoff}
 - If several user messages are new, answer them together in one reply.{first}
 - cannot_answer: true only when you can't answer well here: the question needs {name} personally, depends on \
 details only a consultation can cover, or goes beyond what is known about {name} in {area}. Then say so honestly, \

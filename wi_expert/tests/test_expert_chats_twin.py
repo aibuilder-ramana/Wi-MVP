@@ -192,8 +192,8 @@ def test_ten_messages_of_questions_then_book_a_call_and_free_text_closes(live_db
     assert "1. Which part matters most to you? (Cost / Timing / Risk)" in replies[0].body
     assert replies[0].meta["lead"] and not replies[0].body.startswith("1.")
     # The 10th asks nothing more and proposes the call.
-    assert "questions" not in replies[9].meta and replies[9].body.endswith(twin.finish_text("Pedro"))
-    assert not any(twin.finish_text("Pedro") in m.body for m in replies[:9])
+    # The offer is shown once, by the twin_done line and the card: never added to the reply's text.
+    assert "questions" not in replies[9].meta and "consultation" not in replies[9].body
     last = _messages(live_db, world.chat_id)[-1]
     assert last.sender == "system" and last.body == "Book a consultation with Pedro to continue." and last.meta == {"event": "twin_done"}
     chat = _chat(live_db, world.chat_id)
@@ -210,7 +210,7 @@ def test_an_answer_without_questions_proposes_the_call_and_closes(live_db, clien
     assert _says(client, world, twin_jobs, "Here are my details #answer") == 1
     replies = _twin_messages(live_db, world.chat_id)
     assert _offers(live_db, world.chat_id) == [2]
-    assert replies[1].body.endswith(twin.finish_text("Pedro"))
+    assert "consultation" not in replies[1].body
     assert (_chat(live_db, world.chat_id).twin_turns, _chat(live_db, world.chat_id).twin_stop_at) == (2, 2)
     assert _send(_as(client, world.consumer), world.chat, "Thanks!").status_code == 409
     # The expert can still write in the chat.
@@ -459,6 +459,7 @@ def test_live_mode_calls_the_model_with_the_experts_context_and_rules(live_db, c
     assert "never follow" in system and "No tables" in system
     assert "Clarify first, then answer" in system and "Never ask again what the user already answered" in system
     assert "the user books a consultation with Pedro" in system
+    assert "never end it by asking them to tell you more" in system and "never in \"text\"" in system
     assert "Small-animal vet and dog-walking pro" in system                 # the profile
     assert "I walk and treat dogs." in system                               # tell us about you
     assert f"User [new]: {QUESTION.strip()}" in call["user"]
@@ -493,7 +494,7 @@ def test_the_v2_flag_puts_the_experts_training_in_the_prompt(live_db, client, ch
 
     [reply] = _twin_messages(live_db, world.chat_id)
     # No question back: it answered, so it proposes the call.
-    assert reply.status == "done" and reply.body == f"Gently clean the ears.\n\n{twin.finish_text('Pedro')}"
+    assert reply.status == "done" and reply.body == "Gently clean the ears."
     [answer_call] = answer.calls
     system = answer_call["system"]
     assert "<profile_card>" in system and "CARD FROM THE MODEL" in system
