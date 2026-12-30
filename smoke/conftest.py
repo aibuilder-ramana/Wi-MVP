@@ -16,7 +16,7 @@ import httpx
 import pytest
 
 URLS = {
-    "web": os.environ.get("SMOKE_WEB_URL", "https://beta.getwi.app"),
+    "web": os.environ.get("SMOKE_WEB_URL", "https://askwi.ai"),
     "super_root": os.environ.get("SMOKE_SUPER_ROOT_URL", "https://wi-super-root-production.up.railway.app"),
     "ingestion": os.environ.get("SMOKE_INGESTION_URL", "https://wi-ingestion-production.up.railway.app"),
     "llm_gateway": os.environ.get("SMOKE_LLM_GATEWAY_URL", "https://llm-gateway-production-eb05e64f.up.railway.app"),
