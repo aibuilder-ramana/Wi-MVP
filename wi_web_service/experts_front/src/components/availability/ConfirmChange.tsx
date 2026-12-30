@@ -35,7 +35,7 @@ export function ConfirmChange({ change, onDone, onClose }: {
         </div>
       ) : (
         <>
-          <strong className="text-[14px] text-ink">{change.title}</strong>
+          <strong className="caption text-ink">{change.title}</strong>
           <p className="caption m-0 text-text-secondary">{change.body}</p>
           <div className="flex gap-2">
             <Button size="compact" busy={busy}

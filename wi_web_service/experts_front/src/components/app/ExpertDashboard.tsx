@@ -52,11 +52,11 @@ export function ExpertDashboard({ expert, verified }: {
                 <img src={expert.identity.avatar_url} alt="" width={64} height={64} referrerPolicy="no-referrer"
                      className="size-16 shrink-0 rounded-full object-cover ring-4 ring-surface-subtle" />
               ) : (
-                <span className="flex size-16 shrink-0 items-center justify-center rounded-full bg-ink text-[22px] font-semibold text-surface-card ring-4 ring-surface-subtle">{initials}</span>
+                <span className="h2 flex size-16 shrink-0 items-center justify-center rounded-full bg-ink text-surface-card ring-4 ring-surface-subtle">{initials}</span>
               )}
               <div className="flex min-w-0 flex-col gap-1">
-                <h1 className="m-0 truncate text-[22px] font-semibold leading-7 tracking-[-0.02em] text-ink">{name}</h1>
-                {expert.profile?.headline && <p className="m-0 line-clamp-2 text-[14px] text-text-secondary">{expert.profile.headline}</p>}
+                <h1 className="h2 m-0 truncate text-ink">{name}</h1>
+                {expert.profile?.headline && <p className="caption m-0 line-clamp-2 text-text-secondary">{expert.profile.headline}</p>}
                 <div className="mt-1 flex flex-wrap gap-1.5">
                   {verified && <Pill tone="success"><CheckIcon size={12} />Verified by Wi</Pill>}
                   <Pill tone={expert.bookable ? "success" : "muted"}>{expert.bookable ? "Bookable" : "Not bookable yet"}</Pill>
@@ -65,22 +65,22 @@ export function ExpertDashboard({ expert, verified }: {
               </div>
             </div>
             {expert.profile?.about && (
-              <p className="m-0 line-clamp-3 border-t border-border-subtle pt-4 text-[14px] leading-6 text-text-secondary">{expert.profile.about}</p>
+              <p className="caption m-0 line-clamp-3 border-t border-border-subtle pt-4 text-text-secondary">{expert.profile.about}</p>
             )}
           </Panel>
 
           <Panel title="Your expertise"
-                 aside={<Link href="/profile/edit" className="text-[13px] font-medium text-text-secondary no-underline hover:text-ink">Manage</Link>}>
+                 aside={<Link href="/profile/edit" className="label text-text-secondary no-underline hover:text-ink">Manage</Link>}>
             {areas.length ? (
               <div className="flex flex-wrap gap-2">
                 {areas.map((a) => (
-                  <span key={a.expertise} className="inline-flex items-center gap-1.5 rounded-pill border border-border-subtle bg-surface-card px-3 py-1.5 text-[13.5px] font-medium text-ink">
+                  <span key={a.expertise} className="label inline-flex items-center gap-1.5 rounded-pill border border-border-subtle bg-surface-card px-3 py-1.5 text-ink">
                     <AwardIcon size={14} className="text-text-muted" />{a.title}
                   </span>
                 ))}
               </div>
             ) : (
-              <p className="m-0 text-[14px] text-text-muted">No areas yet.</p>
+              <p className="caption m-0 text-text-muted">No areas yet.</p>
             )}
           </Panel>
 
@@ -134,12 +134,12 @@ function PublicPage({ handle }: { handle: string; first?: string }) {
   ];
   return (
     <Panel title="Your public page">
-      <p className="m-0 text-[13px] leading-5 text-text-secondary">
+      <p className="caption m-0 text-text-secondary">
         Share it anywhere. People see your profile, prices and open times, and can chat with you or book a consultation.
       </p>
       <div className="flex items-center gap-2 rounded-lg border border-border-subtle bg-surface-subtle px-3 py-2">
         <GlobeIcon size={15} className="shrink-0 text-text-muted" />
-        <span className="min-w-0 flex-1 truncate text-[13px] text-ink">{page.replace(/^https?:\/\//, "")}</span>
+        <span className="caption min-w-0 flex-1 truncate text-ink">{page.replace(/^https?:\/\//, "")}</span>
       </div>
       <div className="flex gap-2">
         <button type="button" onClick={() => void copy("page")}
@@ -152,22 +152,22 @@ function PublicPage({ handle }: { handle: string; first?: string }) {
         </a>
       </div>
       <div className="flex flex-wrap items-center gap-1.5">
-        <span className="mr-1 text-[12.5px] text-text-muted">Share on</span>
+        <span className="caption mr-1 text-text-muted">Share on</span>
         {targets.map((s) => (
           <a key={s.label} href={s.href} target="_blank" rel="noopener noreferrer"
-             className="rounded-md border border-border-subtle bg-surface-card px-3 py-1 text-[12.5px] font-medium text-ink no-underline hover:bg-surface-subtle hover:text-ink">
+             className="label rounded-md border border-border-subtle bg-surface-card px-3 py-1 text-ink no-underline hover:bg-surface-subtle hover:text-ink">
             {s.label}
           </a>
         ))}
         {canShare && (
           <button type="button" onClick={shareNative}
-                  className="rounded-md border border-border-subtle bg-surface-card px-3 py-1 text-[12.5px] font-medium text-ink hover:bg-surface-subtle">
+                  className="label rounded-md border border-border-subtle bg-surface-card px-3 py-1 text-ink hover:bg-surface-subtle">
             More…
           </button>
         )}
       </div>
       <button type="button" onClick={() => void copy("chat")}
-              className="flex items-center gap-2 self-start text-[12.5px] font-medium text-text-secondary hover:text-ink">
+              className="label flex items-center gap-2 self-start text-text-secondary hover:text-ink">
         <MessageCircleIcon size={14} />
         {copied === "chat" ? "Chat link copied" : "Copy a link that opens a chat with you"}
       </button>
@@ -191,11 +191,11 @@ function Welcome({ first, silverAt }: { first: string; silverAt: string | null }
     try { window.localStorage.setItem(WELCOME_KEY, "1"); } catch { /* private window */ }
   };
   return (
-    <section className="relative flex items-start gap-4 rounded-2xl border border-border-subtle bg-surface-card p-5 shadow-card">
+    <section className="relative flex items-start gap-4 rounded-xl border border-border-subtle bg-surface-card p-5 shadow-card">
       <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-surface-subtle"><Logo size={24} /></span>
       <div className="flex flex-1 flex-col gap-1 pr-6">
-        <h2 className="m-0 text-[17px] font-semibold text-ink">Welcome to Wi{first ? `, ${first}` : ""}!</h2>
-        <p className="m-0 text-[14px] leading-5 text-text-secondary">
+        <h2 className="label m-0 text-ink">Welcome to Wi{first ? `, ${first}` : ""}!</h2>
+        <p className="caption m-0 text-text-secondary">
           You&apos;re all set. Your expert account is ready. Finish the steps below so people can book you.
         </p>
       </div>
@@ -209,10 +209,10 @@ function Welcome({ first, silverAt }: { first: string; silverAt: string | null }
 
 function Panel({ title, aside, children }: { title?: string; aside?: ReactNode; children: ReactNode }) {
   return (
-    <section className="flex flex-col gap-3.5 rounded-2xl border border-border-subtle bg-surface-card p-5">
+    <section className="flex flex-col gap-3.5 rounded-xl border border-border-subtle bg-surface-card p-5">
       {title && (
         <div className="flex items-center justify-between gap-3">
-          <h2 className="m-0 text-[15px] font-semibold text-ink">{title}</h2>
+          <h2 className="label m-0 text-ink">{title}</h2>
           {aside}
         </div>
       )}
@@ -223,7 +223,7 @@ function Panel({ title, aside, children }: { title?: string; aside?: ReactNode; 
 
 function Pill({ tone, children }: { tone: "success" | "muted"; children: ReactNode }) {
   return (
-    <span className={cn("inline-flex items-center gap-1 rounded-pill px-2 py-0.5 text-[12px] font-medium",
+    <span className={cn("tag inline-flex items-center gap-1 rounded-pill px-2 py-0.5",
                         tone === "success" ? "bg-success-tint text-success-ink" : "bg-surface-subtle text-text-secondary")}>
       {children}
     </span>
@@ -250,7 +250,7 @@ export function SetupPanel({ expert }: { expert: ExpertOut }) {
   const left = steps.filter((s) => !s.done).length;
   return (
     <Panel title={left ? "Finish your setup" : "All set"}
-           aside={<span className="text-[12.5px] font-medium text-text-muted">{steps.length - left} of {steps.length}</span>}>
+           aside={<span className="label text-text-muted">{steps.length - left} of {steps.length}</span>}>
       <div className="h-1.5 overflow-hidden rounded-pill bg-surface-sunk">
         <div className="h-1.5 rounded-pill bg-brand-blue transition-[width] duration-500" style={{ width: `${((steps.length - left) / steps.length) * 100}%` }} />
       </div>
@@ -263,8 +263,8 @@ export function SetupPanel({ expert }: { expert: ExpertOut }) {
                 {s.done ? <CheckIcon /> : s.icon}
               </span>
               <span className="flex min-w-0 flex-1 flex-col">
-                <span className={cn("text-[14.5px] font-medium", s.done ? "text-text-secondary" : "text-ink")}>{s.title}</span>
-                <span className="truncate text-[12.5px] text-text-muted">{s.detail}</span>
+                <span className={cn("label", s.done ? "text-text-secondary" : "text-ink")}>{s.title}</span>
+                <span className="caption truncate text-text-muted">{s.detail}</span>
               </span>
               <ChevronRightIcon size={16} className="text-text-muted" />
             </Link>
@@ -277,10 +277,10 @@ export function SetupPanel({ expert }: { expert: ExpertOut }) {
       <div className="flex items-center gap-3 border-t border-border-subtle pt-3" aria-disabled="true">
         <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-surface-subtle text-text-muted [&_svg]:size-[17px]"><BotIcon /></span>
         <span className="flex min-w-0 flex-1 flex-col">
-          <span className="text-[14.5px] font-medium text-text-secondary">Your twin</span>
-          <span className="text-[12.5px] text-text-muted">Answers people in your words while you&apos;re away</span>
+          <span className="label text-text-secondary">Your twin</span>
+          <span className="caption text-text-muted">Answers people in your words while you&apos;re away</span>
         </span>
-        <span className="shrink-0 rounded-pill bg-surface-subtle px-2 py-0.5 text-[11.5px] font-medium text-text-secondary">Coming soon</span>
+        <span className="tag shrink-0 rounded-pill bg-surface-subtle px-2 py-0.5 text-text-secondary">Coming soon</span>
       </div>
     </Panel>
   );
@@ -293,8 +293,8 @@ export function NotificationsPanel() {
       <div className="flex items-center gap-3">
         <span className="flex size-9 items-center justify-center rounded-xl bg-surface-subtle text-ink [&_svg]:size-[17px]"><MessageCircleIcon /></span>
         <span className="flex flex-1 flex-col">
-          <span className="text-[14.5px] font-medium text-ink">WhatsApp</span>
-          <span className="text-[12.5px] text-text-muted">New chats and bookings arrive here</span>
+          <span className="label text-ink">WhatsApp</span>
+          <span className="caption text-text-muted">New chats and bookings arrive here</span>
         </span>
         <Pill tone="success">On</Pill>
       </div>

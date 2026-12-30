@@ -113,8 +113,8 @@ function PricesForm({ expert }: { expert: ExpertOut }) {
       </>}
     >
       <div className="flex flex-col gap-1.5">
-        <h1 className="m-0 text-[24px] font-semibold leading-8 tracking-[-0.02em] text-ink">Set your prices</h1>
-        <p className="m-0 text-[15px] leading-6 text-text-secondary">
+        <h1 className="h1 m-0 text-ink">Set your prices</h1>
+        <p className="body m-0 text-text-secondary">
           People see these before they book. Wi suggests {formatMoney(expert.pricing.hourly_minor / 100, currency)} an hour to start; change it any time.
         </p>
       </div>
@@ -147,8 +147,8 @@ function PricesForm({ expert }: { expert: ExpertOut }) {
                    onPick={(m) => setLengths((all) => all.includes(m) ? all.filter((x) => x !== m) : [...all, m])} />
           {lengths.length > 0 && (
             <div className="overflow-hidden rounded-xl border border-border-subtle">
-              <table className="w-full border-collapse text-[14px]">
-                <thead className="bg-surface-subtle text-left text-[12px] uppercase tracking-[0.04em] text-text-muted">
+              <table className="caption w-full border-collapse">
+                <thead className="type-overline bg-surface-subtle text-left uppercase text-text-muted">
                   <tr><th className="px-3.5 py-2 font-semibold">Length</th><th className="px-3.5 py-2 text-right font-semibold">Price</th></tr>
                 </thead>
                 <tbody>
@@ -166,7 +166,7 @@ function PricesForm({ expert }: { expert: ExpertOut }) {
       )}
 
       {(summary || problem) && (
-        <p className={cn("m-0 rounded-xl px-4 py-3 text-[14px]", summary && !problem ? "bg-tint-selected font-medium text-ink" : "bg-surface-subtle text-text-secondary")}>
+        <p className={cn("caption m-0 rounded-xl px-4 py-3", summary && !problem ? "bg-tint-selected font-medium text-ink" : "bg-surface-subtle text-text-secondary")}>
           {problem || `People will see: ${summary}`}
         </p>
       )}
@@ -178,9 +178,9 @@ function PricesForm({ expert }: { expert: ExpertOut }) {
 
 function StepCard({ n, title, children }: { n: number; title: string; children: ReactNode }) {
   return (
-    <section className="flex flex-col gap-3.5 rounded-2xl border border-border-subtle bg-surface-card p-4 sm:p-5">
-      <h2 className="m-0 flex items-center gap-2.5 text-[16px] font-semibold text-ink">
-        <span className="flex size-6 items-center justify-center rounded-full bg-brand-blue text-[12.5px] font-semibold text-white">{n}</span>
+    <section className="flex flex-col gap-3.5 rounded-xl border border-border-subtle bg-surface-card p-4 sm:p-5">
+      <h2 className="label m-0 flex items-center gap-2.5 text-ink">
+        <span className="label flex size-6 items-center justify-center rounded-full bg-brand-blue text-white">{n}</span>
         {title}
       </h2>
       {children}
@@ -198,15 +198,15 @@ function ModeCard({ on, onClick, title, detail }: { on: boolean; onClick: () => 
         {on && <span className="size-2.5 rounded-full bg-brand-blue" />}
       </span>
       <span className="flex flex-col gap-0.5">
-        <span className="text-[15px] font-medium text-ink">{title}</span>
-        <span className="text-[13px] leading-5 text-text-secondary">{detail}</span>
+        <span className="label text-ink">{title}</span>
+        <span className="caption text-text-secondary">{detail}</span>
       </span>
     </button>
   );
 }
 
 function Label({ children }: { children: ReactNode }) {
-  return <p className="m-0 text-[13.5px] font-medium text-text-secondary">{children}</p>;
+  return <p className="label m-0 text-text-secondary">{children}</p>;
 }
 
 /** Length chips; one or several picked, plus "Other" for any length from 10 to 240 minutes. */
@@ -230,7 +230,7 @@ function Lengths({ chosen, onPick, single }: { chosen: number[]; onPick: (minute
           const on = chosen.includes(m);
           return (
             <button key={m} type="button" role={single ? "radio" : "checkbox"} aria-checked={on} onClick={() => onPick(m)}
-                    className={cn("h-10 rounded-pill border px-4 text-[14px] font-medium transition-colors",
+                    className={cn("label h-10 rounded-pill border px-4 transition-colors",
                                   on ? "border-brand-blue bg-brand-blue text-white" : "border-border-control bg-surface-card text-ink hover:bg-surface-subtle")}>
               {formatDuration(m)}
             </button>
@@ -241,8 +241,8 @@ function Lengths({ chosen, onPick, single }: { chosen: number[]; onPick: (minute
           <input value={other} inputMode="numeric" maxLength={3} placeholder="Other" aria-label="Other length, in minutes"
                  onChange={(e) => { setOther(e.target.value.replace(/\D/g, "")); setOtherError(""); }}
                  className="w-14 bg-transparent text-base text-ink outline-none placeholder:text-text-muted" />
-          <span className="text-[13px] text-text-muted">min</span>
-          <button type="submit" disabled={!other} className="h-8 rounded-pill px-2.5 text-[13px] font-medium text-brand-blue disabled:text-text-muted">Add</button>
+          <span className="caption text-text-muted">min</span>
+          <button type="submit" disabled={!other} className="label h-8 rounded-pill px-2.5 text-brand-blue disabled:text-text-muted">Add</button>
         </form>
       </div>
       {otherError && <p className="caption m-0 text-danger-text">{otherError}</p>}
@@ -253,11 +253,11 @@ function Lengths({ chosen, onPick, single }: { chosen: number[]; onPick: (minute
 function MoneyInput({ currency, minor, onChange, suffix }: { currency: Currency; minor: number; onChange: (minor: number) => void; suffix?: string }) {
   return (
     <label className="wi-field flex max-w-[280px] items-center gap-2">
-      <span className="text-[16px] font-medium text-text-secondary">{SYMBOL[currency]}</span>
+      <span className="label text-text-secondary">{SYMBOL[currency]}</span>
       <input inputMode="numeric" value={minor ? formatAmount(minor / 100, currency) : ""} aria-label="Amount"
              onChange={(e) => onChange(Number(e.target.value.replace(/\D/g, "") || 0) * 100)}
-             className="min-w-0 flex-1 bg-transparent text-[17px] font-medium tabular-nums text-ink outline-none" />
-      {suffix && <span className="text-[13px] text-text-muted">{suffix}</span>}
+             className="label min-w-0 flex-1 bg-transparent tabular-nums text-ink outline-none" />
+      {suffix && <span className="caption text-text-muted">{suffix}</span>}
     </label>
   );
 }

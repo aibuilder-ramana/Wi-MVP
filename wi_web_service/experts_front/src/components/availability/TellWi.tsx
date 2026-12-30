@@ -38,7 +38,7 @@ export function TellWi({ settings, placeholder, chips, onProposal }: {
   return (
     <div className="flex flex-col gap-3">
       <form
-        className="flex items-center gap-2 rounded-2xl border border-border-control bg-surface-card py-1.5 pr-1.5 pl-4"
+        className="flex items-center gap-2 rounded-xl border border-border-control bg-surface-card py-1.5 pr-1.5 pl-4"
         onSubmit={(event) => { event.preventDefault(); void send(text); }}
       >
         <input
@@ -47,7 +47,7 @@ export function TellWi({ settings, placeholder, chips, onProposal }: {
           maxLength={400}
           onChange={(event) => setText(event.target.value)}
           placeholder={placeholder}
-          className="h-9 min-w-0 flex-1 border-0 bg-transparent text-[15px] text-ink outline-none"
+          className="body h-9 min-w-0 flex-1 border-0 bg-transparent text-ink outline-none"
         />
         <button type="submit" disabled={busy || !text.trim()} aria-label="Send"
                 className="flex size-9 shrink-0 items-center justify-center rounded-full bg-brand-blue text-white disabled:bg-disabled-fill disabled:text-disabled-ink">

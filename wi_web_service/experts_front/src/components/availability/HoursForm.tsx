@@ -70,10 +70,10 @@ export function HoursForm({ settings, onChange, offerings }: {
               const on = parts?.includes(part.key) ?? false;
               return (
                 <button key={part.key} type="button" aria-pressed={on} onClick={() => togglePart(part.key)}
-                        className={cn("min-h-[60px] rounded-md border px-1 py-2 text-[14px] font-medium",
+                        className={cn("label min-h-[60px] rounded-md border px-1 py-2",
                                       on ? "border-brand-blue bg-tint-blue-soft text-ink-strong-blue" : "border-border-control bg-surface-card text-ink")}>
                   <span className="block">{part.label}</span>
-                  <span className="block text-[11.5px] font-normal whitespace-nowrap">{span(part.range)}</span>
+                  <span className="tag block font-normal whitespace-nowrap">{span(part.range)}</span>
                 </button>
               );
             })}
@@ -107,7 +107,7 @@ export function HoursForm({ settings, onChange, offerings }: {
         <div className="grid grid-cols-[repeat(4,minmax(0,1fr))_minmax(0,1.7fr)] gap-1.5">
           {[1, 2, 3, 5, null].map((n) => (
             <button key={n ?? "none"} type="button" aria-pressed={settings.max_per_day === n} onClick={() => set({ max_per_day: n })}
-                    className={cn("h-11 rounded-md border text-[14px] font-medium",
+                    className={cn("label h-11 rounded-md border",
                                   settings.max_per_day === n ? "border-brand-blue bg-tint-blue-soft text-ink-strong-blue" : "border-border-control bg-surface-card text-ink")}>
               {n ?? "No limit"}
             </button>
@@ -116,20 +116,20 @@ export function HoursForm({ settings, onChange, offerings }: {
       </section>
 
       <section className="flex flex-col gap-3 border-t border-border-subtle pt-4">
-        <div className="flex justify-between gap-3 text-[14px]">
+        <div className="caption flex justify-between gap-3">
           <span className="text-text-secondary">Call length and price</span>
           <span className="text-right text-ink">{offerings.map((o) => `${o.duration_minutes} min · ${o.price}`).join(", ") || "Not set"}</span>
         </div>
-        <label className="flex items-center justify-between gap-3 text-[14px] text-text-secondary">Time zone
+        <label className="caption flex items-center justify-between gap-3 text-text-secondary">Time zone
           <select className={cn(SELECT, "max-w-[220px]")} value={settings.timezone} onChange={(e) => set({ timezone: e.target.value })}>
             {(zones.includes(settings.timezone) ? zones : [settings.timezone, ...zones]).map((z) => <option key={z} value={z}>{z.replaceAll("_", " ")}</option>)}
           </select>
         </label>
-        <button type="button" aria-expanded={more} onClick={() => setMore(!more)} className="min-h-9 text-left text-[14px] font-medium text-ink">
+        <button type="button" aria-expanded={more} onClick={() => setMore(!more)} className="label min-h-9 text-left text-ink">
           Notice, gaps and booking window {more ? "▴" : "▾"}
         </button>
         {more && (
-          <div className="flex flex-col gap-3 text-[14px] text-text-secondary">
+          <div className="caption flex flex-col gap-3 text-text-secondary">
             <label className="flex items-center justify-between gap-3">Gap between calls
               <select className={SELECT} value={settings.gap_minutes} onChange={(e) => set({ gap_minutes: Number(e.target.value) })}>
                 {[0, 10, 15, 30, 60].map((n) => <option key={n} value={n}>{n === 0 ? "None" : n === 60 ? "1 hour" : `${n} minutes`}</option>)}

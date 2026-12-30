@@ -12,7 +12,7 @@ import { HoursForm } from "./HoursForm";
 import { TellWi } from "./TellWi";
 import { WeekPreview } from "./WeekPreview";
 
-const CARD = "flex min-w-0 flex-col gap-4 rounded-2xl border border-border-subtle bg-surface-card p-5";
+const CARD = "flex min-w-0 flex-col gap-4 rounded-xl border border-border-subtle bg-surface-card p-5";
 const CHIPS = ["Weekdays after 6, two calls at most", "Tuesdays and Thursdays, 5 to 8", "Saturday mornings only"];
 
 export function AvailabilitySetup({ initial }: { initial: Setup }) {
@@ -85,12 +85,12 @@ export function AvailabilitySetup({ initial }: { initial: Setup }) {
           <section className={CARD}>
             <div className="flex items-center justify-between"><h2 className="label m-0 text-ink">Your hours</h2><TextAction onClick={() => setDone(false)}>Edit</TextAction></div>
             {[...hourRows(draft), { days: "Calls in a day", hours: limitText(draft.max_per_day) }].map((row) => (
-              <div key={row.days} className="flex justify-between gap-3 border-t border-border-subtle pt-2 text-[14px]">
+              <div key={row.days} className="caption flex justify-between gap-3 border-t border-border-subtle pt-2">
                 <span className="text-text-secondary">{row.days}</span><span className="text-right font-medium text-ink">{row.hours}</span>
               </div>
             ))}
             <h2 className="label m-0 border-t border-border-subtle pt-4 text-ink">When someone books</h2>
-            <p className="m-0 text-[14px] text-text-secondary">
+            <p className="caption m-0 text-text-secondary">
               {setup.google.connected
                 ? "The call goes on your Google Calendar with a Meet link. If you later change that event, or put something on top of it, Wi asks you what to do. It never moves a booking by itself."
                 : "The call appears in your Wi Calendar. Connect Google Calendar to add it there with a Meet link."}
@@ -99,8 +99,8 @@ export function AvailabilitySetup({ initial }: { initial: Setup }) {
           {/* No address (shouldn't happen once signed up): no empty link to copy. */}
           {setup.public_url && <section className={CARD}>
             <h2 className="label m-0 text-ink">Share your public page</h2>
-            <p className="m-0 text-[14px] text-text-secondary">People see your profile and prices, and can book one of your open times.</p>
-            <div className="truncate rounded-lg border border-border-subtle bg-surface-subtle px-3 py-2 text-[13px] text-ink">{setup.public_url.replace(/^https?:\/\//, "")}</div>
+            <p className="caption m-0 text-text-secondary">People see your profile and prices, and can book one of your open times.</p>
+            <div className="caption truncate rounded-lg border border-border-subtle bg-surface-subtle px-3 py-2 text-ink">{setup.public_url.replace(/^https?:\/\//, "")}</div>
             <div className="grid grid-cols-2 gap-2">
               <Button size="compact" onClick={() => void navigator.clipboard.writeText(setup.public_url ?? "").then(() => setCopied(true)).catch(() => {})}>{copied ? "Copied" : "Copy link"}</Button>
               <Button size="compact" variant="secondary" href={setup.public_url} external>View page</Button>
@@ -128,7 +128,7 @@ export function AvailabilitySetup({ initial }: { initial: Setup }) {
       <section aria-label="Tell Wi" className={CARD}>
         <TellWi settings={draft} placeholder="Tell Wi when you take calls, like “weekdays after 6”" chips={CHIPS} onProposal={proposed} />
         {said && (
-          <div aria-live="polite" className="flex flex-wrap items-start justify-between gap-3 border-t border-border-subtle pt-3 text-[14px]">
+          <div aria-live="polite" className="caption flex flex-wrap items-start justify-between gap-3 border-t border-border-subtle pt-3">
             <div className="min-w-0 flex-1">
               <div className="text-text-muted">You said: {said.text}</div>
               {said.answer && <div className="mt-1 font-medium text-ink">{said.answer}</div>}

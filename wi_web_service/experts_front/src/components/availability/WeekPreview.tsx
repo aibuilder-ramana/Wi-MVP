@@ -32,13 +32,13 @@ export function WeekPreview({ preview, zone }: { preview: Preview | null; zone: 
   });
   const weekday = (day: PreviewDay) => DAY_SHORT[(new Date(`${day.date}T12:00:00Z`).getUTCDay() + 6) % 7];
   const count = days.reduce((n, day) => n + day.slots.length, 0);
-  const tab = (on: boolean) => cn("rounded-md px-3 py-1.5 text-[13px] font-medium text-ink", on && "bg-surface-card shadow-card");
+  const tab = (on: boolean) => cn("label rounded-md px-3 py-1.5 text-ink", on && "bg-surface-card shadow-card");
 
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1">
-          <strong className="min-w-[150px] text-[14px] text-ink">
+          <strong className="caption min-w-[150px] text-ink">
             {dateLabel(days[0].date)} – {dateLabel(days[days.length - 1].date)}
           </strong>
           <button type="button" aria-label="Earlier week" disabled={week === 0} onClick={() => setWeek(0)}
@@ -58,32 +58,32 @@ export function WeekPreview({ preview, zone }: { preview: Preview | null; zone: 
             <div className="grid min-w-[520px] grid-cols-[46px_repeat(7,minmax(0,1fr))]">
               <span />
               {days.map((day) => (
-                <div key={day.date} className="pb-2 text-center text-[12.5px] text-ink">
+                <div key={day.date} className="caption pb-2 text-center text-ink">
                   {weekday(day)} <strong>{Number(day.date.slice(8))}</strong>
                 </div>
               ))}
               <div className="relative" style={{ height: ((last - first) / 60) * HOUR }}>
                 {Array.from({ length: (last - first) / 120 }, (_, i) => first + i * 120).map((m) => (
-                  <span key={m} className="absolute left-0 -translate-y-1/2 text-[11px] text-text-muted"
+                  <span key={m} className="tag absolute left-0 -translate-y-1/2 text-text-muted"
                         style={{ top: ((m - first) / 60) * HOUR }}>{clock(m)}</span>
                 ))}
               </div>
               {days.map((day) => (
                 <div key={day.date} className="relative border-l border-border-subtle">
                   {day.busy.map((s) => (
-                    <div key={s.starts_at} className="absolute inset-x-0.5 overflow-hidden rounded-md bg-surface-sunk px-1.5 py-1 text-[11px] text-text-secondary"
+                    <div key={s.starts_at} className="tag absolute inset-x-0.5 overflow-hidden rounded-md bg-surface-sunk px-1.5 py-1 text-text-secondary"
                          style={block(minuteIn(s.starts_at, zone), end(s))}>Busy</div>
                   ))}
                   {day.slots.map((s) => (
-                    <div key={s} className="absolute inset-x-0.5 flex items-start gap-1 overflow-hidden rounded-md border border-success bg-success-tint px-1.5 text-[12px] font-semibold text-success-ink"
+                    <div key={s} className="tag absolute inset-x-0.5 flex items-start gap-1 overflow-hidden rounded-md border border-success bg-success-tint px-1.5 text-success-ink"
                          style={block(minuteIn(s, zone), minuteIn(s, zone) + preview.duration_minutes)}>
                       <Logo size={13} />{timeIn(s, zone).replace(/ [AP]M/, "")}
                     </div>
                   ))}
                   {day.booked.map((s) => (
-                    <div key={s.starts_at} className="absolute inset-x-0.5 overflow-hidden rounded-md bg-brand-blue px-1.5 py-0.5 text-[11px] text-white"
+                    <div key={s.starts_at} className="tag absolute inset-x-0.5 overflow-hidden rounded-md bg-brand-blue px-1.5 py-0.5 text-white"
                          style={block(minuteIn(s.starts_at, zone), end(s))}>
-                      <strong className="block text-[12px]">{timeIn(s.starts_at, zone).replace(/ [AP]M/, "")}</strong>Booked
+                      <strong className="tag block">{timeIn(s.starts_at, zone).replace(/ [AP]M/, "")}</strong>Booked
                     </div>
                   ))}
                 </div>
@@ -101,7 +101,7 @@ export function WeekPreview({ preview, zone }: { preview: Preview | null; zone: 
               <span className="label w-24 shrink-0 text-ink">{dateLabel(day.date)}</span>
               <div className="flex flex-wrap gap-2">
                 {day.slots.map((s) => (
-                  <span key={s} className="rounded-pill border border-border-control px-3 py-1.5 text-[13px] font-medium text-ink">{timeIn(s, zone)}</span>
+                  <span key={s} className="label rounded-pill border border-border-control px-3 py-1.5 text-ink">{timeIn(s, zone)}</span>
                 ))}
                 {!day.slots.length && <span className="caption text-text-muted">{WHY[day.reason ?? "busy"]}</span>}
               </div>

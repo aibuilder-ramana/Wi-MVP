@@ -51,9 +51,9 @@ export function CalendarAlerts() {
   return (
     <div className="flex flex-col gap-2" aria-live="polite">
       {alerts.map((alert) => (
-        <section key={alert.id} className="flex flex-col gap-2 rounded-2xl bg-warning-tint p-4 text-warning-ink">
-          <strong className="text-[14.5px]">{COPY[alert.kind].title}</strong>
-          <span className="text-[14px]">{alert.client_name} · {whenLabel(alert.starts_at, alert.timezone)}</span>
+        <section key={alert.id} className="flex flex-col gap-2 rounded-xl bg-warning-tint p-4 text-warning-ink">
+          <strong className="caption">{COPY[alert.kind].title}</strong>
+          <span className="caption">{alert.client_name} · {whenLabel(alert.starts_at, alert.timezone)}</span>
           <div className="flex flex-wrap gap-2 [&>*]:w-auto">
             {COPY[alert.kind].actions.map(([action, label]) => (
               <Button key={action} size="compact" variant={action === "cancel" && confirming === alert.id ? "danger" : "secondary"}

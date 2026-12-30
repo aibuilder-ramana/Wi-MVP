@@ -47,38 +47,38 @@ export function AvailabilityCard() {
   }
 
   return (
-    <section className="flex flex-col gap-3 rounded-2xl border border-border-subtle bg-surface-card p-5">
+    <section className="flex flex-col gap-3 rounded-xl border border-border-subtle bg-surface-card p-5">
       <div className="flex items-center justify-between gap-3">
-        <h2 className="m-0 text-[15px] font-semibold text-ink">Your availability</h2>
-        <Link href="/calendar/availability" className="text-[14px] font-medium text-text-secondary no-underline">
+        <h2 className="label m-0 text-ink">Your availability</h2>
+        <Link href="/calendar/availability" className="label text-text-secondary no-underline">
           {setup.saved ? "Edit hours" : "Set it up"}
         </Link>
       </div>
       {!setup.saved ? (
-        <p className="m-0 text-[14px] text-text-secondary">Say when you take calls so people can book you.</p>
+        <p className="caption m-0 text-text-secondary">Say when you take calls so people can book you.</p>
       ) : (
         <>
-          <p className="m-0 text-[14px] text-text-secondary">
+          <p className="caption m-0 text-text-secondary">
             {hourRows(setup.settings).map((r) => `${r.days}, ${r.hours}`).join("; ")}. {limitText(setup.settings.max_per_day)}.
           </p>
           {setup.paused ? (
-            <div className="flex items-center justify-between gap-3 border-y border-border-subtle py-3 text-[14px] text-ink">
+            <div className="caption flex items-center justify-between gap-3 border-y border-border-subtle py-3 text-ink">
               <span>Bookings are paused.</span>
               <TextAction onClick={() => void setPaused(false).then(load)}>Resume</TextAction>
             </div>
           ) : (
             <div className="border-t border-border-subtle">
               {openDays.map((day) => (
-                <div key={day.date} className="flex gap-3 border-b border-border-subtle py-2.5 text-[14px]">
+                <div key={day.date} className="caption flex gap-3 border-b border-border-subtle py-2.5">
                   <span className="w-24 shrink-0 font-medium text-ink">{dateLabel(day.date)}</span>
                   <span className="text-text-secondary">{day.slots.slice(0, 3).map((s) => timeIn(s, zone)).join(", ")}</span>
                 </div>
               ))}
-              {preview && !openDays.length && <p className="m-0 py-3 text-[14px] text-text-muted">Nothing is open in the next two weeks.</p>}
+              {preview && !openDays.length && <p className="caption m-0 py-3 text-text-muted">Nothing is open in the next two weeks.</p>}
             </div>
           )}
-          {next && <p className="m-0 text-[14px] text-text-secondary">Next call: <span className="font-medium text-ink">{whenLabel(next, zone)}</span></p>}
-          <strong className="text-[14px] text-ink">Something changed?</strong>
+          {next && <p className="caption m-0 text-text-secondary">Next call: <span className="font-medium text-ink">{whenLabel(next, zone)}</span></p>}
+          <strong className="caption text-ink">Something changed?</strong>
           <TellWi settings={setup.settings} placeholder="Tell Wi, like “I'm away next week”" chips={CHIPS} onProposal={proposed} />
           {lost && <p className="caption m-0 text-text-secondary">{lost}</p>}
           {change && <ConfirmChange key={change.n} change={change.change} onClose={() => setChange(null)} onDone={() => void load()} />}
