@@ -10,6 +10,7 @@ etc.) resolve normally as long as this module is imported first.
 from .agent_action import PendingActionStatus, PendingAgentAction
 from .auth_state import AuthLoginCode, AuthRateLimit, AuthUsedToken
 from .base import Base, BaseModel, SoftDeleteMixin, SoftDeleteModel, TimestampMixin, UUIDMixin
+from .conversation_state import CLARIFICATION_SCOPES, CLARIFICATION_STATUSES, ClarificationAnswer, MemoryExtractionJob
 from .enums import (
     CalendarEventStatus,
     GoogleConnectionStatus,
@@ -70,7 +71,6 @@ from .google_connection import GoogleConnection
 from .inbound_message import InboundMessage
 from .ingestion import IngestionDocument
 from .ingestion_event import IngestionEvent
-from .conversation_state import CLARIFICATION_SCOPES, CLARIFICATION_STATUSES, ClarificationAnswer, MemoryExtractionJob
 from .memory import MEMORY_SOURCES, UserMemory, UserPreference, UserProfileImport
 from .nudge import (
     DeadlineIntakeStat,
