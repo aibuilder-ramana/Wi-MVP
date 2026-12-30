@@ -133,8 +133,21 @@ one domain doesn't work on the other (connect again there).
 both connect to it: it asks for sign-in the same way (401 pointing at
 `/.well-known/oauth-protected-resource/mcp`), and which app is calling comes from the name it
 registers with, not the address. `/chatgpt/mcp` stays only so earlier ChatGPT installs keep
-working; don't hand it out. Gemini can't connect yet: its sign-in return address isn't on
-the allowed list (`provider.redirect_allowed`).
+working; don't hand it out.
+
+**Gemini** (owner, 2026-12-30) uses the same link. Add it at gemini.google.com → Settings →
+Connected apps / Connectors → **+ Custom**, URL `https://askwi.ai/mcp`, then sign in with the
+WhatsApp number. Google's own limits apply: web app only to add it, personal Google account,
+18+, History on; Google says US and English for now. Its per-person callback
+`https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-<id>-<server>` is allowed
+(`provider.GEMINI_CALLBACK`, only that prefix, not every Google relay); a client registering
+with it is named "Gemini" so the pages say Gemini. Gemini shows tool results as text (no Wi
+cards).
+
+| # | Do | Expect |
+|---|----|--------|
+| G1 | Add `https://askwi.ai/mcp` as a custom app in Gemini (web) | "Sign in to Wi", then "Connect Wi to Gemini", then "Wi is connected to Gemini" and back |
+| G2 | In Gemini: "find me an expert for my visa question" | Gemini calls Find a Wi Expert and names a real expert with their page link |
 
 | | beta.getwi.app | askwi.ai (hand this out) |
 |---|---|---|

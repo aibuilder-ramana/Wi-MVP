@@ -111,12 +111,14 @@ class WiUnavailable(Exception):
 
 
 def source_of(client_name: str) -> str:
-    """"claude" or "chatgpt" from the name the calling client registered with."""
+    """"claude", "chatgpt" or "gemini" from the name the calling client registered with."""
     name = client_name.lower()
     if "claude" in name or "anthropic" in name:
         return "claude"
     if "chatgpt" in name or "openai" in name:
         return "chatgpt"
+    if "gemini" in name:
+        return "gemini"
     return "assistant"
 
 
@@ -537,11 +539,11 @@ def build_app(public_url: str | None = None) -> tuple[MCPServer, Starlette]:
         server = build_server(WiOAuthProvider())
         host, origin = site.host(), site.public_url()
         # DNS-rebinding protection stays on: only this domain is served, and browser
-        # requests only from there or Claude's and ChatGPT's sites.
+        # requests only from there or Claude's, ChatGPT's and Gemini's sites.
         security = TransportSecuritySettings(
             enable_dns_rebinding_protection=True,
             allowed_hosts=[host, f"{host}:*"],
-            allowed_origins=[origin, "https://claude.ai", "https://claude.com", "https://chatgpt.com"],
+            allowed_origins=[origin, "https://claude.ai", "https://claude.com", "https://chatgpt.com", "https://gemini.google.com"],
         )
         app = server.streamable_http_app(stateless_http=True, json_response=True, transport_security=security)
         add_chatgpt_path(app)
