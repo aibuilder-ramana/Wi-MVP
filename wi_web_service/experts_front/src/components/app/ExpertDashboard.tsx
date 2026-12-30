@@ -106,7 +106,10 @@ function PublicPage({ handle }: { handle: string; first?: string }) {
   const [canShare, setCanShare] = useState(false);
   useEffect(() => {
     const later = window.setTimeout(() => {
-      setOrigin(window.location.origin);
+      // On Wi's own domains the shared address is always askwi.ai (owner, 2026-12-30);
+      // a dev address stays as it is.
+      const ours = ["beta.getwi.app", "askwi.ai"].includes(window.location.hostname);
+      setOrigin(ours ? "https://askwi.ai" : window.location.origin);
       setCanShare(typeof navigator.share === "function");
     }, 0);
     return () => window.clearTimeout(later);

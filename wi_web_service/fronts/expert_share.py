@@ -23,6 +23,7 @@ from typing import Any
 import httpx
 
 from wi_common.expert_handles import is_valid_handle, public_profile_path
+from wi_common.security.public_hosts import share_link
 from wi_common.security.service_auth import service_headers
 from wi_web_service.config import get_settings
 from wi_web_service.experts.gate.proxy import CONNECT_SECONDS, get_client
@@ -91,7 +92,7 @@ def card(profile: dict[str, Any]) -> tuple[str, str, str]:
 
 def with_card(html: str, handle: str, profile: dict[str, Any]) -> str:
     title, description, image = card(profile)
-    url = f"{_site()}{public_profile_path(handle)}"
+    url = share_link(f"{_site()}{public_profile_path(handle)}")
     t, d, i, u = escape(title), escape(description), escape(image), escape(url)
     html = _TITLE.sub(f"<title>{t}</title>", html, count=1)
     html = _DESCRIPTION.sub(f'<meta name="description" content="{d}"/>', html, count=1)

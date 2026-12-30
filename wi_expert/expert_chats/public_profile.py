@@ -124,7 +124,7 @@ def _public_url(expert: Expert) -> str | None:
     """None (and an error logged) if a finished expert has no handle: never a
     UUID address, never an empty one."""
     if expert.public_slug:
-        return get_settings().app.public_link(public_profile_path(expert.public_slug))
+        return get_settings().app.public_page_link(public_profile_path(expert.public_slug))
     logger.error("public expert has no handle", extra={"expert_id": str(expert.id)})
     return None
 

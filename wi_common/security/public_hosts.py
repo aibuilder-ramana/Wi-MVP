@@ -18,6 +18,10 @@ PUBLIC_HOSTS = frozenset({"beta.getwi.app", "askwi.ai"})
 # browser: the gate forwards only its own allow-listed headers).
 PUBLIC_HOST_HEADER = "x-wi-public-host"
 
+# The address experts hand out for their public page (/@handle), whichever domain they
+# are on (owner, 2026-12-30: "copy link ... should say askwi.ai/@...").
+SHARE_HOST = "askwi.ai"
+
 
 def public_host(host: str | None) -> str | None:
     """`host` (a Host header, port allowed) when it is one of Wi's public domains."""
@@ -34,3 +38,8 @@ def on_host(url: str, host: str | None) -> str:
     if (parts.hostname or "").lower() not in PUBLIC_HOSTS:
         return url
     return urlunsplit(("https", target, parts.path, parts.query, parts.fragment))
+
+
+def share_link(url: str) -> str:
+    """`url` on SHARE_HOST, when it is on one of Wi's public domains (dev stays as it is)."""
+    return on_host(url, SHARE_HOST)

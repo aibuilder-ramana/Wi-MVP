@@ -103,7 +103,7 @@ def test_the_card_line_starters_full_address_and_times_per_call_length(live_db, 
     body = client.get(f"/api/public/experts/{expert_id}").json()
     # Nothing saved: questions built from the expert's own expertise, no model call.
     assert body["starter_questions"] and body["ask_me"] == "anything"
-    assert body["public_url"] == "https://beta.getwi.app/@priya-sharma"
+    assert body["public_url"] == "https://askwi.ai/@priya-sharma"
     live_db.sql("""UPDATE experts SET profile = profile || '{"ask_me": "which AI projects are worth funding",
                    "starter_questions": ["Is my idea fundable?", " ", "How do I price a pilot?"]}'::jsonb""")
     live_db.sql("""INSERT INTO expert_availability (expert_id, weekdays, start_minute, end_minute, max_per_day,
