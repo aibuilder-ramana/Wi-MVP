@@ -226,7 +226,6 @@ async def ask_again(user_id: uuid.UUID, item: PendingAgentAction) -> tuple[str, 
 # most 3 buttons, 20 characters each); free-text answers get no button.
 _TITLES = {"y": "Yes", "n": "No", "u": "Undo", JUST_SUGGEST_ANSWER: "Just suggest", MAKE_PLAN_ANSWER: "Make it a plan",
            "1": "The first one", "2": "The second one", "d": "Details", "s": "Don't suggest"}
-NOTHING_TO_REPEAT = "Nothing is waiting for your answer right now."
 
 
 async def show_again(user_id: uuid.UUID, item: PendingAgentAction) -> tuple[str, list[ReplyButton]]:

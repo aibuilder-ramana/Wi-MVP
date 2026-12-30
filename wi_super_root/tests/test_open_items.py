@@ -573,7 +573,10 @@ async def test_show_it_again_brings_back_the_item_with_its_buttons(store):
     assert [b["title"] for b in (await open_items.show_again(USER, queued))[1]] == ["Undo"]
 
 
-async def test_a_repeat_with_nothing_waiting_says_so(agent, store, monkeypatch):
+async def test_a_repeat_with_nothing_waiting_goes_to_the_agent(agent, store, monkeypatch):
+    # Owner, 2026-12-30: "retry last prompt again" was read as "show it again" and got the
+    # dead end "Nothing is waiting for your answer right now." - now the agent takes it,
+    # with the conversation, and redoes the last request.
     async def route(graph_, user_id, question):
         return confirm.Decision("repeat"), []
 
@@ -582,8 +585,9 @@ async def test_a_repeat_with_nothing_waiting_says_so(agent, store, monkeypatch):
 
     monkeypatch.setattr(graph_module, "_route", route)
     monkeypatch.setattr(reply_handle.pending, "live_items", nothing)
-    reply = await graph_module.ainvoke_agent(USER, "910000000000", "what did you ask?")
-    assert reply.text == open_items.NOTHING_TO_REPEAT and agent.graph.seen == []
+    reply = await graph_module.ainvoke_agent(USER, "910000000000", "retry last prompt again")
+    assert agent.graph.seen == ["retry last prompt again"]
+    assert "Nothing is waiting" not in (reply.text or "")
 
 
 # --- answer or new? Wi asks, then carries the saved message on --------------------------------------
