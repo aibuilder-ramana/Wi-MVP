@@ -4,11 +4,16 @@ never sent; after it, it is sent exactly once - by the timer or, after a
 restart, by the sweep - and a late Undo is told it's too late."""
 import asyncio
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 import pytest_asyncio
 
 from wi_common.db.models import PendingActionStatus, PendingAgentAction
+from wi_common.google.permissions import GMAIL_SEND_SCOPE
+from wi_super_root.agent.tools.google import email_tool
+from wi_super_root.agent.tools.google.requests import EMAIL_UNKNOWN
 from wi_super_root.agent.waiting import drafts, undo_send
 from wi_super_root.agent.waiting import store as pa
 from wi_super_root.config import get_settings
@@ -145,6 +150,28 @@ async def test_a_send_that_fails_tells_the_user_once_and_is_never_retried(db, wo
 
     assert await undo_send.sweep(later) == 1
     assert await undo_send.sweep(later + timedelta(minutes=1)) == 0          # not again
-    assert world.told == ["Connect your Google account so Wi can read your email and calendar."]
+    assert len(world.told) == 1 and "Connect your Google account" in world.told[0]
+    assert "draft is saved" in world.told[0]
     row = await _row(db, item)
-    assert row.status == PendingActionStatus.CANCELLED and row.payload["failed"] is True
+    assert row.status == PendingActionStatus.PENDING and not undo_send.queued(row)
+    await drafts.carry_out(_config(user_id), pa.ref(item))
+    assert undo_send.queued(await _row(db, item))
+
+
+async def test_lost_response_closes_the_approval_before_sending(db, world, monkeypatch):
+    user_id = await add_user(db)
+    item = await _draft(db, user_id)
+    await drafts.carry_out(_config(user_id), pa.ref(item))
+    gmail = MagicMock()
+    send = gmail.users.return_value.messages.return_value.send.return_value.execute
+    send.side_effect = TimeoutError("private provider details")
+    grant = SimpleNamespace(granted_scopes=[GMAIL_SEND_SCOPE])
+    monkeypatch.setattr(email_tool, "authed_service", AsyncMock(return_value=(gmail, grant)))
+    monkeypatch.setattr(drafts, "_executors", lambda: {"send_email": email_tool.send_email})
+    later = datetime.now(UTC) + timedelta(seconds=2)
+    await asyncio.gather(undo_send.sweep(later), undo_send.send_due(item.id, later))
+    assert await undo_send.sweep(later + timedelta(minutes=1)) == 0
+    assert (await _row(db, item)).executed_result == {"outcome": "unconfirmed"}
+    assert world.told == [EMAIL_UNKNOWN]
+    assert await undo_send.undo(user_id, pa.ref(item)) == EMAIL_UNKNOWN
+    send.assert_called_once()

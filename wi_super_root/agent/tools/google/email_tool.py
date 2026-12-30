@@ -20,7 +20,7 @@ from langgraph.prebuilt import InjectedState
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from wi_common.db.models import PendingActionStatus, PendingAgentAction
-from wi_common.google.permissions import GMAIL_MODIFY_SCOPE, GMAIL_SEND_SCOPE
+from wi_common.google.permissions import GMAIL_SEND
 from wi_super_root.agent import untrusted
 from wi_super_root.agent.clarify import email as email_clarify
 from wi_super_root.agent.clarify import missing_details
@@ -32,6 +32,7 @@ from wi_super_root.agent.connections.google import (
     missing_write_permission,
     not_connected_message,
 )
+from wi_super_root.agent.tools.google.requests import execute, explain_errors, submit
 from wi_super_root.agent.waiting import drafts
 from wi_super_root.agent.waiting.store import create_pending_action
 from wi_super_root.config import get_settings
@@ -39,7 +40,29 @@ from wi_super_root.config import get_settings
 _KIND = "send_email"
 
 
+async def _metadata(service: Any, results: dict[str, Any]) -> list[dict[str, Any]]:
+    """One batch per page. Gmail may return the responses out of order."""
+    ids = [message["id"] for message in results.get("messages", [])]
+    if not ids:
+        return []
+    messages: dict[str, dict[str, Any]] = {}
+
+    def receive(key: str, response: dict[str, Any], error: Exception | None) -> None:
+        if error is not None:
+            raise error
+        messages[key] = response
+
+    batch = service.new_batch_http_request(callback=receive)
+    for key in ids:
+        batch.add(service.users().messages().get(
+            userId="me", id=key, format="metadata", metadataHeaders=["From", "Subject", "Date"],
+        ), request_id=key)
+    await execute(batch)
+    return [messages[key] for key in ids]
+
+
 @tool(response_format="content_and_artifact")
+@explain_errors
 async def get_recent_emails(config: RunnableConfig, max_results: int = 10) -> tuple[str, dict[str, Any] | None]:
     """Lists whatever is literally sitting in the inbox right now, by
     subject/sender/date only, with no filter of any kind. Use ONLY for
@@ -56,12 +79,8 @@ async def get_recent_emails(config: RunnableConfig, max_results: int = 10) -> tu
         return await not_connected_message(user_id, broken)
     lines = []
     for service, connection in services:
-        results = service.users().messages().list(userId="me", maxResults=max_results).execute()
-        for message_id in [m["id"] for m in results.get("messages", [])]:
-            msg = service.users().messages().get(
-                userId="me", id=message_id, format="metadata",
-                metadataHeaders=["From", "Subject", "Date"],
-            ).execute()
+        results = await execute(service.users().messages().list(userId="me", maxResults=max(1, min(max_results, 50))))
+        for msg in await _metadata(service, results):
             headers = {h["name"]: h["value"] for h in msg.get("payload", {}).get("headers", [])}
             lines.append(f"- From: {headers.get('From', '?')}, Subject: {headers.get('Subject', '(no subject)')}, "
                          f"Date: {headers.get('Date', '?')}{_in(connection, services)}")
@@ -75,6 +94,7 @@ def _in(connection: Any, services: Sequence[tuple[Any, Any]]) -> str:
 
 
 @tool(response_format="content_and_artifact")
+@explain_errors
 async def search_emails(query: str, config: RunnableConfig, max_results: int = 10) -> tuple[str, dict[str, Any] | None]:
     """Finds specific emails matching a sender, topic, or date, live from
     Gmail directly - no knowledge graph or pre-ingested data involved, so
@@ -100,12 +120,8 @@ async def search_emails(query: str, config: RunnableConfig, max_results: int = 1
         return await not_connected_message(user_id, broken)
     lines = []
     for service, connection in services:
-        results = service.users().messages().list(userId="me", q=query, maxResults=max_results).execute()
-        for message_id in [m["id"] for m in results.get("messages", [])]:
-            msg = service.users().messages().get(
-                userId="me", id=message_id, format="metadata",
-                metadataHeaders=["From", "Subject", "Date"],
-            ).execute()
+        results = await execute(service.users().messages().list(userId="me", q=query, maxResults=max(1, min(max_results, 50))))
+        for msg in await _metadata(service, results):
             headers = {h["name"]: h["value"] for h in msg.get("payload", {}).get("headers", [])}
             snippet = msg.get("snippet", "")
             lines.append(
@@ -218,6 +234,7 @@ def build_message(payload: dict[str, Any]) -> dict[str, str]:
 
 
 @tool(response_format="content_and_artifact")
+@explain_errors
 async def draft_reply_email(
     email_query: str, body: str, config: RunnableConfig, reply_all: bool = False,
 ) -> tuple[str, dict[str, Any] | None]:
@@ -240,12 +257,12 @@ async def draft_reply_email(
     # Bind the reply to the grant that supplied the message.
     best: tuple[int, dict[str, Any], Any] | None = None
     for service, connection in services:
-        found = service.users().messages().list(userId="me", q=email_query, maxResults=1).execute().get("messages", [])
+        found = (await execute(service.users().messages().list(userId="me", q=email_query, maxResults=1))).get("messages", [])
         if not found:
             continue
-        msg = service.users().messages().get(
+        msg = await execute(service.users().messages().get(
             userId="me", id=found[0]["id"], format="metadata", metadataHeaders=_REPLY_HEADERS,
-        ).execute()
+        ))
         received = int(msg.get("internalDate") or 0)
         if best is None or received > best[0]:
             best = (received, msg, connection)
@@ -267,6 +284,7 @@ async def draft_reply_email(
         f"Send it? Or tell me what to change.", item)
 
 
+@explain_errors
 async def send_email(action: PendingAgentAction, session: AsyncSession, user_id: uuid.UUID) -> tuple[str, dict[str, Any] | None]:
     """The confirmed email draft (waiting/drafts.py): sends
     the real email or reply, from the account the draft names."""
@@ -276,10 +294,10 @@ async def send_email(action: PendingAgentAction, session: AsyncSession, user_id:
     if service is None:
         return await not_connected_message(user_id, connection)
     scopes = getattr(connection, "granted_scopes", None) or []
-    if GMAIL_SEND_SCOPE not in scopes and GMAIL_MODIFY_SCOPE not in scopes:
+    if not GMAIL_SEND.intersection(scopes):
         return "Can't send right now - connected, but without permission to send email. Reconnect to grant it.", None
 
-    sent = service.users().messages().send(userId="me", body=build_message(action.payload)).execute()
+    sent = await submit(service.users().messages().send(userId="me", body=build_message(action.payload)), action, session)
 
     action.status = PendingActionStatus.EXECUTED
     action.executed_result = {"message_id": sent.get("id")}

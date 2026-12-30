@@ -6,8 +6,13 @@ import asyncio
 import logging
 import os
 import uuid
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
+from functools import partial
+from time import monotonic, time
 from typing import Any, TypedDict, cast
 
 # Google returns every scope a user has EVER granted this app, not just
@@ -30,6 +35,7 @@ from googleapiclient.discovery import build
 from wi_common.config import get_settings
 from wi_common.db.models import GoogleConnection
 from wi_common.security.encryption import TokenEncryption
+from wi_common.telemetry import get_meter
 
 logger = logging.getLogger("wi_common.google.oauth")
 
@@ -141,6 +147,34 @@ class _GoogleClientConfig(TypedDict):
     redirect_uris: list[str]
 
 
+_meter = get_meter("wi.google")
+_refreshes = _meter.create_counter("wi.google.refresh", unit="{attempt}")
+_refresh_seconds = _meter.create_histogram("wi.google.refresh.duration", unit="s")
+_grants = _meter.create_counter("wi.google.consent", unit="{grant}")
+
+
+class _TurnTokens:
+    """Only live for the caller's operation. Replaced credentials always miss."""
+
+    def __init__(self) -> None:
+        self.lock = asyncio.Lock()
+        self.tokens: dict[tuple[uuid.UUID, str], tuple[float, RefreshedGoogleToken]] = {}
+
+
+_turn: ContextVar[_TurnTokens | None] = ContextVar("google_turn", default=None)
+
+
+@asynccontextmanager
+async def token_scope() -> AsyncIterator[None]:
+    cache = _TurnTokens()
+    previous = _turn.set(cache)
+    try:
+        yield
+    finally:
+        cache.tokens.clear()
+        _turn.reset(previous)
+
+
 class GoogleOAuthManager:
     """Manages Google OAuth flows, token refresh, and API client construction."""
 
@@ -249,8 +283,8 @@ class GoogleOAuthManager:
             access_type='offline',
             include_granted_scopes='true',
             state=state,
-            # select_account: Google shows its account picker, so a phone signed in to one
-            # Google account can still add another (W-012); consent: a refresh token every time.
+            # The picker lets users select the linked identity on a shared device.
+            # Explicit consent requests a refresh token even on reconnect.
             prompt='select_account consent',
         )
         return authorization_url, flow.code_verifier
@@ -313,12 +347,14 @@ class GoogleOAuthManager:
         creds = flow.credentials
 
         profile = self._verify_identity(creds)
+        granted = granted_scopes(creds)
+        _grants.add(1, {"partial": not set(scopes).issubset(granted)})
 
         return {
             'access_token': creds.token,
             'refresh_token': creds.refresh_token,
             'token_uri': creds.token_uri,
-            'scopes': granted_scopes(creds),
+            'scopes': granted,
             'expiry': creds.expiry.isoformat() if creds.expiry else None,
             'profile': profile,
         }
@@ -351,16 +387,39 @@ class GoogleOAuthManager:
         """Refresh the access token. `scopes` is the connection's saved
         grant, kept for callers; it is never sent to Google - see
         refresh_access_token_sync. Only callers responsible for changing
-        connection state opt into InvalidGoogleGrant. Watch and expert
-        callers still receive None on any failure.
+        connection state opt into InvalidGoogleGrant. Legacy callers still
+        receive None on any failure.
 
         The OAuth client is synchronous, so the blocking refresh runs in a
         worker thread and never holds the event loop.
         """
-        return await asyncio.to_thread(
-            self.refresh_access_token_sync, connection_id, encrypted_refresh_token, scopes,
-            raise_on_invalid_grant=raise_on_invalid_grant,
-        )
+        async def fetch() -> RefreshedGoogleToken | None:
+            start = monotonic()
+            try:
+                return await asyncio.to_thread(
+                    self.refresh_access_token_sync, connection_id, encrypted_refresh_token, scopes,
+                    raise_on_invalid_grant=raise_on_invalid_grant,
+                )
+            finally:
+                _refresh_seconds.record(monotonic() - start)
+
+        cache = _turn.get()
+        if cache is None:
+            return await fetch()
+        key = (connection_id, encrypted_refresh_token)
+        async with cache.lock:
+            cached = cache.tokens.get(key)
+            if cached is not None and cached[0] > monotonic():
+                return cached[1]
+            token = await fetch()
+            if token and token["expiry"]:
+                expiry = datetime.fromisoformat(token["expiry"])
+                if expiry.tzinfo is None:
+                    expiry = expiry.replace(tzinfo=UTC)
+                remaining = expiry.timestamp() - time()
+                if remaining > 60:
+                    cache.tokens[key] = (monotonic() + min(60, remaining - 60), token)
+            return token
 
     def refresh_access_token_sync(
         self,
@@ -390,7 +449,8 @@ class GoogleOAuthManager:
                 client_secret=self.settings.google.client_secret,
             )
 
-            creds.refresh(Request())
+            creds.refresh(partial(Request(), timeout=12))
+            _refreshes.add(1, {"outcome": "success"})
 
             return {
                 # A refresh() that returned without raising always sets token.
@@ -403,14 +463,17 @@ class GoogleOAuthManager:
             # Never infer revocation from free text or log the response body.
             response = exc.args[1] if len(exc.args) > 1 else None
             if isinstance(response, dict) and response.get("error") == "invalid_grant" and not exc.retryable:
+                _refreshes.add(1, {"outcome": "invalid_grant"})
                 logger.warning("Google rejected refresh grant for %s", connection_id)
                 if raise_on_invalid_grant:
                     raise InvalidGoogleGrant from None
             else:
                 code = response.get("error") if isinstance(response, dict) else None
                 category = code if code in ("invalid_scope", "invalid_client", "temporarily_unavailable") else "other"
+                _refreshes.add(1, {"outcome": category})
                 logger.warning("Google refresh failed for %s (%s, retryable=%s)", connection_id, category, exc.retryable)
         except Exception as exc:  # noqa: BLE001 - unexpected failures never invalidate a grant
+            _refreshes.add(1, {"outcome": "transport_or_internal"})
             logger.error("Google refresh failed for %s (%s)", connection_id, type(exc).__name__)
         return None
 

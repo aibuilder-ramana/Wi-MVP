@@ -477,7 +477,7 @@ class _Events:
 
 def test_two_creates_for_one_call_make_one_event_and_a_deleted_one_comes_back(monkeypatch):
     fake = _Events()
-    monkeypatch.setattr(google.oauth_manager, "refresh_access_token_sync", lambda *a: {"access_token": "t"})
+    monkeypatch.setattr(google.oauth_manager, "refresh_access_token_sync", lambda *a, **k: {"access_token": "t"})
     monkeypatch.setattr(google.oauth_manager, "build_service", lambda *a: type("S", (), {"events": lambda self: fake})())
     consultation_id = uuid.uuid4()
     body = {"id": google.event_id_for(consultation_id), "start": {"dateTime": "x"}, "end": {"dateTime": "y"}}
@@ -565,7 +565,7 @@ def two_calendars(live_db, client, chats_on, calendar_on, v2_on, monkeypatch):  
         encrypted_refresh_token="unused", status=GoogleConnectionStatus.ACTIVE,
         granted_scopes=["https://www.googleapis.com/auth/calendar.events"]))
     calendars: dict[str, _Events] = {}
-    monkeypatch.setattr(google.oauth_manager, "refresh_access_token_sync", lambda *a: {"access_token": "t"})
+    monkeypatch.setattr(google.oauth_manager, "refresh_access_token_sync", lambda *a, **k: {"access_token": "t"})
     monkeypatch.setattr(google.oauth_manager, "build_service", lambda connection, *a: type(
         "S", (), {"events": lambda self: calendars.setdefault(connection.google_email, _Events())})())
     monkeypatch.setattr(details, "_shorten", lambda *a: _title())

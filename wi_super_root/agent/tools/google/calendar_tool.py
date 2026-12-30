@@ -30,6 +30,7 @@ from wi_super_root.agent.connections.google import (
     not_connected_message,
 )
 from wi_super_root.agent.memory.user_attributes import stored_timezone
+from wi_super_root.agent.tools.google.requests import execute, explain_errors, submit
 from wi_super_root.agent.waiting import drafts, open_items
 from wi_super_root.agent.waiting.store import UNDO_EVENT_KIND, claim, create_pending_action, ref
 from wi_super_root.config import get_settings
@@ -126,6 +127,7 @@ def _start_key(event: dict[str, Any]) -> str:
 
 
 @tool(response_format="content_and_artifact")
+@explain_errors
 async def get_upcoming_events(config: RunnableConfig, max_results: int = 10) -> tuple[str, dict[str, Any] | None]:
     """Get the user's upcoming calendar events directly from Google
     Calendar, live - use for "what's on my calendar" style questions about
@@ -138,10 +140,10 @@ async def get_upcoming_events(config: RunnableConfig, max_results: int = 10) -> 
     now = datetime.now(UTC).isoformat()
     found: list[tuple[dict[str, Any], Any]] = []
     for service, connection in services:
-        results = service.events().list(
+        results = await execute(service.events().list(
             calendarId="primary", timeMin=now, maxResults=max_results,
             singleEvents=True, orderBy="startTime",
-        ).execute()
+        ))
         found.extend((event, connection) for event in results.get("items", []))
     found.sort(key=lambda pair: _start_key(pair[0]))
     lines = [_labelled(event_line(event), connection, services) for event, connection in found[:max_results]]
@@ -149,6 +151,7 @@ async def get_upcoming_events(config: RunnableConfig, max_results: int = 10) -> 
 
 
 @tool(response_format="content_and_artifact")
+@explain_errors
 async def find_events(config: RunnableConfig, query: str = "", days_back: int = PAST_DAYS,
                       days_ahead: int = AHEAD_DAYS) -> tuple[str, dict[str, Any] | None]:
     """Find meetings on the user's calendar by title words, a person's name
@@ -170,7 +173,7 @@ async def find_events(config: RunnableConfig, query: str = "", days_back: int = 
                               "singleEvents": True, "orderBy": "startTime"}
     if query.strip():
         params["q"] = query.strip()
-    found = [(e, c) for service, c in services for e in service.events().list(**params).execute().get("items", [])]
+    found = [(e, c) for service, c in services for e in (await execute(service.events().list(**params))).get("items", [])]
     if not found:
         where = f" matching \"{query.strip()}\"" if query.strip() else ""
         return f"No events{where} in the last {days_back} days or the next {days_ahead}.", None
@@ -184,10 +187,10 @@ async def _people_of(services: Sequence[tuple[Any, Any]], query: str) -> list[st
     it isn't found, had no one else, or several meetings with different
     people match."""
     now = datetime.now(UTC)
-    items: list[dict[str, Any]] = [e for service, _ in services for e in service.events().list(
+    items: list[dict[str, Any]] = [e for service, _ in services for e in (await execute(service.events().list(
         calendarId="primary", q=query, timeMin=(now - timedelta(days=PAST_DAYS)).isoformat(),
         timeMax=(now + timedelta(days=AHEAD_DAYS)).isoformat(), maxResults=10, singleEvents=True, orderBy="startTime",
-    ).execute().get("items", [])]
+    ))).get("items", [])]
     if not items:
         return (f"Couldn't find a meeting matching \"{query}\" in the last {PAST_DAYS} days or upcoming - "
                 "ask the user which meeting, or who to invite.")
@@ -202,6 +205,7 @@ async def _people_of(services: Sequence[tuple[Any, Any]], query: str) -> list[st
 
 
 @tool(response_format="content_and_artifact")
+@explain_errors
 async def draft_create_event(  # noqa: PLR0913 - LangChain @tool: the parameters are the tool schema the model fills
     config: RunnableConfig,
     state: Annotated[dict[str, Any], InjectedState],
@@ -339,18 +343,20 @@ async def _add_at_once(user_id: uuid.UUID, item: PendingAgentAction, ttl: int) -
     return added, {"kind": "draft", "text": added, "buttons": [open_items.button(ref(undo), "u", "Undo")]}
 
 
+@explain_errors
 async def remove_added_event(action: PendingAgentAction, session: AsyncSession, user_id: uuid.UUID) -> tuple[str, dict[str, Any] | None]:
     """[Undo] on an event added at once: it is deleted from the calendar."""
     service, connection = await authed_service(user_id, "calendar", "v3", draft=action.payload)
     if service is None:
         return await not_connected_message(user_id, connection)
-    service.events().delete(calendarId="primary", eventId=action.payload["event_id"]).execute()
+    await submit(service.events().delete(calendarId="primary", eventId=action.payload["event_id"]), action, session)
     action.status = PendingActionStatus.EXECUTED
     action.executed_result = {"removed": True}
     await session.commit()
     return f"Removed \"{action.payload['summary']}\" from your calendar.", None
 
 
+@explain_errors
 async def create_event(action: PendingAgentAction, session: AsyncSession, user_id: uuid.UUID) -> tuple[str, dict[str, Any] | None]:
     """The confirmed event draft (waiting/drafts.py): creates the real event."""
     service, connection = await authed_service(user_id, "calendar", "v3", draft=action.payload)
@@ -368,7 +374,7 @@ async def create_event(action: PendingAgentAction, session: AsyncSession, user_i
     if payload.get("attendees"):
         event["attendees"] = [{"email": a} for a in payload["attendees"]]
         invites = {"sendUpdates": "all"}       # Google emails them the invite (W-004)
-    created = service.events().insert(calendarId="primary", body=event, **invites).execute()
+    created = await submit(service.events().insert(calendarId="primary", body=event, **invites), action, session)
 
     action.status = PendingActionStatus.EXECUTED
     action.executed_result = {"event_id": created.get("id")}
@@ -386,10 +392,10 @@ async def _find_single_event(services: Sequence[tuple[Any, Any]], query: str) ->
     when there is none or more than one.
     """
     now = datetime.now(UTC).isoformat()
-    items = [(e, c) for service, c in services for e in service.events().list(
+    items = [(e, c) for service, c in services for e in (await execute(service.events().list(
         calendarId="primary", q=query, timeMin=now, maxResults=5,
         singleEvents=True, orderBy="startTime",
-    ).execute().get("items", [])]
+    ))).get("items", [])]
     if not items:
         return f"Couldn't find an upcoming event matching \"{query}\". Try get_upcoming_events to see what's there."
     if len(items) > 1:
@@ -477,6 +483,7 @@ def _changes_text(new_summary: str | None, new_start_iso: str | None, new_end_is
 
 
 @tool(response_format="content_and_artifact")
+@explain_errors
 async def draft_update_event(  # noqa: PLR0913 - LangChain @tool: the parameters are the tool schema the model fills
     event_query: str,
     config: RunnableConfig,
@@ -554,6 +561,7 @@ async def draft_update_event(  # noqa: PLR0913 - LangChain @tool: the parameters
         f"Change {changes_text}.\nUpdate it? Or tell me what to change.", item)
 
 
+@explain_errors
 async def update_event(action: PendingAgentAction, session: AsyncSession, user_id: uuid.UUID) -> tuple[str, dict[str, Any] | None]:
     """The confirmed change (waiting/drafts.py): applies it to the real event."""
     service, connection = await authed_service(user_id, "calendar", "v3", draft=action.payload)
@@ -573,9 +581,9 @@ async def update_event(action: PendingAgentAction, session: AsyncSession, user_i
     if changes.get("attendees") is not None:
         body["attendees"] = changes["attendees"]
     # Everyone invited hears about the change; a new guest gets the invite.
-    updated = service.events().patch(
+    updated = await submit(service.events().patch(
         calendarId="primary", eventId=action.payload["event_id"], body=body, sendUpdates="all",
-    ).execute()
+    ), action, session)
 
     action.status = PendingActionStatus.EXECUTED
     action.executed_result = {"event_id": updated.get("id")}
@@ -584,6 +592,7 @@ async def update_event(action: PendingAgentAction, session: AsyncSession, user_i
 
 
 @tool(response_format="content_and_artifact")
+@explain_errors
 async def draft_delete_event(event_query: str, config: RunnableConfig) -> tuple[str, dict[str, Any] | None]:
     """Draft the deletion of an EXISTING calendar event already on the
     user's calendar. This does NOT delete it yet - it looks the event up
@@ -615,13 +624,14 @@ async def draft_delete_event(event_query: str, config: RunnableConfig) -> tuple[
         f"Found \"{event.get('summary', '(no title)')}\", {when_text(_event_start(event), _event_end(event))}. Delete it?", item)
 
 
+@explain_errors
 async def delete_event(action: PendingAgentAction, session: AsyncSession, user_id: uuid.UUID) -> tuple[str, dict[str, Any] | None]:
     """The confirmed deletion (waiting/drafts.py): deletes the real event."""
     service, connection = await authed_service(user_id, "calendar", "v3", draft=action.payload)
     if service is None:
         return await not_connected_message(user_id, connection)
 
-    service.events().delete(calendarId="primary", eventId=action.payload["event_id"]).execute()
+    await submit(service.events().delete(calendarId="primary", eventId=action.payload["event_id"]), action, session)
 
     action.status = PendingActionStatus.EXECUTED
     action.executed_result = {"event_id": action.payload["event_id"]}
@@ -711,6 +721,7 @@ def format_windows(windows: list[tuple[datetime, datetime]], tz_name: str) -> st
 
 
 @tool(response_format="content_and_artifact")
+@explain_errors
 async def find_free_slots(  # noqa: PLR0913 - LangChain @tool: the parameters are the tool schema the model fills
     start_date: str,
     end_date: str,
@@ -753,7 +764,7 @@ async def find_free_slots(  # noqa: PLR0913 - LangChain @tool: the parameters ar
     # every events.list answer).
     tz_name = await stored_timezone(user_id)
     if not tz_name:
-        probe = service.events().list(calendarId="primary", maxResults=1).execute()
+        probe = await execute(service.events().list(calendarId="primary", maxResults=1))
         tz_name = probe.get("timeZone") or "UTC"
     try:
         tz = ZoneInfo(tz_name)
@@ -765,10 +776,10 @@ async def find_free_slots(  # noqa: PLR0913 - LangChain @tool: the parameters ar
     for each, _ in services:           # busy on any of their calendars is busy (W-012)
         page_token = None
         while True:
-            page = each.events().list(
+            page = await execute(each.events().list(
                 calendarId="primary", timeMin=range_start.isoformat(), timeMax=range_end.isoformat(),
                 singleEvents=True, orderBy="startTime", maxResults=250, pageToken=page_token,
-            ).execute()
+            ))
             events.extend(page.get("items", []))
             page_token = page.get("nextPageToken")
             if not page_token:
@@ -795,6 +806,7 @@ def with_own_response(attendees: list[dict[str, Any]], response: str) -> list[di
 
 
 @tool(response_format="content_and_artifact")
+@explain_errors
 async def draft_respond_to_invite(
     event_query: str, response: Literal["accepted", "declined", "tentative"], config: RunnableConfig,
 ) -> tuple[str, dict[str, Any] | None]:
@@ -830,6 +842,7 @@ async def draft_respond_to_invite(
         f"{_RESPONSE_WORDS[response].capitalize()} it?", item)
 
 
+@explain_errors
 async def respond_to_invite(action: PendingAgentAction, session: AsyncSession, user_id: uuid.UUID) -> tuple[str, dict[str, Any] | None]:
     """The confirmed invite answer (waiting/drafts.py): sends it to the organizer."""
     service, connection = await authed_service(user_id, "calendar", "v3", draft=action.payload)
@@ -837,13 +850,13 @@ async def respond_to_invite(action: PendingAgentAction, session: AsyncSession, u
         return await not_connected_message(user_id, connection)
 
     payload = action.payload
-    event = service.events().get(calendarId="primary", eventId=payload["event_id"]).execute()
+    event = await execute(service.events().get(calendarId="primary", eventId=payload["event_id"]))
     attendees = with_own_response(event.get("attendees") or [], payload["response"])
     if attendees is None:
         return "You're no longer on that invite, so there's nothing to answer.", None
-    service.events().patch(
+    await submit(service.events().patch(
         calendarId="primary", eventId=payload["event_id"], body={"attendees": attendees}, sendUpdates="all",
-    ).execute()
+    ), action, session)
 
     action.status = PendingActionStatus.EXECUTED
     action.executed_result = {"event_id": payload["event_id"], "response": payload["response"]}

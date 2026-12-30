@@ -179,7 +179,7 @@ async def _store_user(profile: GoogleProfile, encrypted_refresh_token: str,
         if user is None:
             raise TooManyUsers
         connection, _ = await google_connections._upsert_connection(  # noqa: SLF001 - same grant policy as the user app
-            session, user.id, profile, encrypted_refresh_token, scopes, merge_scopes=True,
+            session, user.id, profile, encrypted_refresh_token, scopes, merge_scopes=not uid,
         )
         user.last_login_at = datetime.now(UTC)
         google_connections.apply_google_identity(user, profile.email.strip().casefold(),

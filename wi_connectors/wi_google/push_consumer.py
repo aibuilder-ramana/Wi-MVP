@@ -7,8 +7,8 @@ this consumer does the real work, decoupled from that HTTP request:
    resumes from the connection's *stored* historyId, not the one in the
    notification, so out-of-order or duplicate notifications (Pub/Sub
    guarantees neither ordering nor exactly-once) just find nothing new.
-2. Renew the user's Gmail watch if it's close to expiring - there is no
-   cron, so this is what keeps notifications coming (watch.py).
+2. Renew the user's Gmail watch if close to expiry. The periodic recovery
+   scan covers quiet mailboxes.
 3. The same for the Calendar channel (calendar_watch.py): mail arrives far
    more often than calendar changes, so this keeps a quiet calendar's
    channel alive, and creates one for users who don't have one yet.

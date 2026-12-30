@@ -50,8 +50,10 @@ def connected(monkeypatch):
             raise state.replay_error
         return AgentReply.from_text("answer")
 
+    state.connection = SimpleNamespace(status="ACTIVE", granted_scopes=["https://www.googleapis.com/auth/gmail.readonly"])
+
     async def newest(user_id):
-        return None   # no permission missing: the usual connected path
+        return state.connection
 
     monkeypatch.setattr(api, "current_connection", newest)
     monkeypatch.setattr(api, "sync_calendar_timezone", sync)
@@ -70,7 +72,7 @@ async def _connected(uid=None):
 async def test_a_failed_time_zone_sync_does_not_stop_the_notification(connected):
     assert await _connected() == {"notified": True, "replayed": True}
     assert len(connected.synced) == 1
-    assert connected.texts == [api.CONNECTED_MESSAGE, "Let me get that for you...", "answer"]
+    assert connected.texts == ["Google connected! I can read email.", "Let me get that for you...", "answer"]
 
 
 @pytest.mark.parametrize("user", [None, SimpleNamespace(phone_number=None)])
@@ -80,16 +82,23 @@ async def test_an_account_without_whatsapp_is_not_notified(connected, user):
     assert connected.texts == []
 
 
+@pytest.mark.parametrize("connection", [None, SimpleNamespace(status="REAUTH_REQUIRED")])
+async def test_disconnect_during_callback_never_claims_success(connected, connection):
+    connected.connection = connection
+    assert await _connected() == {"notified": False, "replayed": False}
+    assert connected.texts == []
+
+
 async def test_with_nothing_waiting_only_the_connected_message_is_sent(connected):
     connected.question = None
     assert await _connected() == {"notified": True, "replayed": False}
-    assert connected.texts == [api.CONNECTED_MESSAGE]
+    assert connected.texts == ["Google connected! I can read email."]
 
 
 async def test_a_failed_replay_is_reported_not_raised(connected):
     connected.replay_error = RuntimeError("model down")
     assert await _connected() == {"notified": True, "replayed": False}
-    assert connected.texts == [api.CONNECTED_MESSAGE, "Let me get that for you..."]
+    assert connected.texts == ["Google connected! I can read email.", "Let me get that for you..."]
 
 
 async def test_the_question_to_replay_is_read_from_the_users_thread(monkeypatch):

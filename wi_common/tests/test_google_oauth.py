@@ -393,3 +393,19 @@ def test_confirmation_only_describes_selected_permissions(mask):
     for i, phrase in enumerate(["read email", "send email", "manage calendar events"]):
         assert (phrase in reply) == bool(mask & (1 << i))
     assert "reconnect" not in reply.lower()
+
+
+@pytest.mark.asyncio
+async def test_concurrent_tools_share_only_the_same_turn_and_grant(google):
+    import asyncio
+
+    google.body = {"access_token": "ya29.fresh", "expires_in": 3599, "token_type": "Bearer"}
+    manager = GoogleOAuthManager()
+    stored = _encrypted()
+    async with google_oauth.token_scope():
+        await asyncio.gather(*(manager.refresh_access_token("conn", stored, []) for _ in range(3)))
+        assert len(google.calls) == 1
+        await manager.refresh_access_token("conn", _encrypted("replacement"), [])
+        assert len(google.calls) == 2
+    await manager.refresh_access_token("conn", stored, [])
+    assert len(google.calls) == 3

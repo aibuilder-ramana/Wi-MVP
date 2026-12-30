@@ -129,6 +129,8 @@ async def callback(
     except Exception as failure:  # noqa: BLE001 - every exchange failure is the same ?google=error
         logger.warning("expert google calendar callback failed", extra={"error": type(failure).__name__})
         return _back("error")
+    if not google.CALENDAR_SCOPES.intersection(connection.granted_scopes):
+        return _back("permission")
     async with db_manager.session() as session:
         expert = (await session.execute(
             select(Expert).where(Expert.id == expert_id).with_for_update()

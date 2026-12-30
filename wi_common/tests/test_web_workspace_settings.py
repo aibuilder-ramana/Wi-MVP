@@ -4,13 +4,14 @@ Postgres: what a signed-in user sees and changes, that it is only ever their
 own row, and how bad input and failing downstream services are reported.
 wi_connectors, wi-super-root, Google and the LinkedIn lookup are faked."""
 import uuid
+from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock
 
 import httpx
 import pytest
 from sqlalchemy import select
 
-from wi_common.db.models import GoogleConnection, GoogleConnectionStatus, User, WaitlistEntry
+from wi_common.db.models import ConnectorSyncState, GoogleConnection, GoogleConnectionStatus, User, WaitlistEntry
 from wi_common.tests.test_web_live_db import client, live_db, requires_db, run, sign_in  # noqa: F401 - fixtures
 from wi_connectors.wi_linkedin.schemas import LinkedInProfile
 from wi_meta import Sent
@@ -83,7 +84,19 @@ def test_the_workspace_shows_only_the_active_google_connection(signed_in, asha, 
     )
     google = signed_in.get("/api/workspace").json()["connectors"][0]
     assert google == {"key": "google", "name": "Google Workspace", "connected": True,
-                      "google_email": "asha@example.test", "google_permissions": [], "linkedin_url": None, "is_demo": True}
+                      "google_email": "asha@example.test", "google_permissions": [], "delayed_google_sync": None, "linkedin_url": None, "is_demo": True}
+
+
+@requires_db
+def test_workspace_explains_delayed_sync_only_for_granted_services(signed_in, asha, live_db):  # noqa: F811
+    now = datetime.now(UTC)
+    grant = live_db.add(_google(asha.id, connected_at=now - timedelta(hours=2),
+                               granted_scopes=["https://www.googleapis.com/auth/gmail.readonly"]))
+    result = signed_in.get("/api/workspace").json()["connectors"][0]
+    assert result["connected"] and result["delayed_google_sync"] == ["Gmail"]
+    live_db.add(ConnectorSyncState(connection_id=grant.id, connector_type="gmail",
+                                   sync_token="100", channel_expiration_at=now + timedelta(days=1)))
+    assert signed_in.get("/api/workspace").json()["connectors"][0]["delayed_google_sync"] is None
 
 
 @requires_db
@@ -335,7 +348,7 @@ def http(monkeypatch):
         state["calls"].append((request.method, str(request.url)))
         if state["raise"]:
             raise state["raise"]
-        return httpx.Response(state["status"])
+        return httpx.Response(state["status"], json={"status": "watching"})
 
     real = httpx.AsyncClient
 
@@ -364,7 +377,7 @@ async def test_a_failing_downstream_service_is_logged_not_raised(http, caplog, f
         http["raise"] = httpx.ConnectError("refused")
     await google_connected.register_gmail_watch("u1")
     await google_connected.notify_google_connected("u1")
-    assert "failed to register gmail watch" in caplog.text and "failed to notify wi-super-root" in caplog.text
+    assert "failed to register Google watches" in caplog.text and "failed to notify wi-super-root" in caplog.text
 
 
 @requires_db

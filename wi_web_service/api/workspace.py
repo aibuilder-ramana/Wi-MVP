@@ -3,15 +3,16 @@ connectors list (today: just Google - see AVAILABLE_SOURCES in auth/oauth.py
 for the only connector type that exists).
 """
 import logging
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from wi_common.db.models import GoogleConnection, GoogleConnectionStatus, User
+from wi_common.db.models import ConnectorSyncState, GoogleConnection, GoogleConnectionStatus, User
 from wi_common.db.session import db_manager
-from wi_common.google.permissions import capabilities
+from wi_common.google.permissions import CALENDAR_READ, GMAIL_READ, capabilities
 from wi_common.utils.linkedin import normalize_linkedin_url as _normalize_linkedin_url
 from wi_connectors.wi_linkedin import LinkedInLookupUnavailable, lookup_linkedin_profile
 from wi_web_service.api.account_deletion import end_google_connection
@@ -29,6 +30,7 @@ class ConnectorInfo(BaseModel):
     connected: bool
     google_email: str | None = None
     google_permissions: list[str] | None = None
+    delayed_google_sync: list[str] | None = None
     linkedin_url: str | None = None
     is_demo: bool = False
 
@@ -49,6 +51,27 @@ class WorkspaceResponse(BaseModel):
     connected_count: int
 
 
+async def _delayed_sync(session: AsyncSession, connection: GoogleConnection | None) -> list[str] | None:
+    """Allow setup time and flag only services for which this user granted read access."""
+    now = datetime.now(UTC)
+    if (not connection or connection.status != GoogleConnectionStatus.ACTIVE
+            or connection.is_demo or connection.connected_at > now - timedelta(minutes=5)):
+        return None
+    enabled = {name: label for name, label, scopes in (
+        ("gmail", "Gmail", GMAIL_READ), ("calendar", "Calendar", CALENDAR_READ),
+    ) if scopes.intersection(connection.granted_scopes)}
+    if not enabled:
+        return None
+    state = ConnectorSyncState
+    ready = await session.scalars(select(state.connector_type).where(
+        state.connection_id == connection.id, state.resource_key == "",
+        state.channel_expiration_at > now, state.sync_token.is_not(None), state.sync_token != "",
+        state.sync_status != "FAILED", (state.connector_type != "calendar") | state.channel_id.is_not(None),
+    ))
+    healthy = set(ready)
+    return [label for name, label in enabled.items() if name not in healthy] or None
+
+
 @router.get("/workspace", response_model=WorkspaceResponse)
 async def get_workspace(request: Request, user: User = CurrentUser) -> WorkspaceResponse:
     async with db_manager.session() as session:
@@ -59,6 +82,7 @@ async def get_workspace(request: Request, user: User = CurrentUser) -> Workspace
             )
         )
         active_connection = result.scalar_one_or_none()
+        delayed = await _delayed_sync(session, active_connection)
         db_user = await session.get(User, user.id)
 
     # Read straight off the already-fetched connection's own column (the
@@ -83,6 +107,7 @@ async def get_workspace(request: Request, user: User = CurrentUser) -> Workspace
             connected=bool(active_connection and active_connection.status == GoogleConnectionStatus.ACTIVE),
             google_permissions=capabilities(active_connection.granted_scopes) if active_connection else None,
             google_email=active_connection.google_email if active_connection else None,
+            delayed_google_sync=delayed,
             is_demo=is_demo,
         ),
         # Connectable from either side - pasting a profile link to

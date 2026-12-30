@@ -24,7 +24,7 @@ import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
-from typing import Any
+from typing import Any, TypeVar
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from googleapiclient.errors import HttpError
@@ -43,6 +43,8 @@ from wi_common.db.models import (
 )
 from wi_common.db.session import db_manager
 from wi_common.google import GoogleOAuthManager
+from wi_common.google.grants import mark_invalid_grant
+from wi_common.google.oauth import InvalidGoogleGrant
 from wi_common.utils.timezones import valid_timezone
 
 from ..config import get_settings
@@ -250,7 +252,7 @@ def _list_events_sync(connection: GoogleConnection, now: datetime) -> list[dict[
     """Blocking Google read (call it in a worker thread): the primary
     calendar's events up to the furthest bookable day, all pages."""
     token = oauth_manager.refresh_access_token_sync(
-        connection.id, connection.encrypted_refresh_token, connection.granted_scopes,
+        connection.id, connection.encrypted_refresh_token, connection.granted_scopes, raise_on_invalid_grant=True,
     )
     if token is None:
         raise RuntimeError("google token refresh failed")
@@ -280,9 +282,7 @@ def _fetch_busy_sync(connection: GoogleConnection, now: datetime, zone_name: str
 async def list_events(connection: GoogleConnection, now: datetime) -> list[dict[str, Any]]:
     """The events themselves (the alerts compare them with the bookings). Raises
     on any failure: an alert must never be raised from a partial read."""
-    return await asyncio.wait_for(
-        asyncio.to_thread(_list_events_sync, connection, now), timeout=GOOGLE_TIMEOUT_SECONDS,
-    )
+    return await google_call(connection, lambda: _list_events_sync(connection, now))
 
 
 def usable(connection: GoogleConnection | None, expert: Expert) -> bool:
@@ -314,10 +314,7 @@ async def prefetch_busy(
         return Busy(connected=True, intervals=[])
     try:
         zone_name = await _zone_name(session, expert)
-        intervals = await asyncio.wait_for(
-            asyncio.to_thread(_fetch_busy_sync, connection, now, zone_name),
-            timeout=GOOGLE_TIMEOUT_SECONDS,
-        )
+        intervals = await google_call(connection, lambda: _fetch_busy_sync(connection, now, zone_name))
     except Exception as error:  # noqa: BLE001 - a failed read must not stop bookings
         logger.warning(
             "google calendar busy read failed", extra={"expert_id": str(expert_id), "error": type(error).__name__},
@@ -435,7 +432,7 @@ class CreatedEvent:
 def calendar_service(connection: GoogleConnection) -> Any:
     """Blocking: a fresh Calendar API client for this connection."""
     token = oauth_manager.refresh_access_token_sync(
-        connection.id, connection.encrypted_refresh_token, connection.granted_scopes,
+        connection.id, connection.encrypted_refresh_token, connection.granted_scopes, raise_on_invalid_grant=True,
     )
     if token is None:
         raise RuntimeError("google token refresh failed")
@@ -455,9 +452,7 @@ def _get_event_sync(connection: GoogleConnection, event_id: str) -> dict[str, An
 
 async def get_event(connection: GoogleConnection, event_id: str) -> dict[str, Any] | None:
     """One event, or None when it is gone. Raises on any other failure."""
-    return await asyncio.wait_for(
-        asyncio.to_thread(_get_event_sync, connection, event_id), timeout=GOOGLE_TIMEOUT_SECONDS,
-    )
+    return await google_call(connection, lambda: _get_event_sync(connection, event_id))
 
 
 async def restore_event(consultation_id: uuid.UUID) -> bool:
@@ -479,10 +474,10 @@ async def restore_event(consultation_id: uuid.UUID) -> bool:
     try:
         event = await get_event(connection, event_id)
         if event is not None and event.get("status") != "cancelled":
-            await asyncio.wait_for(asyncio.to_thread(
+            await google_call(connection,
                 lambda: calendar_service(connection).events().patch(
                     calendarId="primary", eventId=event_id, body=times).execute(),
-            ), timeout=GOOGLE_TIMEOUT_SECONDS)
+            )
             return True
     except Exception as error:  # noqa: BLE001 - the alert stays and the expert can try again
         logger.warning("google calendar event restore failed", extra={"error": type(error).__name__})
@@ -502,7 +497,7 @@ async def restore_event(consultation_id: uuid.UUID) -> bool:
 
 def _insert_event_sync(connection: GoogleConnection, body: dict[str, Any]) -> CreatedEvent:
     token = oauth_manager.refresh_access_token_sync(
-        connection.id, connection.encrypted_refresh_token, connection.granted_scopes,
+        connection.id, connection.encrypted_refresh_token, connection.granted_scopes, raise_on_invalid_grant=True,
     )
     if token is None:
         raise RuntimeError("google token refresh failed")
@@ -533,7 +528,7 @@ def _insert_event_sync(connection: GoogleConnection, body: dict[str, Any]) -> Cr
 def _delete_event_sync(connection: GoogleConnection, event_id: str) -> bool:
     """True when the event is gone (deleted now, or already 404/410)."""
     token = oauth_manager.refresh_access_token_sync(
-        connection.id, connection.encrypted_refresh_token, connection.granted_scopes,
+        connection.id, connection.encrypted_refresh_token, connection.granted_scopes, raise_on_invalid_grant=True,
     )
     if token is None:
         raise RuntimeError("google token refresh failed")
@@ -548,10 +543,16 @@ def _delete_event_sync(connection: GoogleConnection, event_id: str) -> bool:
     return True
 
 
-async def _call(operation: Callable[[], Any]) -> Any:
-    """One blocking Google call in a worker thread, capped at 5 seconds. Raises on
-    failure: the booking job retries (jobs.py)."""
-    return await asyncio.wait_for(asyncio.to_thread(operation), timeout=GOOGLE_TIMEOUT_SECONDS)
+_Result = TypeVar("_Result")
+
+
+async def google_call(connection: GoogleConnection, operation: Callable[[], _Result]) -> _Result:
+    """Bound blocking SDK calls. Only a rejected current grant requires reconnection."""
+    try:
+        return await asyncio.wait_for(asyncio.to_thread(operation), timeout=GOOGLE_TIMEOUT_SECONDS)
+    except InvalidGoogleGrant:
+        await mark_invalid_grant(connection.id, connection.encrypted_refresh_token)
+        raise
 
 
 async def create_event_for_consultation(consultation_id: uuid.UUID) -> str:
@@ -572,7 +573,7 @@ async def create_event_for_consultation(consultation_id: uuid.UUID) -> str:
             return "skipped"
         title, description = details.expert_event(await details.load(session, consultation), consultation.meet_url)
         body = _event_body(consultation, title, description)
-    created: CreatedEvent = await _call(lambda: _insert_event_sync(connection, body))
+    created: CreatedEvent = await google_call(connection, lambda: _insert_event_sync(connection, body))
 
     still_booked = False
     meet_sent: tuple[ExpertChat, ExpertChatMessage] | None = None
@@ -592,7 +593,7 @@ async def create_event_for_consultation(consultation_id: uuid.UUID) -> str:
     if not still_booked:
         # Canceled (or deleted) while Google was creating it: no orphan event.
         try:
-            await _call(lambda: _delete_event_sync(connection, created.event_id))
+            await google_call(connection, lambda: _delete_event_sync(connection, created.event_id))
         except Exception:  # noqa: BLE001 - the cancel's own delete job tries again
             logger.warning("orphan calendar event not deleted", extra={"consultation_id": str(consultation_id)})
         return "skipped"
@@ -640,9 +641,9 @@ async def refresh_event_texts(consultation_id: uuid.UUID) -> None:
         expert_text = details.expert_event(found, consultation.meet_url)[1]
         client_text = details.client_event(found, consultation.meet_url)[1]
     if expert_event and expert_conn is not None and expert is not None and _usable(expert_conn, expert):
-        await _call(lambda: _patch_sync(expert_conn, expert_event, {"description": expert_text}))
+        await google_call(expert_conn, lambda: _patch_sync(expert_conn, expert_event, {"description": expert_text}))
     if client_event and client_conn is not None:
-        await _call(lambda: _patch_sync(client_conn, client_event, {"description": client_text}))
+        await google_call(client_conn, lambda: _patch_sync(client_conn, client_event, {"description": client_text}))
 
 
 MEET_MESSAGE = "Your consultation has a Google Meet room. The Join button opens 10 minutes before the start."
@@ -708,7 +709,7 @@ async def create_client_event(consultation_id: uuid.UUID) -> str:
             "start": {"dateTime": consultation.starts_at.astimezone(UTC).isoformat()},
             "end": {"dateTime": consultation.ends_at.astimezone(UTC).isoformat()},
         }
-    created: CreatedEvent = await _call(lambda: _insert_event_sync(connection, body))
+    created: CreatedEvent = await google_call(connection, lambda: _insert_event_sync(connection, body))
     async with db_manager.session() as session:
         row = (await session.execute(
             select(ExpertConsultation).where(ExpertConsultation.id == consultation_id).with_for_update()
@@ -717,7 +718,7 @@ async def create_client_event(consultation_id: uuid.UUID) -> str:
             row.client_google_event_id = created.event_id
             return created.event_id
     try:  # canceled meanwhile: take it back out
-        await _call(lambda: _delete_event_sync(connection, created.event_id))
+        await google_call(connection, lambda: _delete_event_sync(connection, created.event_id))
     except Exception:  # noqa: BLE001 - the cancel's own delete job tries again
         logger.warning("orphan client event not deleted", extra={"consultation_id": str(consultation_id)})
     return "skipped"
@@ -734,7 +735,7 @@ async def delete_client_event(consultation_id: uuid.UUID) -> str:
         event_id = consultation.client_google_event_id or client_event_id_for(consultation_id)
     if connection is None:
         return "skipped"
-    await _call(lambda: _delete_event_sync(connection, event_id))
+    await google_call(connection, lambda: _delete_event_sync(connection, event_id))
     async with db_manager.session() as session:
         row = (await session.execute(
             select(ExpertConsultation).where(ExpertConsultation.id == consultation_id).with_for_update()
@@ -757,7 +758,7 @@ async def delete_event_for_consultation(consultation_id: uuid.UUID) -> str:
             return "skipped"
         # The saved id, or the fixed one: an event made while the cancel happened was never saved.
         event_id = consultation.google_event_id or event_id_for(consultation_id)
-    await _call(lambda: _delete_event_sync(connection, event_id))
+    await google_call(connection, lambda: _delete_event_sync(connection, event_id))
     async with db_manager.session() as session:
         row = (await session.execute(
             select(ExpertConsultation).where(ExpertConsultation.id == consultation_id).with_for_update()

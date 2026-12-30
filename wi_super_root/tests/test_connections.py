@@ -328,7 +328,7 @@ async def test_a_connection_without_gmail_read_is_never_refreshed_and_asks_for_t
     monkeypatch.setattr(google, "_whatsapp_client", fake)
     await google.not_connected_message(user_id, broken)
     (_kind, (_to, body, button, _url)), = fake.calls
-    assert body == google.MISSING_PERMISSION and button == "Reconnect Google"
+    assert body == google.MISSING_PERMISSION and button == "Enable access"
 
 
 @pytest.mark.parametrize(("scopes", "text"), [

@@ -39,6 +39,7 @@ from llm_gateway.usage import Feature, LLMUsage
 from wi_common.config import get_settings as get_data_access_settings
 from wi_common.db.models import User
 from wi_common.db.session import db_manager
+from wi_common.google.oauth import token_scope
 from wi_meta import ReplyButton
 from wi_super_root import telemetry as agent_telemetry
 from wi_super_root.agent.answers import plan as answer_buttons
@@ -325,6 +326,7 @@ async def _route(graph: Any, user_id: uuid.UUID, question: str) -> tuple[router.
     return decision, items
 
 
+@token_scope()
 async def ainvoke_agent(  # noqa: PLR0913 - the message and what came with it
     user_id: uuid.UUID, from_number: str, question: str, inbound_message_id: str | None = None,
     follows: str | None = None, reply_to: str | None = None,

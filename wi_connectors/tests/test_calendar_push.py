@@ -3,12 +3,14 @@ channel lifecycle. Google, Kafka and the database are all faked."""
 import uuid
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from googleapiclient.errors import HttpError
 
+from wi_common.google.oauth import InvalidGoogleGrant
 from wi_connectors.core import persistence
 from wi_connectors.core.connector import ConnectorConfig
 from wi_connectors.core.ingest import STORED_METADATA_KEYS, hash_content, stored_metadata
@@ -244,7 +246,7 @@ def google(monkeypatch):
             return SimpleNamespace(stop=lambda body: SimpleNamespace(execute=lambda: state.stopped.append(body)))
 
     class _OAuth:
-        async def refresh_access_token(self, *a):
+        async def refresh_access_token(self, *a, **kw):
             return {"access_token": "at"}
 
         def build_service(self, *a):
@@ -322,3 +324,18 @@ async def test_disconnect_stops_the_channel_at_google_and_forgets_it(google):
     assert (await calendar_watch.stop_watch(google.connection.id))["status"] == "stopped"
     assert google.stopped == [{"id": "c", "resourceId": "r"}]
     assert google.saved == [{}]
+
+
+async def test_watch_only_requests_reconnect_after_a_current_invalid_grant(google, monkeypatch):
+    refresh = AsyncMock(return_value=None)
+    change = AsyncMock(return_value=True)
+    monkeypatch.setattr(calendar_watch.GoogleOAuthManager, "refresh_access_token", refresh)
+    monkeypatch.setattr(calendar_watch, "mark_reauth_required_once", change)
+    assert await calendar_watch.register_watch(TEST_USER) == {"status": "retry_later"}
+    change.assert_not_called()
+    refresh.side_effect = InvalidGoogleGrant
+    assert await calendar_watch.register_watch(TEST_USER) == {"status": "reauth_required"}
+    change.assert_awaited_once_with(google.connection.id, TEST_USER, "enc")
+    change.return_value = False  # a newer credential won the race
+    assert await calendar_watch.register_watch(TEST_USER) == {"status": "retry_later"}
+    assert not google.watch_bodies

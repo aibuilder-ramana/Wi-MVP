@@ -7,6 +7,7 @@ actually detected (core/connections.py, at the start of every sync), so it sends
 via wi_meta's shared client rather than calling out to another service
 over HTTP just to send one WhatsApp message.
 """
+import asyncio
 import logging
 import uuid
 
@@ -36,10 +37,10 @@ async def notify_reconnect_required(user_id: uuid.UUID) -> None:
             logger.warning("can't notify user %s to reconnect Google - no phone number on file", user_id)
             return
         client = MetaWhatsAppClient(get_settings().meta_whatsapp)
-        client.send_text_message(
-            phone_number,
-            "Your Google account connection has stopped working, so I can't check your email/calendar "
-            "right now. Please reconnect it on the Wi web app to keep getting answers.",
+        await asyncio.to_thread(
+            client.send_text_message, phone_number,
+            "Google needs you to sign in again. Open Connectors in Wi and select Reconnect "
+            "next to your Google account.",
         )
     except Exception:
         logger.exception("failed to send reconnect-required notification for user %s", user_id)

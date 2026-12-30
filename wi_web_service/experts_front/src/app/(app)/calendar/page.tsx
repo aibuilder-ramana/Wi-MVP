@@ -43,7 +43,7 @@ export default function Calendar() {
   const state = useCalendar();
   const calendar = state.calendar;
   const [selected, setSelected] = useState<string | null>(null);
-  const [googleNotice, setGoogleNotice] = useState<"connected" | "error" | "cancelled" | "account" | null>(null);
+  const [googleNotice, setGoogleNotice] = useState<"connected" | "error" | "cancelled" | "account" | "permission" | null>(null);
   const handledQuery = useRef(false);
 
   useEffect(() => {
@@ -54,7 +54,7 @@ export default function Calendar() {
     if (handledQuery.current) return;
     handledQuery.current = true;
     const result = new URLSearchParams(window.location.search).get("google");
-    if (result !== "connected" && result !== "error" && result !== "cancelled" && result !== "account") return;
+    if (result !== "connected" && result !== "error" && result !== "cancelled" && result !== "account" && result !== "permission") return;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- reading the OAuth result from the URL once, on mount
     setGoogleNotice(result);
     if (result === "connected") void loadCalendar();
@@ -113,6 +113,9 @@ export default function Calendar() {
           {googleNotice === "cancelled" && (
             <p className="caption m-0 text-text-muted">Google Calendar wasn&apos;t connected.</p>
           )}
+          {googleNotice === "permission" && (
+            <p className="caption m-0 text-danger-text">To manage bookings, allow Wi to view and change Google Calendar events.</p>
+          )}
           {googleNotice === "account" && (
             <p className="caption m-0 text-danger-text">Choose your connected Google account or disconnect it in Wi Connectors first.</p>
           )}
@@ -129,6 +132,7 @@ export default function Calendar() {
               <AlertTriangleIcon size={18} className="mt-px shrink-0" />
               <div>
                 We couldn&apos;t check your Google Calendar.{" "}
+                {calendar.google.error === "reconnect" ? (
                 <button
                   type="button"
                   onClick={() => router.push("/calendar/google")}
@@ -136,6 +140,7 @@ export default function Calendar() {
                 >
                   Reconnect
                 </button>
+                ) : "Please try again in a moment."}
               </div>
             </div>
           )}

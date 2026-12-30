@@ -286,7 +286,7 @@ def test_logout_clears_the_session_cookie(client):
 @pytest.fixture
 def google(monkeypatch):
     fake = SimpleNamespace(
-        complete=AsyncMock(return_value=(SimpleNamespace(user_id=USER_ID), True)),
+        complete=AsyncMock(return_value=(SimpleNamespace(user_id=USER_ID, granted_scopes=["https://www.googleapis.com/auth/gmail.readonly"]), True)),
         watch=AsyncMock(), notify=AsyncMock(),
     )
     monkeypatch.setattr(oauth, "complete_connection", fake.complete)
@@ -327,12 +327,28 @@ def test_a_good_google_callback_connects_and_starts_gmail(client, google):
     google.watch.assert_awaited_once_with(str(USER_ID))
 
 
-def test_a_calendar_only_connect_does_not_start_gmail(client, google):
+def test_calendar_only_consent_starts_the_shared_watch_endpoint(client, google):
+    google.complete.return_value[0].granted_scopes = ["https://www.googleapis.com/auth/calendar.events"]
     client.cookies.set(google_routes.STATE_COOKIE, "s")
     client.cookies.set(google_routes.SOURCES_COOKIE, "calendar")
     client.get("/auth/callback", params={"code": "c", "state": "s"}, follow_redirects=False)
 
     google.notify.assert_awaited_once()
+    google.watch.assert_awaited_once()
+
+
+def test_notification_failure_cannot_block_setup(client, google):
+    google.notify.side_effect = TimeoutError("private details")
+    client.cookies.set(google_routes.STATE_COOKIE, "s")
+    result = client.get("/auth/callback", params={"code": "c", "state": "s"}, follow_redirects=False)
+    assert result.status_code == 303
+    google.watch.assert_awaited_once_with(str(USER_ID))
+
+
+def test_no_read_permissions_skip_watch_registration(client, google):
+    google.complete.return_value[0].granted_scopes = ["https://www.googleapis.com/auth/gmail.send"]
+    client.cookies.set(google_routes.STATE_COOKIE, "s")
+    client.get("/auth/callback", params={"code": "c", "state": "s"}, follow_redirects=False)
     google.watch.assert_not_awaited()
 
 
