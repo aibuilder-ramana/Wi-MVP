@@ -46,14 +46,14 @@ export function ProfileView({ data }: { data: PublicExpert }) {
   return (
     <div className="flex w-full flex-col gap-5">
       {/* Who they are, and what they can do from here */}
-      <header className="flex flex-col gap-5 rounded-2xl border border-border-subtle bg-surface-card p-5 sm:p-6 md:flex-row md:items-start">
+      <header className="flex flex-col gap-5 rounded-xl border border-border-subtle bg-surface-card p-5 sm:p-6 md:flex-row md:items-start">
         <div className="self-start">
           <Avatar url={profile.avatar.url} initials={profile.avatar.initials} />
         </div>
         <div className="flex min-w-0 flex-1 flex-col gap-2">
-          <h1 className="m-0 text-[26px] font-semibold leading-8 tracking-[-0.01em] text-ink">{profile.name}</h1>
-          {profile.headline && <p className="m-0 text-[15px] leading-[22px] text-text-secondary">{profile.headline}</p>}
-          <ul className="m-0 mt-1 flex list-none flex-wrap items-center gap-x-4 gap-y-1.5 p-0 text-[13px] text-text-secondary">
+          <h1 className="h1 m-0 text-ink">{profile.name}</h1>
+          {profile.headline && <p className="body m-0 text-text-secondary">{profile.headline}</p>}
+          <ul className="caption m-0 mt-1 flex list-none flex-wrap items-center gap-x-4 gap-y-1.5 p-0 text-text-secondary">
             {profile.verified && (
               <li className="inline-flex items-center gap-1.5 font-medium text-success"><ShieldCheckIcon size={14} />Verified by Wi</li>
             )}
@@ -88,15 +88,15 @@ export function ProfileView({ data }: { data: PublicExpert }) {
         <div className="flex min-w-0 flex-col gap-5">
           <Card title={`About ${first}`}>
             {profile.about
-              ? <p className="m-0 whitespace-pre-line text-[15px] leading-6 text-ink">{profile.about}</p>
-              : <p className="m-0 text-[15px] text-text-muted">Tell people what you do and how a call helps.</p>}
+              ? <p className="body m-0 whitespace-pre-line text-ink">{profile.about}</p>
+              : <p className="body m-0 text-text-muted">Tell people what you do and how a call helps.</p>}
           </Card>
 
           {profile.expertises.length > 0 && (
             <Card title="Can help with">
               <ul className="m-0 flex list-none flex-wrap gap-2 p-0">
                 {profile.expertises.map((e) => (
-                  <li key={e.id} className="rounded-pill border border-border-subtle bg-surface-subtle px-3 py-1 text-[13px] font-medium text-ink">{e.name}</li>
+                  <li key={e.id} className="label rounded-pill border border-border-subtle bg-surface-subtle px-3 py-1 text-ink">{e.name}</li>
                 ))}
               </ul>
             </Card>
@@ -106,7 +106,7 @@ export function ProfileView({ data }: { data: PublicExpert }) {
             <Card title={`Questions people can ask ${first}`} note="Shown on your public page; a question opens a chat with you.">
               <ul className="m-0 flex list-none flex-col p-0">
                 {starters.map((q) => (
-                  <li key={q} className="border-t border-border-subtle py-2.5 text-[15px] leading-[22px] text-ink first:border-t-0 first:pt-0">{q}</li>
+                  <li key={q} className="body border-t border-border-subtle py-2.5 text-ink first:border-t-0 first:pt-0">{q}</li>
                 ))}
               </ul>
             </Card>
@@ -153,7 +153,7 @@ export function ProfileView({ data }: { data: PublicExpert }) {
             ) : (
               <p className="m-0 text-sm text-text-muted">Set your prices so people can book you.</p>
             )}
-            <h3 className="m-0 mt-4 text-[13px] font-medium text-text-secondary">
+            <h3 className="label m-0 mt-4 text-text-secondary">
               Next open times{data.timezone ? ` · ${zoneCity(data.timezone)} time` : ""}
             </h3>
             {times.length ? (
@@ -161,7 +161,7 @@ export function ProfileView({ data }: { data: PublicExpert }) {
                 {times.map((t) => {
                   const at = t.label.lastIndexOf(", ");
                   return (
-                    <li key={t.starts_at} className="flex items-center justify-between border-t border-border-subtle py-2 text-[13.5px] first:border-t-0">
+                    <li key={t.starts_at} className="caption flex items-center justify-between border-t border-border-subtle py-2 first:border-t-0">
                       <span className="text-ink">{at < 0 ? t.label : t.label.slice(0, at)}</span>
                       <span className="font-medium tabular-nums text-ink">{at < 0 ? "" : t.label.slice(at + 2)}</span>
                     </li>
@@ -190,7 +190,7 @@ export function ProfileView({ data }: { data: PublicExpert }) {
                 ["X", `https://twitter.com/intent/tweet?text=${encodeURIComponent(pitch)}&url=${encodeURIComponent(url)}`],
               ].map(([label, href]) => (
                 <a key={label} href={href} target="_blank" rel="noopener noreferrer"
-                   className="inline-flex h-8 items-center rounded-md border border-border-control px-3 text-[13px] font-medium text-ink no-underline hover:bg-surface-subtle hover:text-ink">
+                   className="label inline-flex h-8 items-center rounded-md border border-border-control px-3 text-ink no-underline hover:bg-surface-subtle hover:text-ink">
                   {label}
                 </a>
               ))}
@@ -207,7 +207,7 @@ function Avatar({ url, initials }: { url: string | null; initials: string }) {
     // eslint-disable-next-line @next/next/no-img-element -- the expert's photo URL
     <img src={url} alt="" width={88} height={88} referrerPolicy="no-referrer" className="size-[88px] shrink-0 rounded-full object-cover" />
   ) : (
-    <span aria-hidden="true" className="flex size-[88px] shrink-0 items-center justify-center rounded-full bg-surface-sunk text-[28px] font-semibold text-text-secondary">
+    <span aria-hidden="true" className="h1 flex size-[88px] shrink-0 items-center justify-center rounded-full bg-surface-sunk text-text-secondary">
       {initials}
     </span>
   );
@@ -215,11 +215,11 @@ function Avatar({ url, initials }: { url: string | null; initials: string }) {
 
 function Card({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
   return (
-    <section className="rounded-2xl border border-border-subtle bg-surface-card p-5">
+    <section className="rounded-xl border border-border-subtle bg-surface-card p-5">
       <div className="mb-3 flex items-start justify-between gap-3">
         <div className="flex min-w-0 flex-col gap-0.5">
-          <h2 className="m-0 text-[15px] font-semibold leading-[22px] text-ink">{title}</h2>
-          {note && <p className="m-0 text-[13px] leading-[18px] text-text-muted">{note}</p>}
+          <h2 className="label m-0 text-ink">{title}</h2>
+          {note && <p className="caption m-0 text-text-muted">{note}</p>}
         </div>
       </div>
       {children}

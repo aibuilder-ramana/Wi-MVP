@@ -964,7 +964,7 @@ function FinishStep({ onDone }: { onDone: (e: Expert) => void }) {
 export function Card({ title, children }: { title?: string; children: ReactNode }) {
   return (
     <div className="flex flex-col gap-3 rounded-xl border border-border-subtle bg-surface-card p-4 sm:p-5">
-      {title && <h2 className="overline m-0 uppercase text-text-muted">{title}</h2>}
+      {title && <h2 className="type-overline m-0 uppercase text-text-muted">{title}</h2>}
       {children}
     </div>
   );

@@ -134,10 +134,6 @@
   font: var(--text-caption);
   letter-spacing: 0;
 }
-.overline {
-  font: var(--text-overline);
-  letter-spacing: 0.04em;
-}
 .tag {
   font: var(--text-tag);
   letter-spacing: 0;

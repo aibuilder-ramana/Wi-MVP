@@ -125,12 +125,12 @@ export function ExpertPage({ id, address, data }: { id: string; address: string;
     <main className="mx-auto w-full max-w-[1080px] flex-1 px-4 pb-32 pt-6 sm:px-6 lg:pb-16 lg:pt-10">
       <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_360px] lg:gap-x-8">
         {/* Who they are */}
-        <header className="flex flex-col gap-4 rounded-2xl border border-border-subtle bg-surface-card p-5 sm:flex-row sm:items-center sm:gap-5 sm:p-6 lg:col-start-1 lg:row-start-1">
+        <header className="flex flex-col gap-4 rounded-xl border border-border-subtle bg-surface-card p-5 sm:flex-row sm:items-center sm:gap-5 sm:p-6 lg:col-start-1 lg:row-start-1">
           <Avatar url={profile.avatar.url} initials={profile.avatar.initials} />
           <div className="flex min-w-0 flex-col gap-1.5">
-            <h1 className="m-0 text-[26px] font-semibold leading-8 tracking-[-0.01em] text-ink sm:text-[28px] sm:leading-9">{profile.name}</h1>
-            {profile.headline && <p className="m-0 text-[15px] leading-[22px] text-text-secondary">{profile.headline}</p>}
-            <ul className="m-0 mt-1 flex list-none flex-wrap items-center gap-x-4 gap-y-1.5 p-0 text-[13px] text-text-secondary">
+            <h1 className="h1 m-0 text-ink">{profile.name}</h1>
+            {profile.headline && <p className="body m-0 text-text-secondary">{profile.headline}</p>}
+            <ul className="caption m-0 mt-1 flex list-none flex-wrap items-center gap-x-4 gap-y-1.5 p-0 text-text-secondary">
               {profile.verified && (
                 <li className="inline-flex items-center gap-1.5 font-medium text-success"><ShieldCheckIcon size={14} />Verified by Wi</li>
               )}
@@ -160,7 +160,7 @@ export function ExpertPage({ id, address, data }: { id: string; address: string;
                 {starters.map((q) => (
                   <li key={q}>
                     <button type="button" aria-pressed={question === q} onClick={() => setQuestion(q)}
-                            className={cn("rounded-pill border px-3 py-1.5 text-left text-[13px] leading-[18px] text-ink",
+                            className={cn("caption rounded-pill border px-3 py-1.5 text-left text-ink",
                                           question === q ? "border-brand-blue bg-tint-selected" : "border-border-subtle bg-surface-subtle hover:bg-surface-card")}>
                       {q}
                     </button>
@@ -172,10 +172,10 @@ export function ExpertPage({ id, address, data }: { id: string; address: string;
         </div>
 
         {/* The call: beside the profile on a desktop (sticky), after Ask on a phone */}
-        <aside className="flex min-w-0 flex-col gap-4 rounded-2xl border border-border-subtle bg-surface-card p-5 shadow-card lg:sticky lg:top-20 lg:col-start-2 lg:row-span-3 lg:row-start-1 lg:self-start">
+        <aside className="flex min-w-0 flex-col gap-4 rounded-xl border border-border-subtle bg-surface-card p-5 shadow-card lg:sticky lg:top-20 lg:col-start-2 lg:row-span-3 lg:row-start-1 lg:self-start">
           <div className="flex items-baseline justify-between gap-3">
-            <h2 className="m-0 text-[16px] font-semibold text-ink">Book a video call</h2>
-            {offerings[0] && <span className="text-[13px] text-text-muted">from <span className="font-semibold text-ink">{offerings[0].price}</span></span>}
+            <h2 className="label m-0 text-ink">Book a video call</h2>
+            {offerings[0] && <span className="caption text-text-muted">from <span className="font-semibold text-ink">{offerings[0].price}</span></span>}
           </div>
           {offerings.length > 0 ? (
             <ul className="m-0 flex list-none flex-col gap-2 p-0" aria-label="Call lengths">
@@ -197,7 +197,7 @@ export function ExpertPage({ id, address, data }: { id: string; address: string;
             <p className="m-0 text-sm text-text-secondary">{first} hasn&apos;t set call prices yet. You can still chat.</p>
           )}
           <div>
-            <h3 className="m-0 text-[13px] font-medium text-text-secondary">
+            <h3 className="label m-0 text-text-secondary">
               Next open times{data.timezone ? ` · ${zoneCity(data.timezone)} time` : ""}
             </h3>
             {times.length ? (
@@ -205,7 +205,7 @@ export function ExpertPage({ id, address, data }: { id: string; address: string;
                 {times.map((t) => {
                   const at = t.label.lastIndexOf(", ");
                   return (
-                    <li key={t.starts_at} className="flex items-center justify-between border-t border-border-subtle py-2 text-[13.5px] first:border-t-0">
+                    <li key={t.starts_at} className="caption flex items-center justify-between border-t border-border-subtle py-2 first:border-t-0">
                       <span className="text-ink">{at < 0 ? t.label : t.label.slice(0, at)}</span>
                       <span className="font-medium tabular-nums text-ink">{at < 0 ? "" : t.label.slice(at + 2)}</span>
                     </li>
@@ -226,7 +226,7 @@ export function ExpertPage({ id, address, data }: { id: string; address: string;
         <div className="flex min-w-0 flex-col gap-5 lg:col-start-1 lg:row-start-3">
           {profile.about && (
             <Card title={`About ${first}`}>
-              <p className="m-0 whitespace-pre-line text-[15px] leading-6 text-ink">{profile.about}</p>
+              <p className="body m-0 whitespace-pre-line text-ink">{profile.about}</p>
             </Card>
           )}
 
@@ -234,7 +234,7 @@ export function ExpertPage({ id, address, data }: { id: string; address: string;
             <Card title="Can help with">
               <ul className="m-0 flex list-none flex-wrap gap-2 p-0">
                 {profile.expertises.map((e) => (
-                  <li key={e.id} className="rounded-pill border border-border-subtle bg-surface-subtle px-3 py-1 text-[13px] font-medium text-ink">{e.name}</li>
+                  <li key={e.id} className="label rounded-pill border border-border-subtle bg-surface-subtle px-3 py-1 text-ink">{e.name}</li>
                 ))}
               </ul>
             </Card>
@@ -280,7 +280,7 @@ export function ExpertPage({ id, address, data }: { id: string; address: string;
               )}
               <div className="flex flex-wrap gap-2">
                 <button type="button" onClick={() => void copy()}
-                        className="inline-flex h-8 items-center gap-1.5 rounded-md bg-brand-blue px-3 text-[13px] font-medium text-white hover:bg-brand-blue-hover">
+                        className="label inline-flex h-8 items-center gap-1.5 rounded-md bg-brand-blue px-3 text-white hover:bg-brand-blue-hover">
                   {copied ? <><CheckIcon size={14} />Copied</> : <><LinkIcon size={14} />Copy link</>}
                 </button>
                 {[
@@ -289,7 +289,7 @@ export function ExpertPage({ id, address, data }: { id: string; address: string;
                   ["X", `https://twitter.com/intent/tweet?text=${encodeURIComponent(pitch)}&url=${encodeURIComponent(url)}`],
                 ].map(([label, href]) => (
                   <a key={label} href={href} target="_blank" rel="noopener noreferrer"
-                     className="inline-flex h-8 items-center rounded-md border border-border-control px-3 text-[13px] font-medium text-ink no-underline hover:bg-surface-subtle hover:text-ink">
+                     className="label inline-flex h-8 items-center rounded-md border border-border-control px-3 text-ink no-underline hover:bg-surface-subtle hover:text-ink">
                     {label}
                   </a>
                 ))}
@@ -317,7 +317,7 @@ const secondaryButton =
   "wi-btn wi-btn--secondary w-auto shrink-0 lg:w-full";
 
 function OwnNote() {
-  return <p className="m-0 mb-2 text-[13px] text-text-secondary">This is your public page. Share the link so people can reach you.</p>;
+  return <p className="caption m-0 mb-2 text-text-secondary">This is your public page. Share the link so people can reach you.</p>;
 }
 
 function Avatar({ url, initials }: { url: string | null; initials: string }) {
@@ -325,7 +325,7 @@ function Avatar({ url, initials }: { url: string | null; initials: string }) {
     // eslint-disable-next-line @next/next/no-img-element -- the expert's photo URL
     <img src={url} alt="" width={88} height={88} referrerPolicy="no-referrer" className="size-[72px] shrink-0 rounded-full object-cover sm:size-[88px]" />
   ) : (
-    <span aria-hidden="true" className="flex size-[72px] shrink-0 items-center justify-center rounded-full bg-surface-sunk text-[24px] font-semibold text-text-secondary sm:size-[88px] sm:text-[28px]">
+    <span aria-hidden="true" className="h1 flex size-[72px] shrink-0 items-center justify-center rounded-full bg-surface-sunk text-text-secondary sm:size-[88px]">
       {initials}
     </span>
   );
@@ -333,10 +333,10 @@ function Avatar({ url, initials }: { url: string | null; initials: string }) {
 
 function Card({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
   return (
-    <section className="rounded-2xl border border-border-subtle bg-surface-card p-5">
+    <section className="rounded-xl border border-border-subtle bg-surface-card p-5">
       <div className="mb-3 flex min-w-0 flex-col gap-0.5">
-        <h2 className="m-0 text-[15px] font-semibold leading-[22px] text-ink">{title}</h2>
-        {note && <p className="m-0 text-[13px] leading-[18px] text-text-muted">{note}</p>}
+        <h2 className="label m-0 text-ink">{title}</h2>
+        {note && <p className="caption m-0 text-text-muted">{note}</p>}
       </div>
       {children}
     </section>
@@ -348,8 +348,8 @@ function Step({ icon, title, detail }: { icon: ReactNode; title: string; detail:
     <li className="flex gap-3 sm:flex-col sm:gap-2">
       <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-surface-subtle text-ink">{icon}</span>
       <span className="flex flex-col gap-0.5">
-        <span className="text-[14px] font-semibold text-ink">{title}</span>
-        <span className="text-[13px] leading-5 text-text-secondary">{detail}</span>
+        <span className="label text-ink">{title}</span>
+        <span className="caption text-text-secondary">{detail}</span>
       </span>
     </li>
   );

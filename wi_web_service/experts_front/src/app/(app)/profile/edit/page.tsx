@@ -270,8 +270,8 @@ function MoreRow({ href, label, value }: { href: string; label: string; value: s
   return (
     <Link href={href} className="-mx-2 flex items-center justify-between gap-3 rounded-lg px-2 py-2.5 text-ink no-underline hover:bg-surface-subtle hover:text-ink">
       <span className="flex min-w-0 flex-col">
-        <span className="text-[15px] font-medium">{label}</span>
-        <span className="truncate text-[13px] text-text-secondary">{value}</span>
+        <span className="label">{label}</span>
+        <span className="caption truncate text-text-secondary">{value}</span>
       </span>
       <ChevronRightIcon size={18} className="shrink-0 text-text-muted" />
     </Link>
@@ -280,8 +280,8 @@ function MoreRow({ href, label, value }: { href: string; label: string; value: s
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className="flex flex-col gap-3.5 rounded-2xl border border-border-subtle bg-surface-card p-4 sm:p-5">
-      <h2 className="m-0 text-[13px] font-semibold uppercase tracking-[0.04em] text-text-muted">{title}</h2>
+    <section className="flex flex-col gap-3.5 rounded-xl border border-border-subtle bg-surface-card p-4 sm:p-5">
+      <h2 className="type-overline m-0 uppercase text-text-muted">{title}</h2>
       {children}
     </section>
   );
@@ -298,7 +298,7 @@ function ListSection({ title, items, onChange, placeholder }: {
         <ul className="m-0 flex list-none flex-col p-0">
           {items.map((item, i) => (
             <li key={`${item}-${i}`} className="flex items-center gap-3 border-b border-border-subtle py-2.5 last:border-0">
-              <span className="flex-1 text-[14.5px] text-ink">{item}</span>
+              <span className="caption flex-1 text-ink">{item}</span>
               <TextAction onClick={() => onChange(items.filter((_, j) => j !== i))}>Remove</TextAction>
             </li>
           ))}
@@ -335,7 +335,7 @@ function LinksSection({ links, onChange }: { links: LinkOut[]; onChange: (links:
           {links.map((link) => (
             <li key={link.url} className="flex items-center gap-3 border-b border-border-subtle py-2.5 last:border-0">
               <span className="flex min-w-0 flex-1 flex-col">
-                <span className="text-[14.5px] font-medium text-ink">{link.label}</span>
+                <span className="label text-ink">{link.label}</span>
                 <a href={link.url} target="_blank" rel="noreferrer" className="caption truncate text-text-secondary no-underline hover:text-ink">
                   {link.url.replace(/^https?:\/\/(www\.)?/, "")}
                 </a>
@@ -376,9 +376,9 @@ function TagSection({
   }
 
   return (
-    <div className="flex flex-col gap-3 rounded-2xl border border-border-subtle bg-surface-card p-4 sm:p-5">
+    <div className="flex flex-col gap-3 rounded-xl border border-border-subtle bg-surface-card p-4 sm:p-5">
       <div className="flex items-center justify-between gap-3">
-        <h2 className="m-0 text-[13px] font-semibold uppercase tracking-[0.04em] text-text-muted">{title}</h2>
+        <h2 className="type-overline m-0 uppercase text-text-muted">{title}</h2>
         {!adding && (
           <TextAction iconAfter onClick={() => setAdding(true)}>
             {addLabel}
