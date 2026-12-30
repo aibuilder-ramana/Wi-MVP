@@ -10,7 +10,7 @@ import secrets
 import time
 import uuid
 from types import SimpleNamespace
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, urlparse, urlsplit
 
 import pytest
 from starlette.testclient import TestClient
@@ -785,3 +785,41 @@ def test_the_wi_card_offers_build_my_profile_with_the_prompt():
         assert part in prompt
     text = server.INSTRUCTIONS
     assert "Build my Wi profile" in text and "publish_my_wi_profile only after they say yes" in text
+
+
+# --- the connector on both of Wi's domains (owner, 2026-12-30: "askwi.ai mcp server should be also there") ---
+
+def test_the_connector_answers_on_beta_and_askwi(world, monkeypatch):
+    from starlette.applications import Starlette
+
+    from wi_web_service.connectors.claude_mcp import site
+
+    monkeypatch.setattr(get_settings().mcp, "public_url", "https://beta.getwi.app")
+    assert site.all_public_urls() == ["https://beta.getwi.app", "https://askwi.ai"]
+    web = Starlette()
+    for url in site.all_public_urls():
+        _, asgi = server.build_app(url)
+        web.router.routes.insert(0, server.ConnectorPaths(urlsplit(url).hostname, asgi, url))
+    with TestClient(web) as client:
+        for url in site.all_public_urls():
+            host = urlsplit(url).hostname
+            meta = client.get("/.well-known/oauth-authorization-server", headers={"host": host}).json()
+            assert meta["issuer"].rstrip("/") == url and meta["authorization_endpoint"] == f"{url}/authorize"
+            resource = client.get("/.well-known/oauth-protected-resource/chatgpt/mcp", headers={"host": host}).json()
+            assert resource["resource"] == f"{url}/chatgpt/mcp" and resource["authorization_servers"] == [url]
+            reply = client.post("/chatgpt/mcp", headers={"host": host, "Accept": "application/json, text/event-stream"},
+                                json={"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}})
+            assert reply.status_code == 401 and f'{url}/.well-known/oauth-protected-resource/chatgpt/mcp' in \
+                reply.headers["www-authenticate"]
+    # A token works only on the domain that gave it out.
+    with site.serving("https://askwi.ai"):
+        askwi_token, _ = tokens.issue("access", USER, "c", ["wi"])
+        assert tokens.read(askwi_token, "access") is not None
+    with site.serving("https://beta.getwi.app"):
+        assert tokens.read(askwi_token, "access") is None
+
+
+def test_a_dev_address_gets_no_extra_domains(world):
+    from wi_web_service.connectors.claude_mcp import site
+
+    assert site.all_public_urls() == ["https://mcp.getwi.app"]

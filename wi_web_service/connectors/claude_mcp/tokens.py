@@ -21,6 +21,7 @@ from cryptography.fernet import Fernet, InvalidToken
 from jwt import PyJWTError
 
 from wi_web_service.config import get_settings
+from wi_web_service.connectors.claude_mcp import site
 
 ALGORITHM = "HS256"
 Kind = Literal["access", "refresh"]
@@ -37,11 +38,13 @@ class Claims:
 
 
 def resource_url() -> str:
-    return f"{get_settings().mcp.public_url.rstrip('/')}/mcp"
+    return f"{site.public_url()}/mcp"
 
 
 def issuer() -> str:
-    return get_settings().mcp.public_url.rstrip("/")
+    """The domain this request is on (beta.getwi.app or askwi.ai - site.py): a token is
+    good only on the domain that issued it."""
+    return site.public_url()
 
 
 def _secret() -> str:

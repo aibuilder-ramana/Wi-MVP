@@ -120,3 +120,16 @@ domain, set `MCP_PUBLIC_URL=https://mcp.getwi.app`; connected users connect agai
 | 3 | Reply "yes" to the draft | `publish_my_wi_profile` runs once; the reply says what was saved and what wasn't |
 | 4 | Reply "no, drop the health part" instead | A revised draft without health; still not published |
 | 5 | "Publish my profile to Wi" (no button) | The same flow: get profile, detailed draft, ask, publish only after yes |
+
+## Both domains (owner, 2026-12-30)
+
+The connector answers on `https://beta.getwi.app` and `https://askwi.ai`: the same tools and
+the same Wi accounts, one server instance per domain (`claude_mcp/site.py`), because an
+OAuth issuer is fixed per server and ChatGPT/Claude check it matches the address they used.
+Tokens, the consent page and card links use the domain the request came in on; a token from
+one domain doesn't work on the other (connect again there).
+
+| App | beta.getwi.app | askwi.ai |
+|---|---|---|
+| ChatGPT | `https://beta.getwi.app/chatgpt/mcp` | `https://askwi.ai/chatgpt/mcp` |
+| Claude | `https://beta.getwi.app/mcp` | `https://askwi.ai/mcp` |

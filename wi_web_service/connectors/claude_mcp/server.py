@@ -60,7 +60,7 @@ from starlette.types import Receive, Scope, Send
 from wi_common.security.gate import ExpertMatch
 from wi_common.security.service_auth import service_headers
 from wi_web_service.config import get_settings
-from wi_web_service.connectors.claude_mcp import tokens, widgets
+from wi_web_service.connectors.claude_mcp import site, tokens, widgets
 from wi_web_service.connectors.claude_mcp.consent import ConsentRoutes
 from wi_web_service.connectors.claude_mcp.persona import Need, Persona, known_fields, render_need, render_persona
 from wi_web_service.connectors.claude_mcp.provider import SCOPE, WiOAuthProvider
@@ -136,7 +136,7 @@ def with_ref(found: dict[str, Any], source: str) -> dict[str, Any]:
     load images from (widgets.resource_meta)."""
     if found.get("image_url"):
         path = urlsplit(found["image_url"]).path
-        found["image_url"] = f"{_origin(get_settings().mcp.public_url)}{path}?v={widgets.IMAGE_VERSION}"
+        found["image_url"] = f"{_origin(site.public_url())}{path}?v={widgets.IMAGE_VERSION}"
     found["book_link"] = with_query(found["link"], ref=source, book="1")
     found["link"] = with_query(found["link"], ref=source)
     if found.get("profile_link"):
@@ -198,7 +198,7 @@ def _user_id() -> uuid.UUID:
 
 def protected_resource_url(path: str = CHATGPT_PATH) -> str:
     """Where ChatGPT reads how to sign in for `path` (RFC 9728)."""
-    return f"{get_settings().mcp.public_url.rstrip('/')}/.well-known/oauth-protected-resource{path}"
+    return f"{site.public_url()}/.well-known/oauth-protected-resource{path}"
 
 
 def sign_in_needed(what: str) -> CallToolResult:
@@ -240,7 +240,7 @@ def real_expert(match: Any, source: str) -> dict[str, Any]:
     """The card for a listed expert (wi-expert ExpertMatch): their public page,
     opening the chat (?do=chat) or the call lengths (?do=book) - each asks the
     person to sign in first if they aren't."""
-    page = f"{_origin(get_settings().mcp.public_url)}/@{match.slug}"
+    page = f"{_origin(site.public_url())}/@{match.slug}"
     return {
         "found": True, "expert_id": str(match.expert_id), "intro": match.brief, "name": match.name, "first_name": match.first_name, "title": match.headline,
         "why": match.reason, "years": match.years_experience, "price": match.price,
@@ -392,7 +392,7 @@ def build_server(provider: WiOAuthProvider) -> MCPServer:
         title="Wi",
         instructions=INSTRUCTIONS,
         website_url="https://getwi.app",
-        icons=[Icon(src=f"{_origin(cfg.public_url)}{widgets.LOGO_PATH}?v={widgets.IMAGE_VERSION}", mime_type="image/png",
+        icons=[Icon(src=f"{_origin(site.public_url())}{widgets.LOGO_PATH}?v={widgets.IMAGE_VERSION}", mime_type="image/png",
                     sizes=["256x256"])],
         auth_server_provider=provider,
         auth=AuthSettings(
@@ -404,7 +404,7 @@ def build_server(provider: WiOAuthProvider) -> MCPServer:
             validate_token_resource=False,      # tokens.read checks the audience itself
         ),
     )
-    _add_cards(mcp, cfg.public_url)
+    _add_cards(mcp, site.public_url())
 
     @mcp.tool(annotations=ToolAnnotations(title="Wi", read_only_hint=True, open_world_hint=False),
               meta={**widgets.tool_meta(widgets.MENU_URI), "securitySchemes": SIGNED_IN_ONLY})
@@ -473,7 +473,7 @@ def build_server(provider: WiOAuthProvider) -> MCPServer:
     mcp.custom_route("/consent", methods=["POST"])(routes.decide)
     mcp.custom_route("/consent/code", methods=["POST"])(routes.send_code)
     mcp.custom_route("/consent/verify", methods=["POST"])(routes.verify)
-    logger.info("mcp server built", extra={"host": cfg.host})
+    logger.info("mcp server built", extra={"host": site.host()})
     return mcp
 
 
@@ -487,9 +487,10 @@ class ConnectorPaths(BaseRoute):
     app - unchanged, so its auth middleware still runs. Lets it share a host
     with the web app (beta.getwi.app/mcp: no extra custom domain)."""
 
-    def __init__(self, host: str, app: Starlette) -> None:
+    def __init__(self, host: str, app: Starlette, public_url: str | None = None) -> None:
         self.host = host
         self.app = app
+        self.public_url = public_url or f"https://{host}"
 
     def _ours(self, scope: Scope) -> bool:
         if scope.get("type") != "http":
@@ -503,12 +504,13 @@ class ConnectorPaths(BaseRoute):
         return (Match.FULL, {}) if self._ours(scope) else (Match.NONE, {})
 
     async def handle(self, scope: Scope, receive: Receive, send: Send) -> None:
-        await self.app(scope, receive, send)
+        with site.serving(self.public_url):     # issuer, tokens, links: this domain's
+            await self.app(scope, receive, send)
 
 
 def _protected_resource(_request: Request) -> JSONResponse:
     """RFC 9728 metadata for CHATGPT_PATH: sign in at Wi, the same server and scope as /mcp."""
-    return JSONResponse({"resource": f"{get_settings().mcp.public_url.rstrip('/')}{CHATGPT_PATH}",
+    return JSONResponse({"resource": f"{site.public_url()}{CHATGPT_PATH}",
                          "authorization_servers": [tokens.issuer()], "scopes_supported": [SCOPE],
                          "bearer_methods_supported": ["header"]})
 
@@ -527,18 +529,20 @@ def add_chatgpt_path(app: Starlette) -> None:
                                    endpoint=_protected_resource, methods=["GET"]))
 
 
-def build_app() -> tuple[MCPServer, Starlette]:
-    """The server and its ASGI app (stateless Streamable HTTP, JSON replies).
-    The caller must run `server.session_manager.run()` in its lifespan."""
-    server = build_server(WiOAuthProvider())
-    cfg = get_settings().mcp
-    # DNS-rebinding protection stays on: only the connector's own host is
-    # served, and browser requests only from there or Claude's and ChatGPT's sites.
-    security = TransportSecuritySettings(
-        enable_dns_rebinding_protection=True,
-        allowed_hosts=[cfg.host, f"{cfg.host}:*"],
-        allowed_origins=[cfg.public_url.rstrip("/"), "https://claude.ai", "https://claude.com", "https://chatgpt.com"],
-    )
-    app = server.streamable_http_app(stateless_http=True, json_response=True, transport_security=security)
-    add_chatgpt_path(app)
+def build_app(public_url: str | None = None) -> tuple[MCPServer, Starlette]:
+    """The server and its ASGI app for one domain (MCP_PUBLIC_URL by default; site.py),
+    stateless Streamable HTTP, JSON replies. The caller must run
+    `server.session_manager.run()` in its lifespan."""
+    with site.serving(public_url or get_settings().mcp.public_url):
+        server = build_server(WiOAuthProvider())
+        host, origin = site.host(), site.public_url()
+        # DNS-rebinding protection stays on: only this domain is served, and browser
+        # requests only from there or Claude's and ChatGPT's sites.
+        security = TransportSecuritySettings(
+            enable_dns_rebinding_protection=True,
+            allowed_hosts=[host, f"{host}:*"],
+            allowed_origins=[origin, "https://claude.ai", "https://claude.com", "https://chatgpt.com"],
+        )
+        app = server.streamable_http_app(stateless_http=True, json_response=True, transport_security=security)
+        add_chatgpt_path(app)
     return server, app

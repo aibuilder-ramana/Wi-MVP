@@ -1,8 +1,9 @@
 """Wi Web Service - Google sign-in and read-only Gmail/Calendar consent."""
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
+from typing import Any
 
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse
@@ -45,22 +46,24 @@ init_telemetry("wi-web-service")  # OpenTelemetry - export off until OTEL_EXPORT
 logger = logging.getLogger("wi_web_service")
 
 
-# The Claude connector (mcp_connector/): its own host, off unless MCP_ENABLED.
-_mcp_server = None
+# The Claude/ChatGPT connector (connectors/claude_mcp/), off unless MCP_ENABLED: one
+# server per Wi domain (beta.getwi.app and askwi.ai - claude_mcp/site.py).
+_mcp_sites: list[tuple[str, Any, Any]] = []      # (public url, server, ASGI app)
 if get_settings().mcp.enabled:
+    from wi_web_service.connectors.claude_mcp import site as mcp_site
     from wi_web_service.connectors.claude_mcp.server import build_app as build_mcp_app
 
-    _mcp_server, _mcp_app = build_mcp_app()
+    for _url in mcp_site.all_public_urls():
+        _mcp_sites.append((_url, *build_mcp_app(_url)))
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     await ensure_code_matches_database("wi-web-service")
     try:
-        if _mcp_server is None:
-            yield
-            return
-        async with _mcp_server.session_manager.run():
+        async with AsyncExitStack() as stack:
+            for _url, server, _asgi in _mcp_sites:
+                await stack.enter_async_context(server.session_manager.run())
             yield
     finally:
         await close_expert_gate_client()
@@ -152,12 +155,15 @@ app.include_router(expert_front_router)
 # front's catch-all.
 install_expert_gate(app)
 app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")
-if _mcp_server is not None:
-    # The connector's own paths on its host (MCP_PUBLIC_URL) go to it, first;
+if _mcp_sites:
+    # The connector's own paths on each of its domains go to that domain's server, first;
     # every other path there is the web app as before.
+    from urllib.parse import urlsplit
+
     from wi_web_service.connectors.claude_mcp.server import ConnectorPaths
 
-    app.router.routes.insert(0, ConnectorPaths(get_settings().mcp.host, _mcp_app))
+    for _url, _server, _asgi in _mcp_sites:
+        app.router.routes.insert(0, ConnectorPaths(urlsplit(_url).hostname or "", _asgi, _url))
 
 
 
