@@ -44,7 +44,7 @@ export function ExpertDashboard({ expert, verified }: {
           <Panel>
             <div className="relative flex items-center gap-4 pr-24">
               <Link href="/profile/edit"
-                    className="absolute right-0 top-0 inline-flex h-9 items-center rounded-lg border border-border-control bg-surface-card px-3.5 text-[13.5px] font-medium text-ink no-underline hover:bg-surface-subtle">
+                    className="absolute right-0 top-0 inline-flex h-button items-center rounded-lg border border-border-control bg-surface-card px-3.5 text-sm font-semibold text-ink no-underline hover:bg-surface-subtle">
                 Edit profile
               </Link>
               {expert.identity?.avatar_url ? (
@@ -143,11 +143,11 @@ function PublicPage({ handle }: { handle: string; first?: string }) {
       </div>
       <div className="flex gap-2">
         <button type="button" onClick={() => void copy("page")}
-                className="inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-lg bg-brand-blue px-3 text-[13.5px] font-semibold text-white hover:opacity-90">
+                className="inline-flex h-button flex-1 items-center justify-center gap-1.5 rounded-lg bg-brand-blue px-3 text-sm font-semibold text-white hover:opacity-90">
           {copied === "page" ? <><CheckIcon size={15} />Copied</> : <><LinkIcon size={15} /><span className="truncate">{page.replace(/^https?:\/\//, "")}</span></>}
         </button>
         <a href={page} target="_blank" rel="noreferrer"
-           className="inline-flex h-9 flex-1 items-center justify-center rounded-lg border border-border-control bg-surface-card px-3 text-[13.5px] font-semibold text-ink no-underline hover:bg-surface-subtle hover:text-ink">
+           className="inline-flex h-button flex-1 items-center justify-center rounded-lg border border-border-control bg-surface-card px-3 text-sm font-semibold text-ink no-underline hover:bg-surface-subtle hover:text-ink">
           View page
         </a>
       </div>
@@ -155,13 +155,13 @@ function PublicPage({ handle }: { handle: string; first?: string }) {
         <span className="mr-1 text-[12.5px] text-text-muted">Share on</span>
         {targets.map((s) => (
           <a key={s.label} href={s.href} target="_blank" rel="noopener noreferrer"
-             className="rounded-pill border border-border-subtle bg-surface-card px-3 py-1 text-[12.5px] font-medium text-ink no-underline hover:bg-surface-subtle hover:text-ink">
+             className="rounded-md border border-border-subtle bg-surface-card px-3 py-1 text-[12.5px] font-medium text-ink no-underline hover:bg-surface-subtle hover:text-ink">
             {s.label}
           </a>
         ))}
         {canShare && (
           <button type="button" onClick={shareNative}
-                  className="rounded-pill border border-border-subtle bg-surface-card px-3 py-1 text-[12.5px] font-medium text-ink hover:bg-surface-subtle">
+                  className="rounded-md border border-border-subtle bg-surface-card px-3 py-1 text-[12.5px] font-medium text-ink hover:bg-surface-subtle">
             More…
           </button>
         )}

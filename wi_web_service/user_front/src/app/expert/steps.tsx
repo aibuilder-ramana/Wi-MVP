@@ -254,8 +254,8 @@ function StepRail({ at }: { at: number }) {
 
 // Google's sign-in button style (white, a thin border, the colour "G"; Google's branding guidelines),
 // padded so it never touches its edges when it shrinks to fit on a wide screen.
-const googleButton = "inline-flex h-12 w-full items-center justify-center gap-3 rounded-xl border border-border-control bg-surface-card px-6 "
-  + "text-[15px] font-medium text-ink no-underline transition-colors hover:bg-surface-subtle hover:text-ink";
+const googleButton = "inline-flex h-button w-full items-center justify-center gap-3 rounded-lg border border-border-control bg-surface-card px-6 "
+  + "text-sm font-semibold text-ink no-underline transition-colors hover:bg-surface-subtle hover:text-ink";
 
 export const textButton = "self-center text-sm font-medium text-text-secondary underline-offset-4 hover:text-ink hover:underline";
 

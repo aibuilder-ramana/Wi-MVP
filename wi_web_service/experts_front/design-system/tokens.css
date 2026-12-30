@@ -63,11 +63,11 @@
   --radius-lg: 8px; /* Primary and secondary buttons, fee input. */
   --radius-xl: 8px; /* Cards, callouts, selection cards. */
   --radius-pill: 999px; /* Pills: tags, badges, 'Add' buttons, account chips. */
-  --size-button: 52px; /* Height of primary and secondary buttons. */
+  --size-button: 40px; /* Height of primary and secondary buttons. */
   --size-input: 50px; /* Height of text inputs. */
   --size-touch: 44px; /* Minimum touch target for icon buttons, links and chips. */
   --size-screen: 390px; /* Mobile design width; web screens are designed here first. */
-  --size-button-compact: 42px; /* Compact CTA: a button 20% shorter, for in-content actions of lower rank. Hit area extended to size-touch. */
+  --size-button-compact: 36px; /* Compact CTA: a shorter button, for in-content actions of lower rank. Hit area extended to size-touch. */
   --size-avatar-list: 48px; /* Avatar in a chat list row (the medium avatar is 44px; the list row needs a little more presence). */
   --border-emphasis: 1.5px; /* Border width of selected cards, the open editor card and filled OTP boxes. */
   --font-display: Manrope, system-ui, -apple-system, "Segoe UI", sans-serif;

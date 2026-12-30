@@ -195,7 +195,6 @@
  */
 @layer base {
   :root {
-    --size-button: 48px;
     --size-input: 44px;
     --text-overline: 500 12px/17px var(--font-sans);
   }

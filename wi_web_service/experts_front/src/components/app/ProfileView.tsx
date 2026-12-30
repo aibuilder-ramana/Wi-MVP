@@ -67,17 +67,17 @@ export function ProfileView({ data }: { data: PublicExpert }) {
         <div className="flex flex-wrap gap-2 md:flex-col md:items-stretch">
           {/* Everything on this page is changed in one place (owner, 2026-12-29: no pencils). */}
           <Link href="/profile/edit"
-                className="inline-flex h-9 items-center justify-center gap-2 rounded-md border border-border-control bg-surface-card px-4 text-sm font-medium text-ink no-underline hover:bg-surface-subtle hover:text-ink">
+                className="inline-flex h-button items-center justify-center gap-2 rounded-md border border-border-control bg-surface-card px-4 text-sm font-semibold text-ink no-underline hover:bg-surface-subtle hover:text-ink">
             <PencilIcon size={15} />Edit profile
           </Link>
           <button type="button" onClick={() => void copy()}
-                  className="inline-flex h-9 items-center justify-center gap-2 rounded-md bg-brand-blue px-4 text-sm font-medium text-white hover:bg-brand-blue-hover">
+                  className="inline-flex h-button items-center justify-center gap-2 rounded-md bg-brand-blue px-4 text-sm font-semibold text-white hover:bg-brand-blue-hover">
             {copied ? <><CheckIcon size={15} />Link copied</> : <><LinkIcon size={15} /><span className="truncate">{shown || "Copy link"}</span></>}
           </button>
           {pageHref && (
             // The public page is outside the app's pages: a plain link, a new tab.
             <a href={pageHref} target="_blank" rel="noopener noreferrer"
-               className="inline-flex h-9 items-center justify-center gap-2 rounded-md border border-border-control bg-surface-card px-4 text-sm font-medium text-ink no-underline hover:bg-surface-subtle hover:text-ink">
+               className="inline-flex h-button items-center justify-center gap-2 rounded-md border border-border-control bg-surface-card px-4 text-sm font-semibold text-ink no-underline hover:bg-surface-subtle hover:text-ink">
               <ExternalLinkIcon size={15} />View public page
             </a>
           )}

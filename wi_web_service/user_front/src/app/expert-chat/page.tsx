@@ -383,7 +383,7 @@ function ExpertChat({ chatId, expert = "", book }: {
               {closed ? (
                 <div className="mx-auto flex max-w-[680px] justify-center py-2">
                   {canBook && (
-                    <button type="button" onClick={() => setView("length")} className={cn(buttonPrimary, "rounded-pill")}>
+                    <button type="button" onClick={() => setView("length")} className={buttonPrimary}>
                       Book a consultation
                     </button>
                   )}
@@ -554,12 +554,12 @@ function NewChatIntro({ profile, href, canBook, onBook }: { profile: ExpertProfi
       </p>
       <div className="flex flex-wrap justify-center gap-2">
         {canBook && (
-          <button type="button" onClick={onBook} className={cn(buttonPrimary, "rounded-pill")}>
+          <button type="button" onClick={onBook} className={buttonPrimary}>
             Book a consultation
           </button>
         )}
         {href && (
-          <a href={href} className={cn(buttonSecondary, "rounded-pill")}>
+          <a href={href} className={buttonSecondary}>
             View profile
           </a>
         )}
@@ -602,7 +602,7 @@ function MessageRow({ message: m, first, asking, onBook, onPick }: {
         m.body && <ChatMarkdown text={m.body} className="answer text-ink" />
       )}
       {m.sender === "twin" && m.meta.offer_one_to_one && onBook && (
-        <button type="button" onClick={onBook} className={cn(buttonPrimary, "mt-1 self-start rounded-pill")}>
+        <button type="button" onClick={onBook} className={cn(buttonPrimary, "mt-1 self-start")}>
           Book a consultation
         </button>
       )}
@@ -746,7 +746,7 @@ function Pay({
             await onPaid();
             setBusy(false);
           }}
-          className={cn(buttonPrimary, "self-start rounded-pill px-6")}
+          className={cn(buttonPrimary, "self-start px-6")}
         >
           {busy ? "Booking…" : price ? `Pay ${price}` : "Book"}
         </button>
@@ -773,7 +773,7 @@ function Booked({ first, label, line, onDone }: { first: string; label: string; 
             </div>
           ))}
         </div>
-        <button type="button" onClick={onDone} className={cn(buttonPrimary, "self-start rounded-pill px-6")}>
+        <button type="button" onClick={onDone} className={cn(buttonPrimary, "self-start px-6")}>
           Back to chat with {first}
         </button>
       </div>

@@ -54,9 +54,9 @@ export function StatusPill({ status }: { status: Status }) {
   );
 }
 
-// 36px on a computer, 44px on a phone (touch); one filled blue button per view.
+// Brand button: 40px, radius 8, 600 14px; one filled button per view.
 const buttonBase =
-  "inline-flex h-11 items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-3.5 text-sm font-medium no-underline sm:h-9 disabled:cursor-default";
+  "inline-flex h-button items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-4 text-sm font-semibold no-underline disabled:cursor-default";
 export const buttonPrimary = `${buttonBase} border border-brand-blue bg-brand-blue text-white hover:border-brand-blue-hover hover:bg-brand-blue-hover hover:text-white disabled:border-disabled-fill disabled:bg-disabled-fill disabled:text-disabled-ink`;
 export const buttonSecondary = `${buttonBase} border border-border-control bg-surface-card text-ink hover:bg-surface-subtle hover:text-ink disabled:opacity-60`;
 export const buttonGhost = `${buttonBase} border border-transparent bg-transparent text-text-secondary hover:bg-surface-subtle hover:text-ink`;

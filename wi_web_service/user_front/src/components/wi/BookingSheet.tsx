@@ -132,11 +132,11 @@ export function BookingSheet({ expertId, suggestionId, firstName, headline, ques
             <p className="m-0 text-[13.5px] text-text-secondary">{first} has your note. The invite and a reminder come to you on WhatsApp.</p>
             <div className="mt-2 flex w-full gap-2">
               <Link href={expertChatHref(booked.chat_id)}
-                    className="inline-flex h-10 flex-1 items-center justify-center rounded-md border border-border-control text-sm font-medium text-ink no-underline hover:bg-surface-subtle hover:text-ink">
+                    className="inline-flex h-button flex-1 items-center justify-center rounded-md border border-border-control text-sm font-semibold text-ink no-underline hover:bg-surface-subtle hover:text-ink">
                 Message {first}
               </Link>
               <button type="button" onClick={onClose}
-                      className="inline-flex h-10 flex-1 items-center justify-center rounded-pill bg-brand-blue text-sm font-medium text-white hover:bg-brand-blue-hover">
+                      className="inline-flex h-button flex-1 items-center justify-center rounded-md bg-brand-blue text-sm font-semibold text-white hover:bg-brand-blue-hover">
                 Done
               </button>
             </div>
@@ -152,7 +152,7 @@ export function BookingSheet({ expertId, suggestionId, firstName, headline, ques
               <div className="flex flex-col items-start gap-2">
                 <p className="m-0 text-sm text-text-secondary">Couldn&apos;t load {first}&apos;s times.</p>
                 <button type="button" onClick={refresh}
-                        className="h-9 rounded-md border border-border-control px-3.5 text-sm font-medium text-ink hover:bg-surface-subtle">
+                        className="h-button rounded-md border border-border-control px-3.5 text-sm font-semibold text-ink hover:bg-surface-subtle">
                   Retry
                 </button>
               </div>
@@ -211,7 +211,7 @@ export function BookingSheet({ expertId, suggestionId, firstName, headline, ques
 
                 <p className="caption m-0 text-text-muted">No payment is taken yet: booking is free while Wi is in beta.</p>
                 <button type="button" onClick={() => void book()} disabled={!startsAt || !note.trim() || busy || loading}
-                        className="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-brand-blue text-[15px] font-semibold text-white hover:bg-brand-blue-hover disabled:opacity-50">
+                        className="inline-flex h-button items-center justify-center gap-2 rounded-md bg-brand-blue text-sm font-semibold text-white hover:bg-brand-blue-hover disabled:opacity-50">
                   {busy || loading ? <Spinner size={16} /> : startsAt ? `Book ${timeLabel(startsAt)}${offering ? ` · ${offering.price}` : ""}` : "Book"}
                 </button>
               </>

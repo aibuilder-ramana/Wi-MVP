@@ -312,9 +312,9 @@ export function ExpertPage({ id, address, data }: { id: string; address: string;
 }
 
 const primaryButton =
-  "inline-flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-brand-blue px-4 text-[15px] font-semibold text-white hover:bg-brand-blue-hover disabled:opacity-60";
+  "inline-flex h-button w-full items-center justify-center gap-2 rounded-lg bg-brand-blue px-4 text-sm font-semibold text-white hover:bg-brand-blue-hover disabled:opacity-60";
 const secondaryButton =
-  "inline-flex h-11 w-full items-center justify-center gap-2 rounded-lg border border-border-control bg-surface-card px-4 text-[15px] font-semibold text-ink hover:bg-surface-subtle disabled:opacity-60";
+  "inline-flex h-button w-auto shrink-0 lg:w-full items-center justify-center gap-2 rounded-lg border border-border-control bg-surface-card px-4 text-sm font-semibold text-ink hover:bg-surface-subtle disabled:opacity-60";
 
 function OwnNote() {
   return <p className="m-0 mb-2 text-[13px] text-text-secondary">This is your public page. Share the link so people can reach you.</p>;

@@ -181,20 +181,20 @@ export function ClarifyPanel({ questions, disabled, onSubmit, onSkip, who = "Wi"
       <footer className="flex flex-wrap items-center gap-2 border-t border-border-subtle px-4 py-2.5">
         {onSkip && (
           <button type="button" onClick={onSkip} disabled={disabled}
-                  className="h-9 rounded-pill px-3 text-[13.5px] font-medium text-text-secondary hover:bg-surface-subtle hover:text-ink disabled:opacity-60">
+                  className="h-9 rounded-md px-3 text-[13.5px] font-medium text-text-secondary hover:bg-surface-subtle hover:text-ink disabled:opacity-60">
             Just suggest
           </button>
         )}
         <span className="flex-1" />
         {at > 0 && (
           <button type="button" onClick={() => goTo(at - 1)} disabled={disabled}
-                  className="flex h-9 items-center gap-1 rounded-pill px-3 text-[13.5px] font-medium text-ink hover:bg-surface-subtle disabled:opacity-60">
+                  className="flex h-9 items-center gap-1 rounded-md px-3 text-[13.5px] font-medium text-ink hover:bg-surface-subtle disabled:opacity-60">
             <ChevronLeftIcon size={15} /> Back
           </button>
         )}
         {last && (
           <button type="button" onClick={send} disabled={disabled || answered === 0}
-                  className="h-9 rounded-pill bg-brand-blue px-4 text-[13.5px] font-medium text-white hover:bg-brand-blue-hover disabled:bg-surface-sunk disabled:text-text-muted">
+                  className="h-button rounded-md bg-brand-blue px-4 text-sm font-semibold text-white hover:bg-brand-blue-hover disabled:bg-surface-sunk disabled:text-text-muted">
             Send answers
           </button>
         )}

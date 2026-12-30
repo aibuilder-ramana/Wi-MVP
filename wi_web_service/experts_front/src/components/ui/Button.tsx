@@ -5,7 +5,7 @@ import { cn } from "./cn";
 import { Spinner } from "./Spinner";
 
 type Variant = "primary" | "secondary" | "link" | "danger";
-/** default = 52px; compact = 42px (20% shorter) for in-content CTAs of lower rank. */
+/** default = 40px; compact = 36px for in-content CTAs of lower rank. */
 type Size = "default" | "compact";
 
 type ButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "children"> & {
@@ -25,7 +25,7 @@ type ButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "children"> & {
 };
 
 const base =
-  "inline-flex items-center justify-center gap-2 font-sans text-base font-semibold leading-tight no-underline transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue";
+  "inline-flex items-center justify-center gap-2 font-sans text-sm font-semibold leading-tight no-underline transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue";
 
 // Layout and color are split so the disabled state replaces colors only.
 const layout: Record<Variant, string> = {
@@ -35,11 +35,11 @@ const layout: Record<Variant, string> = {
   link: "link-text min-h-touch self-center px-2",
 };
 
-// Compact keeps a 44px (size-touch) hit area: the ::before extends it 1px
-// above and below the 42px button.
+// Both keep a 44px (size-touch) hit area: the ::before extends the button
+// 2px (default) or 4px (compact) above and below.
 const sizes: Record<Size, string> = {
-  default: "h-button px-5",
-  compact: "relative h-button-compact px-4 before:absolute before:inset-x-0 before:-inset-y-px",
+  default: "relative h-button px-4 before:absolute before:inset-x-0 before:-inset-y-0.5",
+  compact: "relative h-button-compact px-4 before:absolute before:inset-x-0 before:-inset-y-1",
 };
 
 const colors: Record<Variant, string> = {
