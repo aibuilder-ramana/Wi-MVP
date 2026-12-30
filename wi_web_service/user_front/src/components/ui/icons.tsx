@@ -19,6 +19,7 @@ import {
   Calendar,
   Check,
   CheckCheck,
+  CircleCheck,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -29,6 +30,8 @@ import {
   Globe,
   Folder,
   GraduationCap,
+  HeartPulse,
+  House,
   IdCard,
   Info,
   Landmark,
@@ -50,6 +53,7 @@ import {
   PinOff,
   Plug,
   Plus,
+  RefreshCw,
   Scale,
   Send,
   Settings,
@@ -79,6 +83,10 @@ function wi(Icon: LucideIcon, defaults: Partial<LucideProps> = {}) {
 }
 
 export const CheckIcon = wi(Check);
+export const CircleCheckIcon = wi(CircleCheck);
+export const RefreshIcon = wi(RefreshCw);
+export const HeartPulseIcon = wi(HeartPulse);
+export const HouseIcon = wi(House);
 export const CloseIcon = wi(X);
 export const PlusIcon = wi(Plus);
 export const InfoIcon = wi(Info);

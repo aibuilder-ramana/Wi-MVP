@@ -66,6 +66,17 @@ def _sent_as(calls):
     return [json.loads(c.content)["user_id"] for c in calls if c.method == "POST"]
 
 
+@pytest.mark.parametrize(("configured", "expected"), [
+    ("+1 (202) 555-0131", "12025550131"), ("", None), ("123", None),
+    ("12025550131?text=hello", None),
+])
+def test_visitor_gets_only_the_public_whatsapp_number(client, monkeypatch, configured, expected):
+    monkeypatch.setattr(get_settings().meta_whatsapp, "display_number", configured)
+    me = client.get("/api/chat/me").json()
+    assert me["kind"] == "visitor" and not me["has_whatsapp"]
+    assert me.get("wi_whatsapp_number") == expected
+
+
 @requires_db
 def test_with_google_sign_in_off_a_visitor_still_gets_the_free_messages(live_db, client, super_root, monkeypatch):  # noqa: F811
     app = get_settings().app
@@ -83,6 +94,7 @@ def test_with_no_free_messages_a_visitor_sees_the_chat_and_signs_in_to_send(live
     monkeypatch.setattr(app, "google_signin_mode", "mock")
     monkeypatch.setattr(app, "env", "development")
     monkeypatch.setattr(app, "guest_free_messages", 0)
+    monkeypatch.setattr(get_settings().meta_whatsapp, "display_number", "")
     assert client.get("/api/chat/me").json() == {"kind": "visitor", "name": None, "free_left": 0, "has_whatsapp": False}
     assert client.get("/api/chat/messages").json() == {"messages": []}
     sent = _send(client)
@@ -98,7 +110,8 @@ def test_a_visitor_gets_ten_free_messages_by_default():
 
 
 @requires_db
-def test_a_visitor_gets_the_free_messages_then_must_sign_in(live_db, client, super_root, guests_on):  # noqa: F811
+def test_a_visitor_gets_the_free_messages_then_must_sign_in(live_db, client, super_root, guests_on, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(get_settings().meta_whatsapp, "display_number", "")
     assert client.get("/api/chat/me").json() == {"kind": "visitor", "name": None, "free_left": 10, "has_whatsapp": False}
     assert client.get("/api/chat/messages").json() == {"messages": []}
 

@@ -60,6 +60,8 @@ export type ChatMe = {
   name: string | null;
   free_left: number | null;
   has_whatsapp: boolean;
+  /** Public Wi number for the visitor landing page, when configured. */
+  wi_whatsapp_number?: string;
   /** Their Google photo, when Google gave one (owner, 2026-12-16). */
   avatar_url?: string | null;
   /** Colours the generated avatar when there is no photo. */

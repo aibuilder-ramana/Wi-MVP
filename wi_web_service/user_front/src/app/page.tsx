@@ -29,8 +29,10 @@ import { BookingSheet, timeLabel } from "@/components/wi/BookingSheet";
 import { SIGN_UP_BUTTON_ID, SignUpTerms, WhatsAppSignUp, openSignUp } from "@/components/wi/WhatsAppSignUp";
 import { EXPERT_CHATS_CHANGED, expertChatHref } from "@/lib/api/experts";
 import { isMember, useChatter } from "@/components/wi/ChatterContext";
+import { useVisitorPrompt } from "@/components/wi/visitor/useVisitorPrompt";
+import { VisitorLanding } from "@/components/wi/visitor/VisitorLanding";
 
-// The same three for visitors and members (owner, 2026-12-29).
+// Existing quick sends for returning chatters. First-time visitors get editable ideas.
 const SUGGESTIONS = [
   { text: "Explore a career", icon: null },
   { text: "Find the right person", icon: null },
@@ -154,8 +156,10 @@ export default function WiChat() {
   const readOnOpen = useRef(!cached?.loaded);
   useEffect(() => {
     if (!readOnOpen.current) return;
-    readOnOpen.current = false;
-    const first = window.setTimeout(() => void load(), 0);
+    const first = window.setTimeout(() => {
+      readOnOpen.current = false;
+      void load();
+    }, 0);
     return () => window.clearTimeout(first);
   }, [load]);
 
@@ -409,9 +413,12 @@ export default function WiChat() {
       </div>
     );
   const guest = !!me && !member;
+  const visitor = empty && me?.kind === "visitor";
+  const { visitorInput, pickIdea } = useVisitorPrompt(visitor, draft, setDraft);
 
   const composer = (
     <Composer
+      visitorInput={visitor ? visitorInput : undefined}
       draft={draft}
       setDraft={(text) => {
         setQuickPromptSelected(false);
@@ -434,7 +441,12 @@ export default function WiChat() {
   return (
     <div className="flex h-[calc(100dvh-52px)] min-h-0">
       <section aria-label="Conversation" className="relative flex min-w-0 flex-1 flex-col">
-        {empty ? (
+        {visitor ? (
+          <VisitorLanding hasDraft={!!draft.trim()} onPick={pickIdea} whatsappNumber={me.wi_whatsapp_number}>
+            {composer}
+            {askSignIn && <SignInCard />}
+          </VisitorLanding>
+        ) : empty && me ? (
           <div className="flex flex-1 flex-col items-center gap-7 overflow-y-auto px-4 pb-12 pt-14 sm:pt-20">
             <div className="flex max-w-[640px] flex-col items-center gap-3.5 text-center">
               {guest ? (
@@ -550,6 +562,7 @@ export default function WiChat() {
 
 /** The message box: big and centred on a new chat, a slim bar under a conversation. */
 function Composer({
+  visitorInput,
   draft,
   setDraft,
   onSubmit,
@@ -559,6 +572,7 @@ function Composer({
   placeholder,
   hint,
 }: {
+  visitorInput?: React.RefObject<HTMLTextAreaElement | null>;
   draft: string;
   setDraft: (text: string) => void;
   onSubmit: (event?: FormEvent) => void;
@@ -583,6 +597,7 @@ function Composer({
       </label>
       <div className="flex items-end gap-2">
         <textarea
+          ref={visitorInput}
           id="wi-message"
           rows={1}
           value={draft}
