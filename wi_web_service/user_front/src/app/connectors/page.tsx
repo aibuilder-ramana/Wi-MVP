@@ -67,7 +67,7 @@ export default function Connectors() {
                   <CalendarIcon size={15} />
                 </IconBox>
                 <div className="flex min-w-[200px] flex-1 flex-col gap-1">
-                  <span className="text-[13px] font-semibold leading-[18px]">{google?.google_email ?? "Gmail and Calendar"}</span>
+                  <span className="label">{google?.google_email ?? "Gmail and Calendar"}</span>
                   <span className="caption text-text-secondary">
                     {google?.connected
                       ? google.google_permissions?.length
@@ -107,7 +107,7 @@ export default function Connectors() {
                   <LinkIcon size={15} />
                 </IconBox>
                 <div className="flex min-w-[200px] flex-1 flex-col gap-1">
-                  <span className="text-[13px] font-semibold leading-[18px]">LinkedIn</span>
+                  <span className="label">LinkedIn</span>
                   <span className="caption break-all text-text-secondary">
                     {linkedin?.connected ? linkedin.linkedin_url : "Your public profile, so Wi knows your work."}
                   </span>
@@ -155,7 +155,7 @@ export default function Connectors() {
                       <Icon size={15} />
                     </IconBox>
                     <div className="flex flex-1 flex-col">
-                      <span className="text-[13px] font-semibold leading-[18px]">{name}</span>
+                      <span className="label">{name}</span>
                       <span className="caption text-text-muted">{what}</span>
                     </div>
                     <StatusPill status="soon" />

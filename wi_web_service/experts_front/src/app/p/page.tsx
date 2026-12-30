@@ -57,9 +57,9 @@ export default function PublicExpertPage() {
       <TopBar />
       {missing ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
-          <p className="m-0 text-[17px] font-semibold">This profile isn&apos;t available</p>
-          <p className="m-0 text-[14px] text-text-secondary">The link may be wrong, or the expert isn&apos;t taking people yet.</p>
-          <a href="/" className="mt-2 text-[14px] font-medium text-brand-blue no-underline">Go to Wi</a>
+          <p className="label m-0">This profile isn&apos;t available</p>
+          <p className="caption m-0 text-text-secondary">The link may be wrong, or the expert isn&apos;t taking people yet.</p>
+          <a href="/" className="label mt-2 text-brand-blue no-underline">Go to Wi</a>
         </div>
       ) : !data ? (
         <div className="flex flex-1 items-center justify-center"><Spinner size={24} className="text-text-muted" /></div>
@@ -76,10 +76,10 @@ function TopBar() {
       <div className="mx-auto flex h-14 w-full max-w-[1080px] items-center gap-2 px-4 sm:px-6">
         <a href="/" className="flex items-center gap-2 text-ink no-underline">
           <Logo size={22} />
-          <span className="text-[15px] font-semibold tracking-[-0.01em]">Wi</span>
+          <span className="label">Wi</span>
         </a>
         <span className="flex-1" />
-        <a href="/" className="text-[13.5px] font-medium text-text-secondary no-underline hover:text-ink">Ask Wi anything</a>
+        <a href="/" className="label text-text-secondary no-underline hover:text-ink">Ask Wi anything</a>
       </div>
     </header>
   );

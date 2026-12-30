@@ -19,15 +19,14 @@
 }
 
 .landing h1 {
-  font: 700 clamp(36px, 5vw, 54px)/1.08 var(--font-display);
+  font: var(--text-landing-title);
   letter-spacing: -0.045em;
 }
 
 .tagline {
   margin: 20px auto 36px;
   color: var(--text-secondary);
-  font-size: clamp(16px, 1.7vw, 20px);
-  line-height: 1.5;
+  font: var(--text-landing-lead);
 }
 
 /* Reserve the empty row for ideas so the input stays put while editing. */
@@ -47,8 +46,7 @@
   min-width: 0;
   max-height: 176px;
   padding: 10px 0;
-  font-size: 19px;
-  line-height: 26px;
+  font: var(--text-composer-lg);
 }
 
 .promptArea > form button[type="submit"] {
@@ -91,10 +89,9 @@
 
 .chip, .more, .indicator {
   min-height: 44px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   padding: 4px 15px;
-  font-size: 14px;
-  line-height: 1.3;
+  font: var(--text-caption);
   text-align: center;
   text-wrap: balance;
   transition: background-color 160ms, border-color 160ms, color 160ms;
@@ -152,7 +149,7 @@
 }
 
 .indicator {
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   padding-inline: 24px;
   color: var(--text-muted);
   text-decoration: none;
@@ -182,13 +179,12 @@
 
 .popover > div {
   border: 1px solid var(--border-subtle);
-  border-radius: 16px;
+  border-radius: var(--radius-xl);
   background: var(--surface-card);
   box-shadow: var(--shadow-card);
   padding: 16px 20px;
   color: var(--text-secondary);
-  font-size: 15px;
-  line-height: 1.45;
+  font: var(--text-caption);
 }
 
 .popover a {
@@ -213,7 +209,7 @@
   .tagline { margin: 16px auto 28px; }
   .promptArea { min-height: 240px; }
   .promptArea > form { padding: 8px 8px 8px 12px; }
-  .promptArea textarea { font-size: 16px; }
+  .promptArea textarea { font: var(--text-field); }
   .ideas { padding-top: 16px; }
   .chips {
     display: grid;
@@ -239,8 +235,7 @@
     width: 100%;
     flex-direction: column;
     padding: 0 3px;
-    font-size: 13px;
-    line-height: 1.35;
+    font: var(--text-meta);
     gap: 6px;
   }
   .indicator svg { width: 20px; height: 20px; }

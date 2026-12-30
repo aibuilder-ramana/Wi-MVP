@@ -46,8 +46,8 @@ export function ExpertSidebar() {
     <nav aria-label="Main" className="flex h-full w-full flex-col gap-6 px-3 py-4">
       <div className="flex items-center gap-2 px-2">
         <Logo size={22} />
-        <span className="text-[15px] font-semibold tracking-[-0.01em] text-ink">Wi</span>
-        {isExpert && <span className="rounded-pill bg-surface-card px-2 py-0.5 text-[11.5px] font-medium text-text-secondary ring-1 ring-border-subtle">Expert</span>}
+        <span className="label text-ink">Wi</span>
+        {isExpert && <span className="tag rounded-pill bg-surface-card px-2 py-0.5 text-text-secondary ring-1 ring-border-subtle">Expert</span>}
       </div>
 
       <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
@@ -57,10 +57,10 @@ export function ExpertSidebar() {
           if (item.soon) {
             return (
               <li key={item.id}>
-                <span aria-disabled="true" className="flex h-10 items-center gap-2.5 rounded-lg px-2.5 text-[14px] text-text-muted">
+                <span aria-disabled="true" className="caption flex h-10 items-center gap-2.5 rounded-lg px-2.5 text-text-muted">
                   <span className="flex size-[18px] items-center justify-center opacity-60 [&_svg]:size-[18px]">{item.icon}</span>
                   <span className="flex-1">{item.label}</span>
-                  <span className="rounded-pill bg-surface-card px-2 py-0.5 text-[11px] font-medium text-text-secondary ring-1 ring-border-subtle">Coming soon</span>
+                  <span className="tag rounded-pill bg-surface-card px-2 py-0.5 text-text-secondary ring-1 ring-border-subtle">Coming soon</span>
                 </span>
               </li>
             );
@@ -68,13 +68,13 @@ export function ExpertSidebar() {
           return (
             <li key={item.id}>
               <Link href={item.href} aria-current={active ? "page" : undefined}
-                    className={cn("flex h-10 items-center gap-2.5 rounded-lg px-2.5 text-[14px] no-underline transition-colors",
+                    className={cn("caption flex h-10 items-center gap-2.5 rounded-lg px-2.5 no-underline transition-colors",
                                   active ? "bg-surface-card font-medium text-ink shadow-sm ring-1 ring-border-subtle"
                                     : "text-text-secondary hover:bg-surface-card/70 hover:text-ink")}>
                 <span className="flex size-[18px] items-center justify-center [&_svg]:size-[18px]">{item.icon}</span>
                 <span className="flex-1">{item.label}</span>
                 {!!item.badge && (
-                  <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-pill bg-brand-blue px-1.5 text-[11px] font-semibold text-white"
+                  <span className="tag inline-flex h-5 min-w-5 items-center justify-center rounded-pill bg-brand-blue px-1.5 text-white"
                         aria-label={item.badgeLabel ?? String(item.badge)}>
                     {item.badge}
                   </span>
@@ -90,7 +90,7 @@ export function ExpertSidebar() {
       {/* Settings (with Terms and privacy) when it isn't one of the tabs: above the account. */}
       {isExpert && !items.some((item) => item.id === "settings") && (
         <Link href="/settings" aria-current={pathname === "/settings" ? "page" : undefined}
-              className={cn("-mb-4 flex h-10 items-center gap-2.5 rounded-lg px-2.5 text-[14px] no-underline transition-colors",
+              className={cn("caption -mb-4 flex h-10 items-center gap-2.5 rounded-lg px-2.5 no-underline transition-colors",
                             pathname === "/settings" ? "bg-surface-card font-medium text-ink shadow-sm ring-1 ring-border-subtle"
                               : "text-text-secondary hover:bg-surface-card/70 hover:text-ink")}>
           <span className="flex size-[18px] items-center justify-center [&_svg]:size-[18px]"><SettingsIcon /></span>

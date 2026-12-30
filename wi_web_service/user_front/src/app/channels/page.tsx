@@ -139,7 +139,7 @@ export default function Channels() {
               <MessageCircleIcon size={15} />
             </IconBox>
             <div className="flex flex-1 flex-col">
-              <span className="text-[13px] font-semibold leading-[18px]">WhatsApp</span>
+              <span className="label">WhatsApp</span>
               <span className="caption text-text-secondary">{masked(workspace?.phone_number ?? null)}</span>
             </div>
             <StatusPill status={workspace?.phone_number ? "connected" : "off"} />
@@ -170,7 +170,7 @@ export default function Channels() {
               <MonitorIcon size={15} />
             </IconBox>
             <div className="flex flex-1 flex-col">
-              <span className="text-[13px] font-semibold leading-[18px]">Wi on the web</span>
+              <span className="label">Wi on the web</span>
               <span className="caption text-text-secondary">This website</span>
             </div>
             <StatusPill status="active" />
@@ -184,7 +184,7 @@ export default function Channels() {
               <SparkleIcon size={15} />
             </IconBox>
             <div className="flex flex-1 flex-col">
-              <span className="text-[13px] font-semibold leading-[18px]">Claude</span>
+              <span className="label">Claude</span>
               <span className="caption text-text-secondary">Connector</span>
             </div>
           </div>
@@ -200,7 +200,7 @@ export default function Channels() {
               <LinkIcon size={15} />
             </IconBox>
             <div className="flex flex-1 flex-col">
-              <span className="text-[13px] font-semibold leading-[18px]">ChatGPT</span>
+              <span className="label">ChatGPT</span>
               <span className="caption text-text-secondary">App</span>
             </div>
           </div>
@@ -214,7 +214,7 @@ export default function Channels() {
               <SmartphoneIcon size={15} />
             </IconBox>
             <div className="flex flex-1 flex-col">
-              <span className="text-[13px] font-semibold leading-[18px]">Wi app</span>
+              <span className="label">Wi app</span>
               <span className="caption text-text-secondary">iPhone and Android</span>
             </div>
             <StatusPill status="soon" />

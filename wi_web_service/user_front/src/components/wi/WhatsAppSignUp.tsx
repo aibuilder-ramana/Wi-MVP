@@ -245,7 +245,7 @@ export function SignUpDialog() {
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 backdrop-blur-[2px] sm:items-center sm:p-4"
          onClick={() => setOpen(false)}>
       <div ref={dialog} role="dialog" aria-modal="true" aria-labelledby="wi-signup-title" onClick={(e) => e.stopPropagation()}
-           className="relative flex w-full max-w-[400px] flex-col gap-5 rounded-t-3xl bg-surface-card px-6 pb-6 pt-7 shadow-card sm:rounded-3xl sm:px-7">
+           className="relative flex w-full max-w-[400px] flex-col gap-5 rounded-t-xl bg-surface-card px-6 pb-6 pt-7 shadow-card sm:rounded-3xl sm:px-7">
         <button type="button" aria-label="Close" onClick={() => setOpen(false)}
                 className="absolute right-3.5 top-3.5 flex size-8 items-center justify-center rounded-full text-text-muted hover:bg-surface-subtle hover:text-ink">
           <CloseIcon size={16} />

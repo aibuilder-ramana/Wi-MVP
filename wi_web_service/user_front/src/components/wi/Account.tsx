@@ -33,7 +33,7 @@ export function ViewSwitch({ active }: { active: "user" | "expert" }) {
   const on = "rounded-pill bg-surface-card py-1.5 text-ink no-underline shadow-sm";
   const off = "rounded-pill py-1.5 text-text-secondary no-underline hover:text-ink";
   return (
-    <div role="group" aria-label="Switch view" className="grid grid-cols-2 rounded-pill bg-surface-sunk p-0.5 text-center text-[13px] font-medium">
+    <div role="group" aria-label="Switch view" className="label grid grid-cols-2 rounded-pill bg-surface-sunk p-0.5 text-center">
       {active === "user" ? <span aria-current="page" className={on}>User</span> : <Link href="/" className={off}>User</Link>}
       {/* The expert app is another app: a full load. */}
       {active === "expert" ? <span aria-current="page" className={on}>Expert</span> : <a href="/experts/me" className={off}>Expert</a>}
@@ -48,7 +48,7 @@ export function AccountChip({ person, collapsed = false, onSignOut }: {
     <div className={cn("flex items-center gap-2.5 rounded-md",
                        collapsed ? "flex-col" : "h-11 border border-border-subtle bg-surface-card pl-2 pr-0.5")}>
       <span title={collapsed ? person?.name || "You" : undefined}><PersonAvatar person={person} size={24} /></span>
-      {!collapsed && <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-ink">{person?.name || "You"}</span>}
+      {!collapsed && <span className="label min-w-0 flex-1 truncate text-ink">{person?.name || "You"}</span>}
       <button type="button" aria-label="Sign out" title="Sign out" onClick={onSignOut}
               className="flex size-9 items-center justify-center rounded-md text-text-secondary hover:bg-surface-sunk hover:text-ink">
         <LogOutIcon size={15} />

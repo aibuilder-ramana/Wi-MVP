@@ -17,7 +17,7 @@ export function DemoBanner() {
     window.location.assign("/experts/demo-inbox");
   };
   return (
-    <div role="status" className="flex items-center gap-3 bg-ink px-4 py-2 text-[13px] text-surface-card">
+    <div role="status" className="caption flex items-center gap-3 bg-ink px-4 py-2 text-surface-card">
       <span className="min-w-0 flex-1 truncate">
         Viewing as <strong className="font-semibold">{acting.name}</strong> · demo expert
       </span>

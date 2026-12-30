@@ -119,7 +119,7 @@ export default function Circle() {
               >
                 <Initial letter={row.initial} color={colorOf(row.circle)} />
                 <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="text-[15px] font-semibold text-ink">{row.name}</span>
+                  <span className="label text-ink">{row.name}</span>
                   <span className="caption truncate text-text-secondary">
                     {row.circle_label} · {row.line}
                   </span>
@@ -167,7 +167,7 @@ export default function Circle() {
                     >
                       <span className="flex items-center gap-2">
                         <span className="size-2.5 rounded-pill" style={{ background: c.color }} aria-hidden="true" />
-                        <span className="text-[15px] font-semibold text-ink">{c.label}</span>
+                        <span className="label text-ink">{c.label}</span>
                         <span className="caption ml-auto text-text-muted">{c.count}</span>
                       </span>
                       <span className="caption text-text-secondary">{c.top_topics.length ? c.top_topics.join(", ") : "No strong topics yet"}</span>
@@ -202,7 +202,7 @@ export default function Circle() {
                 >
                   <Initial letter={p.initial} color={colorOf(p.circle)} />
                   <span className="flex min-w-0 flex-1 flex-col">
-                    <span className="flex items-center gap-2 text-[15px] font-semibold text-ink">
+                    <span className="label flex items-center gap-2 text-ink">
                       {p.name}
                       {p.on_wi && <span className="tag rounded-pill bg-ai-tint px-2 py-0.5 text-ai-ink">On Wi</span>}
                     </span>
@@ -296,7 +296,7 @@ function PersonPanel({ id, onClose, onOpen }: { id: string; onClose: () => void;
             {person.topics.map((t) => (
               <div key={t.topic_id} className={cn("flex flex-col gap-1.5 rounded-xl border p-3.5", t.disputed ? "border-border-subtle opacity-70" : "border-border-subtle")}>
                 <div className="flex items-center gap-2">
-                  <span className="text-[13px] font-semibold leading-[18px]">{t.topic}</span>
+                  <span className="label">{t.topic}</span>
                   <span className="tag rounded-pill bg-tint-blue px-2 py-0.5 text-text-chip">{t.kind}</span>
                   {t.score !== null && <span className="caption ml-auto text-text-muted">{t.score}</span>}
                 </div>

@@ -30,13 +30,13 @@ export default function DemoInboxPage() {
   return (
     <div className="flex min-h-dvh w-full flex-col items-center bg-surface-page px-4 py-10 text-ink sm:py-16">
       <div className="flex w-full max-w-[560px] flex-col gap-6">
-        <a href="/" className="flex items-center gap-1.5 self-start text-[13.5px] font-medium text-text-secondary no-underline hover:text-ink">
+        <a href="/" className="label flex items-center gap-1.5 self-start text-text-secondary no-underline hover:text-ink">
           <ArrowLeftIcon size={16} />Back to Wi
         </a>
         <div className="flex flex-col gap-2">
           <Logo size={28} />
-          <h1 className="m-0 text-[26px] font-semibold tracking-[-0.02em]">Demo expert inbox</h1>
-          <p className="m-0 text-[15px] leading-6 text-text-secondary">
+          <h1 className="h1 m-0">Demo expert inbox</h1>
+          <p className="body m-0 text-text-secondary">
             Open the expert app as one of the demo experts to see the chats people start with them and answer
             them. Your own chats in the Wi app stay yours.
           </p>
@@ -45,25 +45,25 @@ export default function DemoInboxPage() {
         {inbox === undefined ? (
           <div className="flex justify-center py-10"><Spinner size={22} className="text-text-muted" /></div>
         ) : inbox === null || inbox.experts.length === 0 ? (
-          <p className="m-0 rounded-xl border border-border-subtle bg-surface-card p-5 text-[14px] text-text-secondary">
+          <p className="caption m-0 rounded-xl border border-border-subtle bg-surface-card p-5 text-text-secondary">
             Nothing to open here.
           </p>
         ) : (
-          <ul className="m-0 flex list-none flex-col overflow-hidden rounded-2xl border border-border-subtle bg-surface-card p-0">
+          <ul className="m-0 flex list-none flex-col overflow-hidden rounded-xl border border-border-subtle bg-surface-card p-0">
             {inbox.experts.map((e, i) => {
               const now = inbox.acting === e.id;
               return (
                 <li key={e.id} className={i > 0 ? "border-t border-border-subtle" : undefined}>
                   <div className="flex items-center gap-3 px-4 py-3.5">
-                    <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-surface-sunk text-[13px] font-semibold text-text-secondary">
+                    <span className="label flex size-10 shrink-0 items-center justify-center rounded-full bg-surface-sunk text-text-secondary">
                       {e.name.split(/\s+/).map((w) => w[0]).slice(0, 2).join("")}
                     </span>
                     <span className="flex min-w-0 flex-1 flex-col">
-                      <span className="truncate text-[15px] font-medium">{e.name}</span>
-                      {now && <span className="flex items-center gap-1 text-[12.5px] text-success-ink"><CheckIcon size={12} />Open now</span>}
+                      <span className="label truncate">{e.name}</span>
+                      {now && <span className="caption flex items-center gap-1 text-success-ink"><CheckIcon size={12} />Open now</span>}
                     </span>
                     <button type="button" disabled={busy !== null} onClick={() => void open(e.id)}
-                            className="inline-flex h-9 items-center rounded-lg bg-brand-blue px-3.5 text-[13.5px] font-semibold text-white hover:opacity-90 disabled:opacity-60">
+                            className="label inline-flex h-9 items-center rounded-lg bg-brand-blue px-3.5 text-white hover:opacity-90 disabled:opacity-60">
                       {busy === e.id ? <Spinner size={14} /> : now ? "Go to inbox" : "Open inbox"}
                     </button>
                   </div>
@@ -75,7 +75,7 @@ export default function DemoInboxPage() {
 
         {inbox?.acting && (
           <button type="button" disabled={busy !== null} onClick={() => void open(null)}
-                  className="self-start text-[14px] font-medium text-text-secondary underline-offset-4 hover:text-ink hover:underline">
+                  className="label self-start text-text-secondary underline-offset-4 hover:text-ink hover:underline">
             Stop viewing as a demo expert
           </button>
         )}

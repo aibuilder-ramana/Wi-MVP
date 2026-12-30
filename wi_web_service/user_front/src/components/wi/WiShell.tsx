@@ -247,7 +247,7 @@ function Menu({
                     onClick={onNavigate}
                     className="flex h-10 items-center gap-2.5 rounded-md px-2 text-sm text-text-secondary no-underline hover:bg-surface-sunk hover:text-ink lg:h-8"
                   >
-                    <span className="flex size-5 shrink-0 items-center justify-center rounded-pill bg-surface-sunk text-[9.5px] font-semibold text-text-secondary">
+                    <span className="tag flex size-5 shrink-0 items-center justify-center rounded-pill bg-surface-sunk text-text-secondary">
                       {e.avatar.initials}
                     </span>
                     <span className="min-w-0 flex-1 truncate">{e.title}</span>
@@ -334,7 +334,7 @@ function SignInBox({ collapsed, freeLeft }: { collapsed: boolean; freeLeft: numb
 /** User | Expert: the expert app (/experts) is another app, so Expert is a full page load. */
 function ViewSwitch() {
   return (
-    <div role="group" aria-label="Switch view" className="mr-1.5 inline-flex shrink-0 rounded-pill bg-surface-subtle p-0.5 text-[13px] font-medium lg:mr-0">
+    <div role="group" aria-label="Switch view" className="label mr-1.5 inline-flex shrink-0 rounded-pill bg-surface-subtle p-0.5 lg:mr-0">
       <span aria-current="page" className="rounded-pill bg-brand-blue px-3.5 py-1.5 text-white shadow-sm">User</span>
       <a href="/experts/me" className="rounded-pill px-3.5 py-1.5 text-text-secondary no-underline hover:text-ink">Expert</a>
     </div>
@@ -392,7 +392,7 @@ function Frame({ children }: { children: ReactNode }) {
           {custom ? (
             <div className="flex min-w-0 flex-1 items-center gap-2.5">
               {custom.initials && (
-                <span className="flex size-[26px] shrink-0 items-center justify-center rounded-pill bg-surface-sunk text-[11px] font-semibold text-text-secondary">
+                <span className="tag flex size-[26px] shrink-0 items-center justify-center rounded-pill bg-surface-sunk text-text-secondary">
                   {custom.initials}
                 </span>
               )}
@@ -401,7 +401,7 @@ function Frame({ children }: { children: ReactNode }) {
                   <a href={custom.href} title="View profile" className="text-ink no-underline hover:underline">{custom.title}</a>
                 ) : custom.title}
               </h1>
-              {custom.subtitle && <span className="hidden truncate text-[13px] text-text-muted sm:inline">{custom.subtitle}</span>}
+              {custom.subtitle && <span className="caption hidden truncate text-text-muted sm:inline">{custom.subtitle}</span>}
               {custom.pill && (
                 <span className="tag inline-flex h-[22px] shrink-0 items-center rounded-pill bg-surface-subtle px-2 text-text-secondary">{custom.pill}</span>
               )}
