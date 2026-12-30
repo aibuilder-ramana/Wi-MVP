@@ -129,6 +129,18 @@ def _public_url(expert: Expert) -> str | None:
     return None
 
 
+def _page_photo(expert: Expert, url: str | None) -> bool:
+    """The photo the expert uploaded, else the picture of the Google account they
+    connected on their profile (owner, 2026-12-31: "when the expert connects their
+    Google account, show its icon"). Never the picture of the Wi account they signed
+    in with, which may be another person's (owner, 2026-12-19). Else the initials."""
+    if not url:
+        return False
+    if url.startswith(f"/api/public/experts/{expert.id}/photo"):
+        return True
+    return bool(expert.google_sub) and url == expert.avatar_url and url.startswith("https://")
+
+
 @router.get("/api/public/experts/{expert_id}", response_model=PublicExpertOut)
 async def public_expert(expert_id: str) -> PublicExpertOut:
     async with db_manager.session() as session:
@@ -137,9 +149,7 @@ async def public_expert(expert_id: str) -> PublicExpertOut:
             fail(404, "expert_not_found")
         assert expert is not None  # noqa: S101 - narrowed by _public  # nosec B101
         profile = await profile_of(session, expert)
-        # Only a photo the expert uploaded; never the Google sign-in picture, which may be
-        # missing, a letter, or another account's (owner, 2026-12-19). Else the initials.
-        if not (profile.avatar.url or "").startswith(f"/api/public/experts/{expert.id}/photo"):
+        if not _page_photo(expert, profile.avatar.url):
             profile = profile.model_copy(update={"avatar": profile.avatar.model_copy(update={"url": None})})
         minutes = min((o.duration_minutes for o in profile.offerings), default=DEFAULT_MINUTES)
         availability = await session.get(ExpertAvailability, expert.id)
