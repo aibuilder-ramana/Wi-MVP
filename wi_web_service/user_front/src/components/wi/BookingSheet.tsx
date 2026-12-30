@@ -116,7 +116,7 @@ export function BookingSheet({ expertId, suggestionId, firstName, headline, ques
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 backdrop-blur-[2px] sm:items-center sm:p-4"
          onClick={() => !busy && onClose()}>
       <div ref={dialog} role="dialog" aria-modal="true" aria-labelledby="wi-book-title" onClick={(e) => e.stopPropagation()}
-           className="relative flex max-h-[92dvh] w-full max-w-[460px] flex-col gap-5 overflow-y-auto rounded-t-3xl bg-surface-card px-6 pb-6 pt-6 shadow-card sm:rounded-3xl">
+           className="relative flex max-h-[92dvh] w-full max-w-[460px] flex-col gap-5 overflow-y-auto rounded-t-xl bg-surface-card px-6 pb-6 pt-6 shadow-card sm:rounded-3xl">
         <button type="button" aria-label="Close" onClick={onClose} disabled={busy}
                 className="absolute right-3.5 top-3.5 flex size-8 items-center justify-center rounded-full text-text-muted hover:bg-surface-subtle hover:text-ink">
           <CloseIcon size={16} />
@@ -127,9 +127,9 @@ export function BookingSheet({ expertId, suggestionId, firstName, headline, ques
             <span className="flex size-11 items-center justify-center rounded-full bg-success-tint text-success">
               <CheckIcon size={22} />
             </span>
-            <h2 id="wi-book-title" className="m-0 text-[20px] font-semibold leading-7 text-ink">Booked with {first}</h2>
-            <p className="m-0 text-[15px] text-ink">{timeLabel(booked.starts_at)} · {booked.duration_minutes} min, on video</p>
-            <p className="m-0 text-[13.5px] text-text-secondary">{first} has your note. The invite and a reminder come to you on WhatsApp.</p>
+            <h2 id="wi-book-title" className="h2 m-0 text-ink">Booked with {first}</h2>
+            <p className="body m-0 text-ink">{timeLabel(booked.starts_at)} · {booked.duration_minutes} min, on video</p>
+            <p className="caption m-0 text-text-secondary">{first} has your note. The invite and a reminder come to you on WhatsApp.</p>
             <div className="mt-2 flex w-full gap-2">
               <Link href={expertChatHref(booked.chat_id)}
                     className="wi-btn wi-btn--secondary flex-1">
@@ -144,8 +144,8 @@ export function BookingSheet({ expertId, suggestionId, firstName, headline, ques
         ) : (
           <>
             <div className="flex flex-col gap-1 pr-8">
-              <h2 id="wi-book-title" className="m-0 text-[20px] font-semibold leading-7 text-ink">Book a consultation with {first}</h2>
-              {headline && <p className="m-0 text-[13.5px] text-text-secondary">{headline}</p>}
+              <h2 id="wi-book-title" className="h2 m-0 text-ink">Book a consultation with {first}</h2>
+              {headline && <p className="caption m-0 text-text-secondary">{headline}</p>}
             </div>
 
             {failed && !loading ? (
@@ -168,7 +168,7 @@ export function BookingSheet({ expertId, suggestionId, firstName, headline, ques
                                 setMinutes(o.duration_minutes);
                                 setStartsAt(expert.open_times_by_length[String(o.duration_minutes)]?.[0]?.starts_at ?? null);
                               }}
-                              className={cn("h-9 rounded-pill border px-3.5 text-[13.5px] font-medium",
+                              className={cn("label h-9 rounded-pill border px-3.5",
                                 o.duration_minutes === minutes ? "border-brand-blue bg-brand-blue-subtle text-brand-blue" : "border-border-control text-ink hover:bg-surface-subtle")}>
                         {o.duration_minutes} min · {o.price}
                       </button>
@@ -181,12 +181,12 @@ export function BookingSheet({ expertId, suggestionId, firstName, headline, ques
                   <div className="flex justify-center py-5"><Spinner size={18} className="text-text-muted" /></div>
                 ) : times.length ? (
                   <div className="flex flex-col gap-2">
-                    <span className="text-[13px] font-medium text-text-secondary">Next open times, your time ({zoneName()})</span>
+                    <span className="label text-text-secondary">Next open times, your time ({zoneName()})</span>
                     <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Time">
                       {times.map((t) => (
                         <button key={t.starts_at} type="button" role="radio" aria-checked={t.starts_at === startsAt}
                                 onClick={() => setStartsAt(t.starts_at)}
-                                className={cn("h-10 rounded-pill border px-4 text-[14px]",
+                                className={cn("caption h-10 rounded-pill border px-4",
                                   t.starts_at === startsAt ? "border-brand-blue bg-brand-blue-subtle font-medium text-brand-blue" : "border-transparent bg-surface-subtle text-ink hover:bg-surface-sunk")}>
                           {timeLabel(t.starts_at)}
                         </button>
@@ -201,13 +201,13 @@ export function BookingSheet({ expertId, suggestionId, firstName, headline, ques
                 )}
 
                 <label className="flex flex-col gap-1.5">
-                  <span className="text-[13px] font-medium text-text-secondary">Note for {first}</span>
+                  <span className="label text-text-secondary">Note for {first}</span>
                   <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={4} maxLength={4000}
                             className="resize-none rounded-md border border-border-control bg-surface-card px-3.5 py-2.5 text-base leading-5 text-ink outline-none focus:border-brand-blue" />
                   <span className="caption text-text-muted">{first} sees this note with your booking, to prepare.</span>
                 </label>
 
-                {notice && <p role="alert" className="m-0 text-[13.5px] text-danger-text">{notice}</p>}
+                {notice && <p role="alert" className="caption m-0 text-danger-text">{notice}</p>}
 
                 <p className="caption m-0 text-text-muted">No payment is taken yet: booking is free while Wi is in beta.</p>
                 <button type="button" onClick={() => void book()} disabled={!startsAt || !note.trim() || busy || loading}

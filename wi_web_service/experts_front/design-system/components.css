@@ -68,3 +68,12 @@
 .wi-field input { font: inherit; outline: none; }
 /* A multi-line field: as tall as its rows. */
 .wi-field--area { height: auto; padding-block: var(--space-3); }
+
+/* ---- Composer ------------------------------------------------------------ */
+/* The box a message is written in (both apps). The text area inside draws no border of its own. */
+.wi-composer {
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-xl);
+  background: var(--surface-card);
+}
+.wi-composer:focus-within { border-color: var(--text-muted); }

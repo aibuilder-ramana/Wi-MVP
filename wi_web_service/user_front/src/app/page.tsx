@@ -391,7 +391,7 @@ export default function WiChat() {
                 disabled={m.used || sending}
                 onClick={() => tap(m, b)}
                 className={cn(
-                  "flex min-h-10 flex-col justify-center text-left text-[13.5px] font-medium text-ink disabled:cursor-default disabled:text-disabled-ink sm:min-h-8",
+                  "label flex min-h-10 flex-col justify-center text-left text-ink disabled:cursor-default disabled:text-disabled-ink sm:min-h-8",
                   b.description
                     ? "items-start rounded-md border border-border-control bg-surface-card px-3.5 py-2 hover:bg-surface-subtle disabled:hover:bg-surface-card"
                     : "items-center rounded-pill bg-surface-subtle px-3.5 hover:bg-surface-sunk disabled:hover:bg-surface-subtle",
@@ -588,7 +588,7 @@ function Composer({
     <form
       onSubmit={onSubmit}
       className={cn(
-        "flex flex-col gap-1 rounded-[28px] border border-border-control bg-surface-card py-2.5 pl-5 pr-2.5 focus-within:border-text-muted",
+        "wi-composer flex flex-col gap-1 py-2.5 pl-5 pr-2.5",
         big && "shadow-card",
       )}
     >
@@ -630,10 +630,10 @@ function SendButton({ disabled }: { disabled: boolean }) {
 /** Out of free messages (or straight away when there are none): sign up with WhatsApp here; the message waits in the box. */
 function SignInCard() {
   return (
-    <div className="flex w-full max-w-[440px] flex-col gap-4 self-center rounded-2xl border border-border-subtle bg-surface-card px-6 pb-5 pt-6 shadow-card">
+    <div className="flex w-full max-w-[440px] flex-col gap-4 self-center rounded-xl border border-border-subtle bg-surface-card px-6 pb-5 pt-6 shadow-card">
       <div className="flex flex-col gap-1">
-        <h2 className="m-0 text-[17px] font-semibold leading-6 text-ink">Continue with WhatsApp</h2>
-        <p className="m-0 text-[13.5px] leading-5 text-text-secondary">
+        <h2 className="label m-0 text-ink">Continue with WhatsApp</h2>
+        <p className="caption m-0 text-text-secondary">
           Sign up or sign in to keep chatting. It&apos;s free, and your conversation so far is kept.
         </p>
       </div>
@@ -668,7 +668,7 @@ function Reveal({ text, onDone }: { text: string; onDone: () => void }) {
 /** While Wi works on an answer: three soft dots, as in ChatGPT. */
 function Thinking({ label = "Thinking" }: { label?: string }) {
   return (
-    <div aria-live="polite" className="flex items-center gap-2 text-[13px] text-text-muted">
+    <div aria-live="polite" className="caption flex items-center gap-2 text-text-muted">
       <span className="thinking" aria-hidden="true">
         <i />
         <i />
@@ -719,24 +719,24 @@ function ExpertMatch({ card, member, question }: { card: ExpertCard; member: boo
           {card.initials}
         </span>
         <div className="flex min-w-0 flex-col">
-          <span className="text-[15px] font-semibold leading-[22px]">{card.name}</span>
-          {card.headline && <span className="truncate text-[13px] text-text-secondary">{card.headline}</span>}
+          <span className="label">{card.name}</span>
+          {card.headline && <span className="caption truncate text-text-secondary">{card.headline}</span>}
         </div>
       </div>
       {card.reason && (
-        <p className="m-0 text-[15px] leading-[22px]">
+        <p className="body m-0">
           <span className="text-text-muted">Why for you:</span> {card.reason}
         </p>
       )}
       {card.price && !booked && (
-        <div className="flex items-center gap-1.5 text-[13px] text-text-secondary">
+        <div className="caption flex items-center gap-1.5 text-text-secondary">
           <span className="font-medium text-ink">{card.price}</span>
           {card.duration_minutes && <span>{card.duration_minutes} min</span>}
         </div>
       )}
       {booked ? (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2 pt-0.5">
-          <span className="inline-flex items-center gap-1.5 text-[14px] font-medium text-success">
+          <span className="label inline-flex items-center gap-1.5 text-success">
             <CheckIcon size={15} />Booked {booked.label}
           </span>
           <Link href={expertChatHref(booked.chatId)} className="text-sm font-medium text-brand-blue">Message {card.first_name}</Link>

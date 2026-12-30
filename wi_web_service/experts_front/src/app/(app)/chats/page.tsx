@@ -488,11 +488,11 @@ function OpenChat({ chatId, onClose }: { chatId: string | null; onClose: () => v
   if (!chatId) {
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-3 bg-surface-page text-center">
-        <span className="flex size-14 items-center justify-center rounded-2xl border border-border-subtle bg-surface-card text-text-secondary shadow-card [&_svg]:size-6">
+        <span className="flex size-14 items-center justify-center rounded-xl border border-border-subtle bg-surface-card text-text-secondary shadow-card [&_svg]:size-6">
           <MessageCircleIcon />
         </span>
-        <h2 className="m-0 text-[17px] font-semibold text-ink">Select a chat</h2>
-        <p className="m-0 max-w-[280px] text-[14px] leading-5 text-text-secondary">
+        <h2 className="label m-0 text-ink">Select a chat</h2>
+        <p className="caption m-0 max-w-[280px] text-text-secondary">
           Pick a conversation on the left to read it and reply.
         </p>
       </div>

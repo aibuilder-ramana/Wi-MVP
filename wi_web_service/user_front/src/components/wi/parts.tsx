@@ -6,7 +6,7 @@ import { cn } from "@/components/ui";
 export function WiPage({ intro, children }: { intro?: string; children: ReactNode }) {
   return (
     <div className="flex w-full max-w-[680px] flex-col gap-6 px-4 py-6 sm:px-8 sm:py-7">
-      {intro && <p className="m-0 text-[13px] leading-[18px] text-text-secondary">{intro}</p>}
+      {intro && <p className="caption m-0 text-text-secondary">{intro}</p>}
       {children}
     </div>
   );
@@ -23,7 +23,7 @@ export function Card({ children, className }: { children: ReactNode; className?:
 
 export function IconBox({ children }: { children: ReactNode }) {
   return (
-    <span className="flex size-7 shrink-0 items-center justify-center rounded-[7px] bg-surface-sunk text-text-secondary">{children}</span>
+    <span className="flex size-7 shrink-0 items-center justify-center rounded-sm bg-surface-sunk text-text-secondary">{children}</span>
   );
 }
 
@@ -31,8 +31,8 @@ export function IconBox({ children }: { children: ReactNode }) {
 export function Row({ label, children, action }: { label: ReactNode; children?: ReactNode; action?: ReactNode }) {
   return (
     <div className="flex min-h-14 flex-wrap items-center gap-x-4 gap-y-1.5 border-b border-border-subtle py-2.5">
-      <span className="w-[150px] shrink-0 text-[13px] leading-[18px] text-text-secondary">{label}</span>
-      <span className="flex min-w-0 flex-1 flex-col text-[13px] leading-[18px] text-ink">{children}</span>
+      <span className="caption w-[150px] shrink-0 text-text-secondary">{label}</span>
+      <span className="caption flex min-w-0 flex-1 flex-col text-ink">{children}</span>
       {action}
     </div>
   );

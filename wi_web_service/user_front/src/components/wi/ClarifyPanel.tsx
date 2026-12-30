@@ -51,12 +51,12 @@ export function AskedLine({ questions, waiting, who = "Wi" }: { questions: Quest
   return (
     <div className="flex max-w-[560px] flex-col gap-2">
       <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open}
-              className="flex items-center gap-1.5 self-start rounded-md text-left text-[15px] leading-6 text-ink hover:text-text-secondary">
+              className="body flex items-center gap-1.5 self-start rounded-md text-left text-ink hover:text-text-secondary">
         {waiting ? `Tell ${who} a little more to tailor the answer — answer below.` : `${who} asked ${count}.`}
         <ChevronDownIcon size={15} className={cn("shrink-0 text-text-muted transition-transform", open && "rotate-180")} />
       </button>
       {open && (
-        <ol className="m-0 flex flex-col gap-1 pl-5 text-[14px] leading-[21px] text-text-secondary">
+        <ol className="caption m-0 flex flex-col gap-1 pl-5 text-text-secondary">
           {questions.map((q) => <li key={q.ask}>{q.ask}</li>)}
         </ol>
       )}
@@ -105,7 +105,7 @@ export function ClarifyPanel({ questions, disabled, onSubmit, onSkip, who = "Wi"
   if (hidden) {
     return (
       <button type="button" onClick={() => setHidden(false)}
-              className="mb-2 flex h-9 items-center gap-2 self-start rounded-pill border border-border-control bg-surface-card px-3.5 text-[13px] font-medium text-ink shadow-card hover:bg-surface-subtle">
+              className="label mb-2 flex h-9 items-center gap-2 self-start rounded-pill border border-border-control bg-surface-card px-3.5 text-ink shadow-card hover:bg-surface-subtle">
         Answer {who}&apos;s questions{answered ? ` · ${answered} of ${questions.length} answered` : ""}
       </button>
     );
@@ -113,9 +113,9 @@ export function ClarifyPanel({ questions, disabled, onSubmit, onSkip, who = "Wi"
 
   return (
     <section aria-label={`${who}'s questions`}
-             className="mb-2 flex max-h-[min(60dvh,460px)] flex-col overflow-hidden rounded-[18px] border border-border-control bg-surface-card shadow-card">
+             className="mb-2 flex max-h-[min(60dvh,460px)] flex-col overflow-hidden rounded-xl border border-border-control bg-surface-card shadow-card">
       <header className="flex items-center gap-2 border-b border-border-subtle px-4 py-2.5">
-        <span className="shrink-0 text-[13px] font-medium text-ink">Tell me a little more</span>
+        <span className="label shrink-0 text-ink">Tell me a little more</span>
         {questions.length > 1 ? (
           <nav aria-label="Questions" className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
             {questions.map((x, i) => (
@@ -139,7 +139,7 @@ export function ClarifyPanel({ questions, disabled, onSubmit, onSkip, who = "Wi"
       </header>
 
       <fieldset key={at} disabled={disabled} className="m-0 flex min-h-0 flex-col gap-3 overflow-y-auto border-0 px-4 pb-3 pt-3.5">
-        <legend className="float-left mb-1 w-full p-0 text-[15px] font-medium leading-[22px] text-ink">{q.ask}</legend>
+        <legend className="label float-left mb-1 w-full p-0 text-ink">{q.ask}</legend>
         {q.options.length > 1 && <p className="caption m-0 -mt-2 text-text-muted">Pick any that fit, or type your own.</p>}
         {q.options.length > 0 && (
           <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
@@ -148,7 +148,7 @@ export function ClarifyPanel({ questions, disabled, onSubmit, onSkip, who = "Wi"
               return (
                 <li key={o}>
                   <button type="button" aria-pressed={on} onClick={() => pick(o)}
-                          className={cn("flex min-h-11 w-full items-center gap-3 rounded-xl border px-3 text-left text-[14px] text-ink transition-colors disabled:opacity-60 sm:min-h-10",
+                          className={cn("caption flex min-h-11 w-full items-center gap-3 rounded-xl border px-3 text-left text-ink transition-colors disabled:opacity-60 sm:min-h-10",
                                         on ? "border-ink bg-tint-selected" : "border-border-subtle hover:bg-surface-subtle")}>
                     <span className={cn("flex size-6 shrink-0 items-center justify-center rounded-md text-xs font-semibold",
                                         on ? "bg-ink text-surface-card" : "bg-surface-subtle text-text-secondary")}>
@@ -174,21 +174,21 @@ export function ClarifyPanel({ questions, disabled, onSubmit, onSkip, who = "Wi"
                      next();
                    }
                  }}
-                 className="min-w-0 flex-1 border-0 bg-transparent py-2 text-[14px] text-ink outline-none placeholder:text-text-muted" />
+                 className="caption min-w-0 flex-1 border-0 bg-transparent py-2 text-ink outline-none placeholder:text-text-muted" />
         </label>
       </fieldset>
 
       <footer className="flex flex-wrap items-center gap-2 border-t border-border-subtle px-4 py-2.5">
         {onSkip && (
           <button type="button" onClick={onSkip} disabled={disabled}
-                  className="h-9 rounded-md px-3 text-[13.5px] font-medium text-text-secondary hover:bg-surface-subtle hover:text-ink disabled:opacity-60">
+                  className="label h-9 rounded-md px-3 text-text-secondary hover:bg-surface-subtle hover:text-ink disabled:opacity-60">
             Just suggest
           </button>
         )}
         <span className="flex-1" />
         {at > 0 && (
           <button type="button" onClick={() => goTo(at - 1)} disabled={disabled}
-                  className="flex h-9 items-center gap-1 rounded-md px-3 text-[13.5px] font-medium text-ink hover:bg-surface-subtle disabled:opacity-60">
+                  className="label flex h-9 items-center gap-1 rounded-md px-3 text-ink hover:bg-surface-subtle disabled:opacity-60">
             <ChevronLeftIcon size={15} /> Back
           </button>
         )}

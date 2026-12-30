@@ -372,7 +372,7 @@ function ExpertChat({ chatId, expert = "", book }: {
                   </span>
                 )}
                 {notice && (
-                  <p className="m-0 text-[13px] text-danger-text" role="alert">
+                  <p className="caption m-0 text-danger-text" role="alert">
                     {notice}
                   </p>
                 )}
@@ -401,7 +401,7 @@ function ExpertChat({ chatId, expert = "", book }: {
                   )}
                 <form
                   onSubmit={submit}
-                  className="mx-auto flex max-w-[680px] items-end gap-2 rounded-[20px] border border-border-control bg-surface-card py-2 pl-4 pr-2.5 focus-within:border-text-muted"
+                  className="wi-composer mx-auto flex max-w-[680px] items-end gap-2 py-2 pl-4 pr-2.5"
                 >
                   <label htmlFor="expert-message" className="sr-only">
                     Message {first}
@@ -414,7 +414,7 @@ function ExpertChat({ chatId, expert = "", book }: {
                     onKeyDown={onKeyDown}
                     placeholder={chatId ? `Message ${first}` : `Ask ${first} your question`}
                     maxLength={4000}
-                    className="max-h-48 min-h-9 flex-1 resize-none bg-transparent py-1.5 text-base leading-[22px] text-ink outline-none [field-sizing:content] placeholder:text-text-muted sm:text-[15px]"
+                    className="max-h-48 min-h-9 flex-1 resize-none bg-transparent py-1.5 text-base leading-[22px] text-ink outline-none [field-sizing:content] placeholder:text-text-muted"
                   />
                   <button
                     type="submit"
@@ -489,7 +489,7 @@ function ExpertChat({ chatId, expert = "", book }: {
             </span>
           </div>
         </div>
-        {profile.about && <p className="m-0 line-clamp-6 text-[13px] leading-[18px] text-text-secondary">{profile.about}</p>}
+        {profile.about && <p className="caption m-0 line-clamp-6 text-text-secondary">{profile.about}</p>}
         {profileHref && (
           <a href={profileHref} className={cn(buttonSecondary, "w-full justify-center")}>
             View full profile
@@ -497,7 +497,7 @@ function ExpertChat({ chatId, expert = "", book }: {
         )}
         {offering && (
           <div className="flex flex-col gap-2.5 rounded-xl border border-border-subtle bg-surface-card p-3.5">
-            <span className="text-[13px] font-semibold">
+            <span className="label">
               {offering.price} · {offering.duration_minutes}-min consultation
             </span>
             {/* Book a consultation is in the header (one button on every screen size). */}
@@ -547,9 +547,9 @@ function NewChatIntro({ profile, href, canBook, onBook }: { profile: ExpertProfi
       <ExpertAvatar profile={profile} size="size-16 text-xl" />
       <div className="flex flex-col gap-1">
         <span className="text-lg font-semibold leading-6">{profile.name}</span>
-        {profile.headline && <span className="text-[13px] text-text-secondary">{profile.headline}</span>}
+        {profile.headline && <span className="caption text-text-secondary">{profile.headline}</span>}
       </div>
-      <p className="m-0 max-w-[420px] text-[13px] leading-5 text-text-secondary">
+      <p className="caption m-0 max-w-[420px] text-text-secondary">
         Ask {first} your question below. {first} replies here, and you can book a consultation any time.
       </p>
       <div className="flex flex-wrap justify-center gap-2">
@@ -618,7 +618,7 @@ function SlotsCard({ options, picked, onPick }: { options: SlotOption[]; picked:
   const [chosen, setChosen] = useState(options[0]);
   if (picked) {
     const done = options.find((o) => o.id === picked);
-    return <span className="text-[13px] text-text-secondary">Picked: {done?.label ?? "a time"}</span>;
+    return <span className="caption text-text-secondary">Picked: {done?.label ?? "a time"}</span>;
   }
   return (
     <div className="mt-1 flex max-w-[460px] flex-col gap-2.5 rounded-xl border border-border-subtle bg-surface-card p-3">
@@ -629,7 +629,7 @@ function SlotsCard({ options, picked, onPick }: { options: SlotOption[]; picked:
             type="button"
             aria-pressed={o.id === chosen.id}
             onClick={() => setChosen(o)}
-            className={cn("inline-flex min-h-9 items-center rounded-pill px-3 text-[13px] font-medium sm:min-h-8", o.id === chosen.id ? selectedChip : "bg-surface-subtle text-ink hover:bg-surface-sunk")}
+            className={cn("label inline-flex min-h-9 items-center rounded-pill px-3 sm:min-h-8", o.id === chosen.id ? selectedChip : "bg-surface-subtle text-ink hover:bg-surface-sunk")}
           >
             {o.label}
           </button>
@@ -649,8 +649,8 @@ function StepHeader({ onBack, back, title, sub }: { onBack: () => void; back: st
         <ChevronLeftIcon size={16} /> {back}
       </button>
       <div className="flex flex-col gap-1">
-        <h2 className="m-0 text-[22px] font-semibold leading-7 tracking-[-0.02em]">{title}</h2>
-        <p className="m-0 text-[13px] text-text-secondary">{sub}</p>
+        <h2 className="h2 m-0">{title}</h2>
+        <p className="caption m-0 text-text-secondary">{sub}</p>
       </div>
     </div>
   );
@@ -669,8 +669,8 @@ function PickLength({ first, offerings, onBack, onPick }: { first: string; offer
               onClick={() => onPick(o)}
               className="flex items-center gap-3 rounded-xl border border-border-subtle bg-surface-card p-3.5 text-left hover:bg-surface-page"
             >
-              <span className="flex-1 text-[13px] font-semibold">{o.duration_minutes}-min video call</span>
-              <span className="text-[13px] font-semibold">{o.price}</span>
+              <span className="label flex-1">{o.duration_minutes}-min video call</span>
+              <span className="label">{o.price}</span>
             </button>
           ))}
         </div>
@@ -719,13 +719,13 @@ function Pay({
             >
               <span aria-hidden="true" className={cn("size-[18px] shrink-0 rounded-pill border-[1.5px]", method === o.key ? "border-[5px] border-brand-blue" : "border-border-control")} />
               <span className="flex flex-col">
-                <span className="text-[13px] font-semibold">{o.title}</span>
+                <span className="label">{o.title}</span>
                 <span className="text-xs text-text-muted">{o.sub}</span>
               </span>
             </button>
           ))}
         </div>
-        <div className="flex flex-col gap-2 rounded-xl border border-border-subtle bg-surface-card p-4 text-[13px]">
+        <div className="caption flex flex-col gap-2 rounded-xl border border-border-subtle bg-surface-card p-4">
           <div className="flex justify-between gap-3">
             <span className="text-text-secondary">Call with {first}{offering ? ` · ${offering.duration_minutes} min` : ""}</span>
             <span className="text-right">{pick.option.label}</span>
@@ -737,7 +737,7 @@ function Pay({
             </div>
           )}
         </div>
-        <p className="m-0 rounded-md bg-warning-tint px-3 py-2 text-[13px] text-warning-ink">Payments aren&apos;t live yet: nothing is charged.</p>
+        <p className="caption m-0 rounded-md bg-warning-tint px-3 py-2 text-warning-ink">Payments aren&apos;t live yet: nothing is charged.</p>
         <button
           type="button"
           disabled={busy}
@@ -762,12 +762,12 @@ function Booked({ first, label, line, onDone }: { first: string; label: string; 
         <span className="inline-flex h-[22px] items-center gap-1 self-start rounded-pill bg-success-tint px-2 text-xs font-medium text-success">
           <CheckIcon size={12} /> Booked
         </span>
-        <h2 className="m-0 text-[22px] font-semibold leading-7 tracking-[-0.02em]">
+        <h2 className="h2 m-0">
           {label} with {first}
         </h2>
         <div className="flex flex-col">
           {[line || "Your call is booked", `${first} has your chat and will read it before the call`, "Nothing is charged while payments aren't live"].map((r) => (
-            <div key={r} className="flex min-h-12 items-center gap-3 border-b border-border-subtle text-[13px]">
+            <div key={r} className="caption flex min-h-12 items-center gap-3 border-b border-border-subtle">
               <span className="g g-done" aria-hidden="true" />
               {r}
             </div>

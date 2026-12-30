@@ -37,16 +37,10 @@
   text-wrap: wrap;
 }
 
+/* The box itself is the design system's .wi-composer; here only its room. */
 .promptArea > form {
-  border-color: color-mix(in srgb, var(--ink) 47%, var(--surface-card));
-  border-radius: 36px;
-  box-shadow: 0 8px 22px #21251e0c;
-  padding: 11px 12px 11px 24px;
-}
-
-.promptArea > form:focus-within {
-  border-color: var(--ink);
-  box-shadow: 0 0 0 1px var(--ink), 0 8px 24px #21251e10;
+  box-shadow: var(--shadow-card);
+  padding: 11px 12px 11px 16px;
 }
 
 .promptArea textarea {
@@ -218,7 +212,7 @@
 @container (max-width: 690px) {
   .tagline { margin: 16px auto 28px; }
   .promptArea { min-height: 240px; }
-  .promptArea > form { padding: 8px 8px 8px 18px; border-radius: 30px; }
+  .promptArea > form { padding: 8px 8px 8px 12px; }
   .promptArea textarea { font-size: 16px; }
   .ideas { padding-top: 16px; }
   .chips {

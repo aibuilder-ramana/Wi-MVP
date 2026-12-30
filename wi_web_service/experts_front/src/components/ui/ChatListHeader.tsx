@@ -22,7 +22,7 @@ export function ChatListHeader({ menuItems = [] }: { menuItems?: MenuItem[] }) {
   }
   return (
     <header className="flex min-h-16 items-center justify-between border-b border-border-subtle bg-surface-card pr-2 pl-4 lg:pl-8">
-      <h1 className="m-0 text-[17px] font-semibold tracking-[-0.01em] text-ink">Chats</h1>
+      <h1 className="label m-0 text-ink">Chats</h1>
       <Menu items={menuItems} label="Chat list options" />
     </header>
   );

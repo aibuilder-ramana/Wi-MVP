@@ -45,12 +45,12 @@ export function ChoiceLine({ choosing, waiting }: { choosing: Choosing; waiting:
   return (
     <div className="flex max-w-[560px] flex-col gap-2">
       <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open}
-              className="flex items-center gap-1.5 self-start rounded-md text-left text-[15px] leading-6 text-ink hover:text-text-secondary">
+              className="body flex items-center gap-1.5 self-start rounded-md text-left text-ink hover:text-text-secondary">
         {waiting ? "Wi wants to check what this is about — answer below." : "Wi checked what this was about."}
         <ChevronDownIcon size={15} className={cn("shrink-0 text-text-muted transition-transform", open && "rotate-180")} />
       </button>
       {open && (
-        <ul className="m-0 flex flex-col gap-1 pl-5 text-[14px] leading-[21px] text-text-secondary">
+        <ul className="caption m-0 flex flex-col gap-1 pl-5 text-text-secondary">
           {choosing.choices.map((c) => <li key={c.button.id}>{c.detail || c.title}</li>)}
           <li>Something new</li>
         </ul>
@@ -67,7 +67,7 @@ export function ChoicePanel({ choosing, disabled, onPick }: {
   if (hidden) {
     return (
       <button type="button" onClick={() => setHidden(false)}
-              className="mb-2 flex h-9 items-center gap-2 self-start rounded-pill border border-border-control bg-surface-card px-3.5 text-[13px] font-medium text-ink shadow-card hover:bg-surface-subtle">
+              className="label mb-2 flex h-9 items-center gap-2 self-start rounded-pill border border-border-control bg-surface-card px-3.5 text-ink shadow-card hover:bg-surface-subtle">
         Answer Wi&apos;s question
       </button>
     );
@@ -75,10 +75,10 @@ export function ChoicePanel({ choosing, disabled, onPick }: {
   const rows = [...choosing.choices, { button: choosing.newThing, title: "Something new", detail: "Wi treats your message as a new request." }];
   return (
     <section aria-label="Wi's question"
-             className="mb-2 flex max-h-[min(60dvh,460px)] flex-col overflow-hidden rounded-[18px] border border-border-control bg-surface-card shadow-card">
+             className="mb-2 flex max-h-[min(60dvh,460px)] flex-col overflow-hidden rounded-xl border border-border-control bg-surface-card shadow-card">
       <header className="flex items-start gap-2 border-b border-border-subtle px-4 py-2.5">
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <h2 className="m-0 text-[15px] font-medium leading-[22px] text-ink">{choosing.heading}</h2>
+          <h2 className="label m-0 text-ink">{choosing.heading}</h2>
           {choosing.said && <p className="caption m-0 truncate text-text-muted">You said: “{choosing.said}”</p>}
         </div>
         <button type="button" aria-label="Hide the question" title="Hide" onClick={() => setHidden(true)}
@@ -95,8 +95,8 @@ export function ChoicePanel({ choosing, disabled, onPick }: {
                 {i + 1}
               </span>
               <span className="flex min-w-0 flex-1 flex-col">
-                <span className="text-[14px] font-medium">{c.title}</span>
-                {c.detail && <span className="line-clamp-2 text-[13px] leading-[18px] text-text-secondary">{c.detail}</span>}
+                <span className="label">{c.title}</span>
+                {c.detail && <span className="caption line-clamp-2 text-text-secondary">{c.detail}</span>}
               </span>
             </button>
           </li>

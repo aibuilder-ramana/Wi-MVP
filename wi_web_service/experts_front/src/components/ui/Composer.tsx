@@ -76,7 +76,7 @@ export function Composer({
             grow();
           }}
           onKeyDown={onKeyDown}
-          className="body-lg min-h-touch max-h-32 flex-1 resize-none rounded-xl border border-border-control bg-surface-page px-4 py-2.5 text-ink placeholder:text-text-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue disabled:cursor-not-allowed"
+          className="body-lg min-h-touch max-h-32 flex-1 resize-none rounded-xl border border-border-control bg-surface-card px-4 py-2.5 text-ink placeholder:text-text-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue disabled:cursor-not-allowed"
         />
         <button
           type="button"
