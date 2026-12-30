@@ -26,6 +26,7 @@ from wi_web_service.api.whatsapp_number import router as whatsapp_number_router
 from wi_web_service.api.whatsapp_verify import router as whatsapp_verify_router
 from wi_web_service.api.workspace import router as workspace_router
 from wi_web_service.auth import rate_limit
+from wi_web_service.auth.cookie_domain import RequestHostMiddleware
 from wi_web_service.auth.google_signin import router as google_signin_router
 from wi_web_service.config import get_settings
 from wi_web_service.experts.gate import close_client as close_expert_gate_client
@@ -80,6 +81,8 @@ app = FastAPI(
 install_http_hardening(app, browser_facing=True)
 instrument_app(app)  # request spans, HTTP metrics, X-Request-ID
 app.add_middleware(StrictCSPMiddleware)
+# The request's host, for the sign-in cookies' Domain= (auth/cookie_domain.py, W-163).
+app.add_middleware(RequestHostMiddleware)
 
 # Per-IP limit on every endpoint reachable without signing in (login, OTP,
 # waitlist, the OAuth callback): blunts credential stuffing and form spam.
