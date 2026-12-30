@@ -57,7 +57,9 @@ async def test_index_then_find_by_any_word_only_for_that_user_and_forget_with_th
     turns = _turns()
     assert await chat_search.index(user_id, str(user_id), turns, _times(turns)) == 3
     assert await chat_search.index(user_id, str(user_id), turns, _times(turns)) == 3     # again: no duplicates
-    found = await chat_search.find(user_id, "which hotel in goa, nerul?")
+    found = await chat_search.find(user_id, "which hotel in goa?")       # the reply comes with the question
+    assert [f.text for f in found] == ["Suggest a quiet hotel in Goa", "Try Ahilya by the Sea in Nerul."]
+    found = await chat_search.find(user_id, "Ahilya")                    # and the question with the reply
     assert [f.text for f in found] == ["Suggest a quiet hotel in Goa", "Try Ahilya by the Sea in Nerul."]
     assert await chat_search.find(other, "hotel goa") == []
     assert await chat_search.find(user_id, "OTP") == []

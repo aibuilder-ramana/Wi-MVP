@@ -379,3 +379,25 @@ async def test_finish_it_on_a_draft_shows_it_again_with_its_buttons(store):
     assert [b["title"] for b in plan.reply.messages[0].buttons] == ["Yes", "No"]
 
 
+
+
+async def test_the_saved_note_follows_a_reply_written_in_code_too(agent, monkeypatch):
+    # Live run, 2026-12-31: "Thanks" after Wi's questions is answered in code, and the
+    # "I also remembered ... [Undo]" note never showed. Every reply carries it now.
+    from wi_super_root.agent.memory import extraction
+
+    async def for_swipe(user_id, wamid, message, config):
+        return reply_handle.Plan(reply=reply_handle._text("You're welcome!"), tool="reply_to_user")
+
+    notes = [OutboundMessage(text='I also remembered: "Daughter Anya is 7".')]
+
+    async def announcement(user_id):
+        return notes.pop() if notes else None
+
+    monkeypatch.setattr(reply_handle, "for_swipe", for_swipe)
+    monkeypatch.setattr(extraction, "enabled", lambda: True)
+    monkeypatch.setattr(extraction, "announcement", announcement)
+    reply = await graph_module.ainvoke_agent(USER, "910000000000", "thanks", reply_to="wamid.X")
+    assert [m.text for m in reply.messages] == ["You're welcome!", 'I also remembered: "Daughter Anya is 7".']
+    again = await graph_module.ainvoke_agent(USER, "910000000000", "thanks", reply_to="wamid.X")
+    assert [m.text for m in again.messages] == ["You're welcome!"]

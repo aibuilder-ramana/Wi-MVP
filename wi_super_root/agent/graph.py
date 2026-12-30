@@ -390,7 +390,12 @@ async def ainvoke_agent(  # noqa: PLR0913 - the message and what came with it
         plan = await reply_handle.for_decision(decision, items, user_id, config, question)
     # `follows`: this came in while the previous reply was being written (whatsapp/inbox.py).
     extra = follow_up_note(follows) if follows else ""
-    return await _carry_out(graph, config, [plan, *plan.more], plan.words or question, plan.rest, extra)
+    reply = await _carry_out(graph, config, [plan, *plan.more], plan.words or question, plan.rest, extra)
+    # What Wi saved on its own since their last message: said once, with [Undo], after
+    # whichever reply this is - the agent's or one written in code (memory/extraction.py).
+    if reply.messages and memory_extraction.enabled() and (note := await memory_extraction.announcement(user_id)):
+        reply.messages.append(note)
+    return reply
 
 
 async def _swiped(user_id: uuid.UUID, reply_to: str, question: str, config: RunnableConfig) -> reply_handle.Plan | None:
@@ -499,11 +504,7 @@ async def _run_agent(graph: Any, config: RunnableConfig, content: str) -> AgentR
     log_tools_used(result.get("messages") or [])
     # No "... still waiting - want to finish it?" after the answer (owner,
     # 2026-12-15: don't show it). What waits stays on the waiting list.
-    reply = reply_from_result(result)
-    # What Wi saved on its own since their last message: said once, with [Undo] (memory/extraction.py).
-    if reply.messages and memory_extraction.enabled() and (note := await memory_extraction.announcement(config["configurable"]["user_id"])):
-        reply.messages.append(note)
-    return reply
+    return reply_from_result(result)
 
 
 def tools_used(messages: Sequence[BaseMessage]) -> list[dict[str, Any]]:

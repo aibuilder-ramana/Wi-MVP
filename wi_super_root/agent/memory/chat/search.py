@@ -41,11 +41,23 @@ _INSERT = text(
     "VALUES (:id, :user_id, :thread_id, :message_id, :role, :said_at, :text) "
     "ON CONFLICT (thread_id, message_id) DO NOTHING"
 )
+# The best matches, each with the line beside it in the same chat: Wi's reply
+# after a matching user line, the user's line before a matching reply. The
+# answer rarely repeats the words asked about ("a quiet hotel in Goa" ->
+# "Try Ahilya by the Sea"), so a match alone would miss it.
 _FIND = text(
-    "SELECT e.said_at, e.role, e.text FROM chat_search_entries e, "
-    "(SELECT replace(plainto_tsquery('english', :q)::text, '&', '|')::tsquery AS query) AS q "
-    "WHERE e.user_id = :user_id AND e.search @@ q.query "
-    "ORDER BY ts_rank(e.search, q.query) DESC, e.said_at DESC LIMIT :limit"
+    "WITH q AS (SELECT replace(plainto_tsquery('english', :q)::text, '&', '|')::tsquery AS query), "
+    "hits AS (SELECT e.id, e.thread_id, e.role, e.said_at FROM chat_search_entries e, q "
+    "  WHERE e.user_id = :user_id AND e.search @@ q.query "
+    "  ORDER BY ts_rank(e.search, q.query) DESC, e.said_at DESC LIMIT :limit), "
+    "shown AS (SELECT id FROM hits UNION "
+    "  SELECT n.id FROM hits h CROSS JOIN LATERAL (SELECT x.id FROM chat_search_entries x "
+    "    WHERE x.thread_id = h.thread_id AND x.user_id = :user_id AND x.role <> h.role AND ("
+    "      (h.role = 'user' AND x.said_at >= h.said_at) OR (h.role = 'wi' AND x.said_at <= h.said_at)) "
+    "    ORDER BY CASE WHEN h.role = 'user' THEN x.said_at END ASC, "
+    "             CASE WHEN h.role = 'wi' THEN x.said_at END DESC, x.message_id LIMIT 1) n) "
+    "SELECT e.said_at, e.role, e.text FROM chat_search_entries e JOIN shown USING (id) "
+    "ORDER BY e.said_at, e.role = 'wi', e.message_id"
 )
 
 
@@ -109,7 +121,7 @@ async def find(user_id: uuid.UUID, query: str, limit: int = FOUND) -> list[Found
     except Exception:
         logger.warning("chat search failed", exc_info=True)
         return []
-    return sorted((Found(at, role, said) for at, role, said in rows), key=lambda f: f.said_at)
+    return [Found(at, role, said) for at, role, said in rows]
 
 
 async def forget_thread(thread_id: str) -> None:
