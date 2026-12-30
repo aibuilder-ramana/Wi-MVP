@@ -149,7 +149,7 @@ def _back_to_claude(response):
     """Where the page sends the browser after Allow / Not now (a link, not a redirect)."""
     import html as _html
     import re as _re
-    match = _re.search(r'id="back" href="([^"]+)"', response.text)
+    match = _re.search(r'id="back"[^>]* href="([^"]+)"', response.text)
     assert match, response.text[:300]
     return _html.unescape(match.group(1))
 
@@ -203,7 +203,7 @@ def test_claude_connects_end_to_end_and_uses_the_tools(app, world):
     assert "finds you the right expert" in page.text and "wi-logo.png" in page.text
 
     back = _allow(app, request_id)
-    assert back.status_code == 200 and "Returning to Claude" in back.text
+    assert back.status_code == 200 and "Wi is connected to Claude" in back.text    # how to use it, then back
     assert "location" not in back.headers          # CSP form-action 'self' blocks a redirect to claude.ai
     target = urlparse(_back_to_claude(back))
     query = parse_qs(target.query)
@@ -516,6 +516,20 @@ def test_chatgpt_sees_its_own_name_and_company():
     assert "Connect Wi to ChatGPT" in page and "handled by OpenAI" in page and "ChatGPT shares only" in page
     back = consent._returning("https://chatgpt.com/connector/oauth/abc?code=x").body.decode()
     assert "Returning to ChatGPT" in back
+
+
+def test_after_allow_a_how_to_screen_then_back_by_itself():
+    # Owner, 2026-12-30: show how to use Wi before going back to ChatGPT.
+    from wi_web_service.connectors.claude_mcp.provider import CODE_TTL
+
+    page = consent._returning("https://chatgpt.com/connector/oauth/abc?code=x", allowed=True).body.decode()
+    assert "Wi is connected to ChatGPT" in page and "@Wi" in page and "Build my Wi profile" in page
+    assert "email" not in page.lower() and "calendar" not in page.lower()     # the connector reads neither
+    assert 'href="https://chatgpt.com/connector/oauth/abc?code=x"' in page and "Back to ChatGPT" in page
+    assert f"{consent.BACK_AFTER_SECONDS * 1000})" in page and consent.BACK_AFTER_SECONDS < CODE_TTL / 2
+    claude = consent._returning("https://claude.ai/api/mcp/auth_callback?code=x", allowed=True).body.decode()
+    assert "Wi is connected to Claude" in claude and "@Wi" not in claude
+    assert "how to use" not in consent._returning("https://claude.ai/x?error=access_denied").body.decode().lower()
 
 
 def test_the_sign_in_form_has_its_own_country_code_field():

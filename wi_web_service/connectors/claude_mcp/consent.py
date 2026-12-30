@@ -75,7 +75,7 @@ button{{width:100%;padding:13px;font-size:16px;border-radius:10px;border:0;margi
 .points li::before{{content:"";flex:none;width:6px;height:6px;border-radius:50%;background:#1f6feb;margin-top:8px}}
 .points li.no::before{{background:#b8bec9}} .points li.no{{color:#4a5263}}
 .fine{{color:#7a8294;font-size:12.5px;line-height:1.5;margin-top:14px}}
-.primary{{background:#1f6feb;color:#fff}} .secondary{{background:#eef0f4;color:#1d2330}} .error{{color:#b42318}}
+.primary{{background:#1f6feb;color:#fff}} a.button{{display:block;box-sizing:border-box;padding:13px;font-size:16px;border-radius:10px;text-align:center;text-decoration:none;margin-top:8px}} .secondary{{background:#eef0f4;color:#1d2330}} .error{{color:#b42318}}
 .brand{{display:flex;align-items:center;gap:8px;font-weight:700;font-size:15px;margin-bottom:16px}}
 .brand img{{width:28px;height:28px;border-radius:7px}}
 </style></head><body><main class="card"><div class="brand"><img src="/static/wi-logo.png" alt=""> Wi</div>{body}</main>
@@ -170,16 +170,42 @@ def _assistant(client_name: str) -> tuple[str, str]:
     return "Claude", "Anthropic"
 
 
-def _returning(target: str) -> HTMLResponse:
-    """Back to Claude after Allow / Not now - by a link and a script, not a
+# How long the "how to use Wi" screen stays before going back by itself. The sign-in code in
+# the link lasts provider.CODE_TTL (5 minutes): well inside it.
+BACK_AFTER_SECONDS = 60
+
+
+def _returning(target: str, allowed: bool = False) -> HTMLResponse:
+    """Back to Claude/ChatGPT after Allow / Not now - by a link and a script, not a
     redirect: the site's CSP has form-action 'self', and Chrome applies it to
     a form's redirect, so a 303 to claude.ai was silently blocked (live
-    2026-12-05: Allow did nothing, and a second click found the request used)."""
+    2026-12-05: Allow did nothing, and a second click found the request used).
+
+    After Allow: a short "how to use Wi" screen first, with a button back, and back by
+    itself after BACK_AFTER_SECONDS (owner, 2026-12-30)."""
     href = html.escape(target, quote=True)
     app = "ChatGPT" if target.startswith("https://chatgpt.com/") else "Claude"
-    return _page(f"""<h1>Returning to {app}…</h1>
+    if not allowed:
+        return _page(f"""<h1>Returning to {app}…</h1>
 <p>If nothing happens, <a id="back" href="{href}">continue to {app}</a>.</p>
 <script>window.location.replace(document.getElementById('back').href);</script>""")
+    start = ("Mention Wi in any chat (type <b>@Wi</b>), then ask." if app == "ChatGPT"
+             else "Just ask in any chat. Claude uses Wi when it helps.")
+    return _page(f"""<h1>Wi is connected to {app}</h1>
+<p>{start} For example:</p>
+<ul class="points">
+<li>"Find me an expert for my visa question" - Wi shows real experts you can chat with or book.</li>
+<li>"Introduce me to them" - Wi sends the expert a short note about what you need.</li>
+<li>"Build my Wi profile" - written from what {app} knows about you; you choose whether to publish it.</li>
+</ul>
+<a id="back" class="primary button" href="{href}">Back to {app}</a>
+<p class="fine">Taking you back to {app} in a minute.</p>
+<script>
+document.getElementById('back').addEventListener('click', function (e) {{
+  e.preventDefault(); window.location.replace(this.href);
+}});
+window.setTimeout(function () {{ window.location.replace(document.getElementById('back').href); }}, {BACK_AFTER_SECONDS * 1000});
+</script>""")
 
 
 def _allow(request_id: str, client_name: str, who: str, user_id: uuid.UUID) -> HTMLResponse:
@@ -274,7 +300,7 @@ class ConsentRoutes:
         target = await (self.provider.approve(request_id, user.id) if decision == "allow" else self.provider.deny(request_id))
         if target is None:
             return _expired()
-        response = _returning(target)
+        response = _returning(target, allowed=decision == "allow")
         response.delete_cookie(PROOF_COOKIE, path="/consent", secure=True, httponly=True, samesite="lax")
         return response
 
