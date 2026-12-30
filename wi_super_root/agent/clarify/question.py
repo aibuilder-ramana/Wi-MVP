@@ -140,7 +140,7 @@ Return JSON:
   "multi_step" - a plan, a comparison or a real decision, done once;
   "goal" - something they will work on over weeks or months (lose weight, prepare for interviews, find a job, build a team).
 - "urgent": true when it could be an emergency that needs action now - sudden or severe symptoms (chest pain, trouble breathing, fainting, sudden confusion), a bad fall, a person or pet that swallowed something possibly harmful (a coin, medicine, chemicals, grapes, chocolate, lilies), a serious injury, or someone talking about harming themselves. When in doubt about health or safety, true.
-- "known": facts the answer depends on that are ALREADY given, each {{"fact": short_snake_case, "quote": the exact words that state it, copied character for character, "source": "user" or "profile"}}. "user" = their own messages; "profile" = what Wi knows about them. Where they live and their time zone are in the profile: they give the country they live in (its currency, seasons and everyday rules) - quote them and never ask that. They do NOT show where a company is registered, which country taxes them, or which law applies to a matter elsewhere: when that could change the answer and the message doesn't say, it is missing. Partly stated counts: "my dog" gives the pet. Never count something only Wi said.
+- "known": facts the answer depends on that are ALREADY given, each {{"fact": short_snake_case, "quote": the exact words that state it, copied character for character, "source": "user" or "profile", "says": the fact in a few plain words, as the user would say it of themselves ("vegetarian", "married", "salaried in India", "moving to Pune in March")}}. "user" = their own messages; "profile" = what Wi knows about them. Where they live and their time zone are in the profile: they give the country they live in (its currency, seasons and everyday rules) - quote them and never ask that. They do NOT show where a company is registered, which country taxes them, or which law applies to a matter elsewhere: when that could change the answer and the message doesn't say, it is missing. Partly stated counts: "my dog" gives the pet. Never count something only Wi said.
 - "high_stakes": true when a wrong or misread answer could hurt their health, money, legal standing or safety, or it is a big decision or a goal they will spend weeks on.
 - "missing": the facts NOT known that the answer depends on, at most 12, each:
   {{"fact": short_snake_case,
@@ -188,8 +188,8 @@ RESPONSE_FORMAT: dict[str, Any] = {
                 "high_stakes": {"type": "boolean"},
                 "answers_wis_questions": {"type": "boolean"},
                 "known": {"type": "array", "items": {
-                    "type": "object", "additionalProperties": False, "required": ["fact", "quote", "source"],
-                    "properties": {"fact": {"type": "string"}, "quote": {"type": "string"},
+                    "type": "object", "additionalProperties": False, "required": ["fact", "quote", "source", "says"],
+                    "properties": {"fact": {"type": "string"}, "quote": {"type": "string"}, "says": {"type": "string"},
                                    "source": {"type": "string", "enum": ["user", "profile"]}},
                 }},
                 "missing": {"type": "array", "items": _MISSING_ITEM},
@@ -226,6 +226,7 @@ class Check:
     urgent: bool = False
     known: tuple[tuple[str, str], ...] = ()          # (fact, verified quote)
     from_profile: tuple[str, ...] = ()               # the known facts taken from what Wi knows about them
+    says: tuple[tuple[str, str], ...] = ()           # (fact, a few plain words for it): what the user is shown
     ask: tuple[Question, ...] = ()                   # sent now, in one message
     assumed: tuple[Question, ...] = ()               # not known and not asked: assumed in the answer
     follow_ups: tuple[Question, ...] = ()            # urgent: asked after the answer
@@ -272,7 +273,9 @@ class Check:
             return ""
         lines = []
         if self.known:
-            lines.append("*What I know about you:* " + "; ".join(f"{_label(k)}: {v}" for k, v in self.known))
+            # In a few words ("vegetarian"), never their sentence back (live run, 2026-12-31).
+            words = dict(self.says)
+            lines.append("*What I know about you:* " + "; ".join(words.get(k) or f"{_label(k)}: {v}" for k, v in self.known))
         if self.unsure:
             lines.append("*You weren't sure about:* " + "; ".join(_label(q.key) for q in self.unsure))
         if assumed := [q for q in self.assumed if q.assume.strip()]:
@@ -421,6 +424,7 @@ def parse(
     intent = data.get("intent") if data.get("intent") in INTENTS else "other"
 
     known: dict[str, str] = {}
+    says: dict[str, str] = {}
     from_profile: list[str] = []
     for item in data.get("known") or []:
         if not isinstance(item, dict):
@@ -429,13 +433,16 @@ def parse(
         corpus = user_text if item.get("source") == "user" else profile_text
         if fact and quote and quoted_in(quote, corpus) and fact not in known:
             known[fact] = quote.strip()
+            if said := str(item.get("says") or "").strip()[:80]:
+                says[fact] = said
             if item.get("source") != "user":
                 from_profile.append(fact)
 
     missing = _missing(data, known)
     # Only an actual reply to Wi's questions ends the asking (see the module docstring).
     asked_before = asked_topic is not None and data.get("answers_wis_questions") is True
-    base = Check(kind, complexity, urgent, tuple(known.items()), from_profile=tuple(from_profile), asked_before=asked_before,
+    base = Check(kind, complexity, urgent, tuple(known.items()), from_profile=tuple(from_profile), says=tuple(says.items()),
+                 asked_before=asked_before,
                  high_stakes=data.get("high_stakes") is True, canonical_question=canonical,
                  relation=relation, intent=intent)
     return _decide(base, missing)

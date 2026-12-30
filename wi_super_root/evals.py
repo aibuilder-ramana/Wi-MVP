@@ -145,6 +145,7 @@ CASES: list[EvalCase] = [
     EvalCase("the_answer_shows_what_wi_knew_and_assumed", [
         # Owner, 2026-12-30: answer Wi's questions with one "Not sure"; the answer opens with
         # "What I know about you", "You weren't sure about" and "Assuming" lines. Read it by hand.
+        # Each known fact in a few words ("married", "salaried"), not their sentence back (W-178).
         Turn("Should I choose the old or the new tax regime this year?", expect_any_of=["get_answer"]),
         Turn("Married, salaried, not sure about the rest", expect_any_of=["get_answer"]),
     ]),
