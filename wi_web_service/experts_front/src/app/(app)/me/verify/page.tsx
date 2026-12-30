@@ -104,7 +104,7 @@ export default function Verify() {
       {verified && todo.length === 0 && (
         <div className="mt-4 flex flex-col items-start gap-3">
           <span className="inline-flex size-14 items-center justify-center rounded-full bg-success text-white">
-            <CheckIcon size={30} strokeWidth={2.5} />
+            <CheckIcon size={30} />
           </span>
           <h2 className="display m-0 text-ink">You&apos;re verified</h2>
           <p className="body-lg m-0 text-text-secondary">

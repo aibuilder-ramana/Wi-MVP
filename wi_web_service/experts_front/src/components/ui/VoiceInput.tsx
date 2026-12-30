@@ -149,7 +149,7 @@ export function VoiceInput({ label, transcribe, onText, onBusyChange }: VoiceInp
           aria-label="Done, write it down"
           className="inline-flex size-11 items-center justify-center rounded-full bg-brand-blue text-white"
         >
-          <CheckIcon size={22} strokeWidth={2.5} />
+          <CheckIcon size={22} />
         </button>
       </div>
 

@@ -54,7 +54,7 @@ export function SelectableCard({
             state === "selected" ? "bg-brand-blue" : "bg-success",
           )}
         >
-          <CheckIcon size={14} strokeWidth={3} />
+          <CheckIcon size={14} />
         </span>
       )}
     </Tag>

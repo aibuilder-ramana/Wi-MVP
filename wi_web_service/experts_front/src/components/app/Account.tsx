@@ -7,7 +7,7 @@
 import Link from "next/link";
 import { LogOutIcon, UserIcon, cn } from "@/components/ui";
 
-const AVATAR_COLOURS = ["#3B6FD8", "#1F8A70", "#B4572E", "#7A4FBF", "#C2410C", "#0E7490", "#9D174D", "#4D7C0F"];
+const AVATAR_COLOURS = ["#286568", "#3D6B47", "#A4553F", "#6E6079", "#855A12", "#4A6670", "#8A4B62", "#343238"];
 
 export type AccountPerson = { name: string | null; avatar_url?: string | null; avatar_seed?: string };
 

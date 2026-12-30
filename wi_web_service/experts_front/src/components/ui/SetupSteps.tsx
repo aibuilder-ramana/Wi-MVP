@@ -72,7 +72,7 @@ function Marker({ status, n }: { status: SetupStepStatus; n: number }) {
   if (status === "done")
     return (
       <span className={cn(base, "bg-success text-white")}>
-        <CheckIcon size={16} strokeWidth={3} />
+        <CheckIcon size={16} />
         <span className="sr-only">Done:</span>
       </span>
     );

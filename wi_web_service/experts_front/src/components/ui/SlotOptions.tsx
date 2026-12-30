@@ -51,7 +51,7 @@ export function SlotOptions({
                     : "border border-border-control bg-surface-card text-ink hover:border-brand-blue",
               )}
             >
-              {isChosen && <CheckIcon size={16} strokeWidth={3} className="text-brand-blue" />}
+              {isChosen && <CheckIcon size={16} className="text-brand-blue" />}
               {o.label}
             </button>
           );

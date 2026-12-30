@@ -63,7 +63,7 @@ function PromptSuggestions({ hidden, onPick }: { hidden: boolean; onPick: (promp
       </div>
       {promptSuggestions.some((item) => item.enabled && !ideas.items.includes(item)) && (
         <button type="button" className={styles.more} onClick={() => setIdeas(nextIdeas(ideas.recent))}>
-          <RefreshIcon size={16} strokeWidth={1.75} aria-hidden /> More ideas
+          <RefreshIcon size={16} aria-hidden /> More ideas
         </button>
       )}
       <span className="sr-only" role="status">{ideas.items.map((item) => item.label).join(", ")}</span>

@@ -622,7 +622,7 @@ function SendButton({ disabled }: { disabled: boolean }) {
       disabled={disabled}
       className="flex size-9 shrink-0 items-center justify-center rounded-pill bg-ink text-white hover:opacity-85 disabled:bg-surface-sunk disabled:text-text-muted"
     >
-      <ArrowUpIcon size={16} strokeWidth={2.4} />
+      <ArrowUpIcon size={16} />
     </button>
   );
 }

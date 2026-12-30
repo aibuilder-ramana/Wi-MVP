@@ -123,7 +123,7 @@ export function ChatListItem({
           <Avatar name={name} src={avatarSrc} logo={wi} size="list" />
           {selected && (
             <span className="absolute -right-0.5 -bottom-0.5 inline-flex size-5 items-center justify-center rounded-full border-2 border-surface-card bg-brand-blue text-white">
-              <CheckIcon size={12} strokeWidth={3} />
+              <CheckIcon size={12} />
             </span>
           )}
         </span>

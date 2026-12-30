@@ -41,7 +41,7 @@ export function Badge({
         <AwardIcon size={14} className="text-brand-blue" />
       ) : variant === "verified" && !icon ? (
         <span className="inline-flex size-3.5 items-center justify-center rounded-full bg-success text-white">
-          <CheckIcon size={10} strokeWidth={3} />
+          <CheckIcon size={10} />
         </span>
       ) : (
         icon

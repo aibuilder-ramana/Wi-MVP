@@ -2,7 +2,7 @@
 @keyframes wiSpin{to{transform:rotate(360deg)}}
 @keyframes wiHide{to{opacity:0}}
 @keyframes wiShow{from{opacity:0;transform:scale(.5)}to{opacity:1;transform:none}}
-@keyframes wiInk{from{color:#5A6B88}to{color:#0E2F6B}}
+@keyframes wiInk{from{color:var(--text-muted)}to{color:var(--ink)}}
 @keyframes wiPop{from{opacity:0;transform:translateY(8px) scale(.92)}to{opacity:1;transform:none}}
 @keyframes wiPulse{0%{transform:scale(1);opacity:.55}100%{transform:scale(1.7);opacity:0}}
 @keyframes wiShimmer{0%{background-position:-320px 0}100%{background-position:320px 0}}

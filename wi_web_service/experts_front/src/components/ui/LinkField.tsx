@@ -65,7 +65,7 @@ export function LinkField({
             aria-label="Valid link"
             className="inline-flex size-6 shrink-0 items-center justify-center rounded-full bg-success text-white animate-[wiShow_0.3s_ease-out]"
           >
-            <CheckIcon size={14} strokeWidth={3} />
+            <CheckIcon size={14} />
           </span>
         )}
       </div>

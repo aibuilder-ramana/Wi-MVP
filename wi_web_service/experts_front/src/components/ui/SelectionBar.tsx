@@ -77,7 +77,7 @@ export function SelectionBar({
               selectAll.checked ? "bg-brand-blue text-white" : "border-emphasis border-border-dashed bg-surface-card",
             )}
           >
-            {selectAll.checked && <CheckIcon size={14} strokeWidth={3} />}
+            {selectAll.checked && <CheckIcon size={14} />}
           </span>
           {selectAll.label ?? "Select all chats"}
         </button>

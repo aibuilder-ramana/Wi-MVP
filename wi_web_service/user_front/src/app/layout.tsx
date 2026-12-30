@@ -1,9 +1,9 @@
 import type { Metadata, Viewport } from "next";
 // Fonts are self-hosted from npm, so the app runs and builds without internet access.
-import "@fontsource/inter/400.css";
-import "@fontsource/inter/500.css";
-import "@fontsource/inter/600.css";
-import "@fontsource/inter/700.css";
+import "@fontsource/manrope/400.css";
+import "@fontsource/manrope/500.css";
+import "@fontsource/manrope/600.css";
+import "@fontsource/manrope/700.css";
 import "./globals.css";
 import { WiShell } from "@/components/wi/WiShell";
 
@@ -19,7 +19,7 @@ export const viewport: Viewport = {
   viewportFit: "cover",
   // The on-screen keyboard shrinks the page, so the message box stays above it.
   interactiveWidget: "resizes-content",
-  themeColor: "#ffffff", // = --surface-card, the chat's background (metadata cannot read CSS vars)
+  themeColor: "#FDFBF8", // = --surface-card, the chat's background (metadata cannot read CSS vars)
 };
 
 /** Chat with Wi (the same conversation as WhatsApp), Circle Intelligence, connectors, channels and settings. */

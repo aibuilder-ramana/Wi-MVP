@@ -1,5 +1,5 @@
 // design-system/README.md › Iconography
-// Wi's icons are Lucide (lucide.dev): line icons on a 24×24 grid, 2px stroke,
+// Wi's icons are Lucide (lucide.dev): line icons on a 24×24 grid, 1.75px stroke,
 // round caps/joins, currentColor. Screens import them from here, never from
 // lucide-react directly, so every icon gets Wi's default size (20px) and the
 // set stays one list (design-system/components/Icons/README.md).
@@ -77,7 +77,7 @@ type IconProps = LucideProps;
 
 /** Default size 20 (Lucide's is 24); decorative unless given an aria-label. */
 function wi(Icon: LucideIcon, defaults: Partial<LucideProps> = {}) {
-  const WiIcon = ({ size = 20, ...rest }: IconProps) => <Icon size={size} {...defaults} {...rest} />;
+  const WiIcon = ({ size = 20, ...rest }: IconProps) => <Icon size={size} strokeWidth={1.75} {...defaults} {...rest} />;
   WiIcon.displayName = `Wi${Icon.displayName ?? "Icon"}`;
   return WiIcon;
 }

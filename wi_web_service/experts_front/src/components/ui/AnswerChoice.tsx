@@ -54,7 +54,7 @@ export function AnswerChoice({
             isCorrect ? "border-success bg-success text-white" : "border-border-control bg-surface-card text-text-muted",
           )}
         >
-          <CheckIcon size={18} strokeWidth={3} />
+          <CheckIcon size={18} />
         </button>
         <button
           type="button"
@@ -67,7 +67,7 @@ export function AnswerChoice({
             isIncorrect ? "border-danger bg-danger text-white" : "border-border-control bg-surface-card text-text-muted",
           )}
         >
-          <CloseIcon size={18} strokeWidth={3} />
+          <CloseIcon size={18} />
         </button>
         {isCorrect && (
           <span className="ml-auto">

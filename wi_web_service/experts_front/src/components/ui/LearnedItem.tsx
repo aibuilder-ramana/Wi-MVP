@@ -38,7 +38,7 @@ export function LearnedItem({
             : "border-border-control bg-surface-card text-transparent",
         )}
       >
-        <CheckIcon size={12} strokeWidth={3} />
+        <CheckIcon size={12} />
       </span>
       <span className={cn("body min-w-0 flex-1", dropped ? "line-through text-text-muted" : "text-ink")}>
         {text}

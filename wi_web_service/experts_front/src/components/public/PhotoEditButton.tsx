@@ -47,10 +47,10 @@ export function PhotoEditButton({ className = "", empty = false }: { className?:
     return (
       <>
         <button type="button" onClick={pick} disabled={state === "busy"} aria-label="Add your photo"
-                className="absolute inset-0 flex flex-col items-center justify-end gap-1 rounded-full pb-7 text-sm font-semibold text-[#1F5FD1] transition-colors hover:bg-black/5 disabled:opacity-60">
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-[#C9D6EC] bg-white px-3 py-1.5 shadow-sm">
+                className="absolute inset-0 flex flex-col items-center justify-end gap-1 rounded-full pb-7 text-sm font-semibold text-brand-blue transition-colors hover:bg-black/5 disabled:opacity-60">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-border-control bg-white px-3 py-1.5 shadow-sm">
             {state === "busy"
-              ? <span className="size-3.5 animate-spin rounded-full border-2 border-[#1F5FD1] border-t-transparent" />
+              ? <span className="size-3.5 animate-spin rounded-full border-2 border-brand-blue border-t-transparent" />
               : <PencilIcon size={13} />}
             Add photo
           </span>
@@ -65,9 +65,9 @@ export function PhotoEditButton({ className = "", empty = false }: { className?:
     <div className={`flex flex-col items-center ${className}`}>
       <button type="button" onClick={pick} disabled={state === "busy"}
               aria-label="Change your photo" title="Change your photo"
-              className="inline-flex size-9 items-center justify-center rounded-full border border-[#C9D6EC] bg-white text-[#1F5FD1] shadow-sm transition-colors hover:bg-[#F2F7FF] disabled:opacity-60">
+              className="inline-flex size-9 items-center justify-center rounded-full border border-border-control bg-white text-brand-blue shadow-sm transition-colors hover:bg-[#F2F7FF] disabled:opacity-60">
         {state === "busy"
-          ? <span className="size-4 animate-spin rounded-full border-2 border-[#1F5FD1] border-t-transparent" />
+          ? <span className="size-4 animate-spin rounded-full border-2 border-brand-blue border-t-transparent" />
           : <PencilIcon size={15} />}
       </button>
       {state === "failed" && <span role="alert" className="mt-1 whitespace-nowrap text-xs text-red-600">Couldn’t upload. Try a JPEG or PNG.</span>}

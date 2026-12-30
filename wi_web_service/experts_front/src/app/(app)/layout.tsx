@@ -44,7 +44,7 @@ export default function ExpertAppLayout({ children }: { children: ReactNode }) {
   return (
     <AppFrame.Provider value>
     <TopBarSlot.Provider value={tab ? slot : null}>
-      <div className="flex h-dvh w-full bg-surface-page text-ink">
+      <div data-side="expert" className="flex h-dvh w-full bg-surface-page text-ink">
         <aside className="hidden w-[248px] shrink-0 border-r border-border-subtle bg-surface-side lg:flex">
           <ExpertSidebar />
         </aside>

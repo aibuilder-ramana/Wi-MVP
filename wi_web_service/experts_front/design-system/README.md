@@ -1,5 +1,7 @@
 # Wi Design System
 
+> **ui-lab (2026-12-30): brand foundations.** Colours, type (Manrope), radii and logo now come from Wi's brand handoff; `tokens.css` is the truth. Token names are the old ones (`brand-blue` is petrol, `brand-green` is coral: decorative only, never text). State colours are error `#A23B32`, success `#3D6B47`, warning `#855A12`. Surfaces are 8px for users and 6px inside `data-side="expert"`; buttons are 8px on both. Icons: Lucide, 1.75px. The sections below that name blue, Inter or Space Grotesk describe the previous look.
+
 Wi connects people with verified experts and their AI digital twins. This system is the look, voice and building blocks of the Wi Experts experience: a calm, light, blue-and-white mobile web app where every screen asks for one thing at a time.
 
 Built from the Wi Experts Experience design canvas (expert onboarding v1–v3 and the customer WhatsApp flow). Values here are the exact ones used in those screens.
@@ -46,7 +48,7 @@ The screen is `w-full max-w-screen-mobile` (390px on wide displays, never wider 
 
 ## Iconography
 
-**[Lucide](https://lucide.dev)** line icons: 24×24 grid, 2px stroke, round caps and joins, `currentColor`, 20px by default. The set and its sizes are in `components/Icons/README.md`; add an icon there before a screen uses it. Icon tiles are 36–44px squares with `radius-md` on `tint-blue` with `brand-blue` icons. Never use emoji as icons. Third-party marks (Google, LinkedIn, Plaid, YouTube) are not redrawn: use a generic icon plus the name in text.
+**[Lucide](https://lucide.dev)** line icons: 24×24 grid, 1.75px stroke, round caps and joins, `currentColor`, 20px by default. The set and its sizes are in `components/Icons/README.md`; add an icon there before a screen uses it. Icon tiles are 36–44px squares with `radius-md` on `tint-blue` with `brand-blue` icons. Never use emoji as icons. Third-party marks (Google, LinkedIn, Plaid, YouTube) are not redrawn: use a generic icon plus the name in text.
 
 ## Third-party screens
 

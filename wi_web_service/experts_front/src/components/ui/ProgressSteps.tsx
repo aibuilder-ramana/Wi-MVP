@@ -25,7 +25,7 @@ export function ProgressSteps({ steps }: { steps: Step[] }) {
             {s.status === "working" && <Spinner size={20} className="text-brand-blue" />}
             {s.status === "done" && (
               <span className="inline-flex size-5 items-center justify-center rounded-full bg-success text-white animate-[wiShow_0.3s_ease-out]">
-                <CheckIcon size={12} strokeWidth={3} />
+                <CheckIcon size={12} />
               </span>
             )}
           </span>

@@ -52,7 +52,7 @@ export function PriceRow({
               checked ? "bg-brand-blue text-white" : "border-emphasis border-border-control bg-surface-card",
             )}
           >
-            {checked && <CheckIcon size={16} strokeWidth={3} />}
+            {checked && <CheckIcon size={16} />}
           </span>
           <span className={cn("label", checked ? "text-ink" : "text-text-muted")}>{label}</span>
         </label>

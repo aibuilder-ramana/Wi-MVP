@@ -422,7 +422,7 @@ function ExpertChat({ chatId, expert = "", book }: {
                     disabled={!draft.trim() || sending}
                     className="flex size-[34px] shrink-0 items-center justify-center rounded-pill bg-brand-blue text-white hover:bg-brand-blue-hover disabled:bg-surface-sunk disabled:text-text-muted"
                   >
-                    <ArrowUpIcon size={16} strokeWidth={2.4} />
+                    <ArrowUpIcon size={16} />
                   </button>
                 </form>
                 </>
@@ -582,7 +582,7 @@ function MessageRow({ message: m, first, asking, onBook, onPick }: {
     const isBooked = m.meta.event === "booked";
     return (
       <span className={cn("inline-flex items-center gap-1.5 self-center rounded-pill px-3 py-1 text-xs", isBooked ? "bg-success-tint font-medium text-success" : "bg-surface-subtle text-text-secondary")}>
-        {isBooked && <CheckIcon size={12} strokeWidth={2.5} />}
+        {isBooked && <CheckIcon size={12} />}
         {m.body}
       </span>
     );
@@ -760,7 +760,7 @@ function Booked({ first, label, line, onDone }: { first: string; label: string; 
     <div className="flex-1 overflow-y-auto">
       <div className="flex w-full max-w-[680px] flex-col gap-5 px-4 py-8 sm:px-8">
         <span className="inline-flex h-[22px] items-center gap-1 self-start rounded-pill bg-success-tint px-2 text-xs font-medium text-success">
-          <CheckIcon size={12} strokeWidth={2.5} /> Booked
+          <CheckIcon size={12} /> Booked
         </span>
         <h2 className="m-0 text-[22px] font-semibold leading-7 tracking-[-0.02em]">
           {label} with {first}

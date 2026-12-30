@@ -1,11 +1,11 @@
 "use client";
-// The Wi card's QR code: error correction M, #0E2F6B on white with a quiet zone.
+// The Wi card's QR code: error correction M, #343238 on white with a quiet zone.
 // Each horizontal run of dark squares is one rounded bar; the three corner
 // markers are rounded squares with a round centre. Still a standard QR code.
 import QRCode from "qrcode";
 import { useMemo } from "react";
 
-const INK = "#0E2F6B";
+const INK = "#343238";
 const QUIET = 4;            // modules of clear space on every side (the QR standard)
 
 /** An SVG path for a square of side `w` at (x, y) with corners of radius `r`. */
