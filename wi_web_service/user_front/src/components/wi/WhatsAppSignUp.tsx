@@ -186,7 +186,7 @@ export function SignUpTerms() {
 }
 
 /** Where to go once signed in: the expert app page that sent them here (?next=/experts/...),
- *  or the chat with an expert their public page's Chat / Book a call asked for
+ *  or the chat with an expert their public page's Chat / Book a consultation asked for
  *  (?next=/expert-chat?expert=<page name>[&book=1]), else the chat with Wi.
  *  Only these paths of this site: never another site, never `//` or `..`. */
 export function nextAfterSignUp(): string {

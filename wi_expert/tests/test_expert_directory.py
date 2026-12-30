@@ -85,7 +85,7 @@ def test_an_empty_question_is_refused(live_db, client, chats_on, monkeypatch):
 
 @requires_db
 def test_the_public_pages_chat_finds_the_expert_and_the_users_chat_without_opening_one(live_db, client, chats_on, monkeypatch):
-    # Chat / Book a call on the public page land in the user app's chat page: it reads the
+    # Chat / Book a consultation on the public page land in the user app's chat page: it reads the
     # expert (by id or by page name) and the chat if one is open. Nothing is created.
     expert_id = _seed(live_db)
     _listed(monkeypatch)

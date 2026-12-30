@@ -3,10 +3,10 @@
 // the public page for experts" - one calm, professional layout on every screen, in the style
 // of the expert's own Profile (components/app/ProfileView.tsx): who they are, ask them a
 // question, about, what they help with, links, how it works and sharing on the left; the
-// call card (lengths, prices, next open times, Book a call and Chat) beside it on a desktop,
+// call card (lengths, prices, next open times, Book a consultation and Chat) beside it on a desktop,
 // after who they are and Ask on a phone, with the actions pinned to the bottom of the screen.
 // The same content as before. The open times are shown to set expectations: the time is
-// picked in the chat after Book a call (the page never sent one).
+// picked in the chat after Book a consultation (the page never sent one).
 import { useEffect, useState, type ReactNode } from "react";
 import {
   CalendarIcon, CheckIcon, ClockIcon, GlobeIcon, LinkIcon, MapPinIcon, MessageCircleIcon, ShieldCheckIcon,
@@ -46,7 +46,7 @@ export function ExpertPage({ id, address, data }: { id: string; address: string;
 
   // Whose page is this? Until it is known, Ask, Book and a shared ?do= link wait (Codex
   // review, 2026-12-19: a quick click or a ?do=book link could act before the check).
-  // The expert on their own page: no Chat / Book a call (you can't consult yourself).
+  // The expert on their own page: no Chat / Book a consultation (you can't consult yourself).
   const [checked, setChecked] = useState<{ id: string; own: boolean } | null>(null);
   const mayBeOwn = signedIn && session.isExpert;
   useEffect(() => {
@@ -63,10 +63,10 @@ export function ExpertPage({ id, address, data }: { id: string; address: string;
       : checked?.id === id ? (checked.own ? "own" : "other") : "unknown";
   const own = owner === "own";
 
-  // Chat and Book a call go straight into the chat with this expert in the user app
+  // Chat and Book a consultation go straight into the chat with this expert in the user app
   // (owner, 2026-12-18): signed in, at once; otherwise through sign-up, which returns there.
   // A question typed here goes to the chat through this tab's storage, never the
-  // address (lib/public/draft.ts); Book a call opens the call lengths.
+  // address (lib/public/draft.ts); Book a consultation opens the call lengths.
   const chatHref = (action: Action) => `/expert-chat?expert=${encodeURIComponent(address)}${action === "book" ? "&book=1" : ""}`;
   const start = (action: Action, asked = "") => {
     if (owner !== "other") return;
@@ -110,7 +110,7 @@ export function ExpertPage({ id, address, data }: { id: string; address: string;
   const actions = own ? copyButton : (
     <div className="flex gap-2 lg:flex-col">
       <button type="button" disabled={busy !== null || owner === "unknown"} onClick={() => start("book")} className={primaryButton}>
-        {busy === "book" ? <Spinner size={16} /> : <><CalendarIcon size={16} />Book a call</>}
+        {busy === "book" ? <Spinner size={16} /> : <><CalendarIcon size={16} />Book a consultation</>}
       </button>
       <button type="button" disabled={busy !== null || owner === "unknown"} onClick={() => start("chat")} className={secondaryButton}>
         {busy === "chat" ? <Spinner size={16} /> : <><MessageCircleIcon size={16} /><span className="lg:hidden">Chat</span><span className="hidden lg:inline">Chat with {first}</span></>}
@@ -212,7 +212,7 @@ export function ExpertPage({ id, address, data }: { id: string; address: string;
             ) : (
               <p className="m-0 mt-1.5 text-sm text-text-muted">No open times right now. Ask {first} in the chat and they&apos;ll find one.</p>
             )}
-            {times.length > 0 && <p className="m-0 mt-1 text-xs text-text-muted">You pick your time after Book a call.</p>}
+            {times.length > 0 && <p className="m-0 mt-1 text-xs text-text-muted">You pick your time after Book a consultation.</p>}
           </div>
           <div className="hidden lg:block">{own ? <OwnNote /> : null}{actions}</div>
           {!own && !signedIn && session.status !== "loading" && (
@@ -264,7 +264,7 @@ export function ExpertPage({ id, address, data }: { id: string; address: string;
             </ol>
           </Card>
 
-          <Card title={`Know someone who should talk to ${first}?`} note={`Share this page. They can ask ${first} a question or book a call.`}>
+          <Card title={`Know someone who should talk to ${first}?`} note={`Share this page. They can ask ${first} a question or book a consultation.`}>
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
               {url && (
                 <div className="flex min-w-0 flex-1 items-center gap-3 rounded-lg border border-border-subtle p-3">

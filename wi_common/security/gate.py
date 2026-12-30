@@ -59,7 +59,7 @@ EXPERT_SUGGESTIONS_PATH = "/internal/experts/suggestions"
 # The ChatGPT / Claude connector's "Find a Wi Expert" (owner, 2026-12-29: real listed
 # experts, also before sign-in): the listed expert who fits, or null. Nothing is kept
 # and no chat is opened - the card links to the expert's public page (/@handle),
-# where Chat and Book a call ask the person to sign in.
+# where Chat and Book a consultation ask the person to sign in.
 EXPERT_MATCH_PATH = "/internal/experts/match"
 
 

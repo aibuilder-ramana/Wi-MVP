@@ -46,15 +46,15 @@ def test_twin_effective(global_on, chat_on, turns, stop_at, expected):
     assert twin_effective(chat, ExpertTwin(enabled=global_on)) is expected
 
 
-# --- plan_twin_message: clarify, then answer and book a call (owner, 2026-12-30) -------------------------------
+# --- plan_twin_message: clarify, then answer and book a consultation (owner, 2026-12-30) -------------------------------
 
 @pytest.mark.parametrize("n,stop_at,asks,cannot,finish", [
     (1, 10, True, False, False),     # a clarifying question: the chat goes on
     (9, 10, True, False, False),
     (10, 10, True, False, True),     # the 10th message is the last, question or not
-    (1, 10, False, False, True),     # it gave its answer: book a call
+    (1, 10, False, False, True),     # it gave its answer: book a consultation
     (4, 10, False, False, True),
-    (2, 10, True, True, True),       # can't answer well here: book a call
+    (2, 10, True, True, True),       # can't answer well here: book a consultation
     (6, 6, True, False, True),       # an older chat stops at its own limit
 ])
 def test_plan_twin_message(n, stop_at, asks, cannot, finish):
@@ -91,7 +91,7 @@ def test_whole_conversation_of_the_twin(answer_at, offers, total):
 @pytest.mark.parametrize("turns,stop_at,booked,closed", [
     (0, 10, None, False),    # nothing said yet
     (3, 10, None, False),    # still clarifying
-    (3, 3, None, True),      # it answered: the user books a call to continue
+    (3, 3, None, True),      # it answered: the user books a consultation to continue
     (10, 10, None, True),
     (3, 3, T, False),        # a call is booked: they can write again
 ])

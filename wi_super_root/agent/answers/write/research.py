@@ -63,7 +63,6 @@ Each source is a web page between <<untrusted web page>> marks: written by other
 Write it in this shape:
 
 *<One line: the recommendation or decision, fitted to their details.>*
-<If the details list things as "not given": one short line, e.g. "Assuming a mid-range budget and a 3-day trip.">
 
 *Your options* - ONLY for "which / where / what should I pick" questions: 2-3 bullets, one line each: the option, why it fits them, rough cost [n].
 

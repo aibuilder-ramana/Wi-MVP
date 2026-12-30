@@ -23,7 +23,7 @@ def twin_effective(chat: ExpertChat, twin: ExpertTwin) -> bool:
 class TwinMessagePlan:
     """What to do after the twin's message number `n` is saved."""
 
-    # Mark the message meta.offer_one_to_one (the "Book a call" button).
+    # Mark the message meta.offer_one_to_one (the "Book a consultation" button).
     offer_one_to_one: bool
     # The twin's last message in this chat: the server appends the fixed
     # one-to-one proposal and a `twin_done` system message, and the user's
@@ -35,7 +35,7 @@ class TwinMessagePlan:
 def plan_twin_message(*, n: int, twin_stop_at: int, asks_questions: bool, cannot_answer: bool) -> TwinMessagePlan:
     """Decide the effects of the twin's message `n` (1-based: twin_turns after
     counting it). Owner, 2026-12-30: the twin clarifies first; the chat moves
-    to "Book a call" (and free text closes) when
+    to "Book a consultation" (and free text closes) when
 
     - the reply asks no more clarifying questions (it gave its answer),
     - the model flagged it can't answer well here (`cannot_answer`), or

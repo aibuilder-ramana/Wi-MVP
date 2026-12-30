@@ -4,7 +4,9 @@ Owner decisions, 2026-12-30. Research:
 - `docs/research/reports/Assistant memory and context continuity.md`
 - `docs/research/reports/Per turn prompt assembly for Wi.md`
 
-This PR adds only the tables (migration `e3b7c1d9f4a6`). The code that uses them comes in the
+Status 2026-12-30: tables migrated in production (#528); sections 2-4 and the waiting list are built (W-170..W-173). Owner change: "Not sure" is asked again next time; it is kept as asked_unknown and shown under "You weren't sure about".
+
+The tables came first (migration `e3b7c1d9f4a6`). The code that uses them comes in the
 follow-up PRs below, each with tests, hand-run eval cases and an AGENT_ISSUES row. Order:
 deploy code first, then migrate.
 

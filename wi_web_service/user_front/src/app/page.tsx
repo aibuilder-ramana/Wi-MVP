@@ -701,7 +701,7 @@ function CopyButton({ text }: { text: string }) {
 }
 
 /** The listed expert who fits this question, under Wi's answer (the mockup's "Best match").
- *  Book a call opens the booking sheet over the chat (owner, 2026-12-19); Chat opens
+ *  Book a consultation opens the booking sheet over the chat (owner, 2026-12-19); Chat opens
  *  the chat with the expert. */
 function ExpertMatch({ card, member, question }: { card: ExpertCard; member: boolean; question: string }) {
   const href = card.chat_id ? expertChatHref(card.chat_id) : "/";
@@ -750,7 +750,7 @@ function ExpertMatch({ card, member, question }: { card: ExpertCard; member: boo
           {/* No prices means nothing to book: Chat only. */}
           {card.price && <button type="button" onClick={member ? () => setBooking(true) : openSignUp}
                   className="inline-flex h-10 items-center rounded-pill bg-brand-blue px-4 text-sm font-medium text-white hover:bg-brand-blue-hover sm:h-9">
-            Book a call
+            Book a consultation
           </button>}
         </div>
       )}

@@ -130,8 +130,14 @@ def test_one_round_only_after_a_reply_to_wis_questions_nothing_is_asked():
     assert check.asked_before and check.ask == ()
     assert [q.key for q in check.assumed] == ["days", "people", "budget"]
     note = check.details_note()
-    assert note.startswith("[details they gave: destination: Kerala | not given - assume and say so in one line: ")
+    assert note.startswith("[details they gave: destination: Kerala | not given - assume: ")
     assert "budget: mid-range" in note
+    # Shown above the answer by code (owner, 2026-12-30), so the writer doesn't repeat it.
+    assert note.endswith(f"{clarify_question.SHOWN_NOTE}]")
+    shown = check.shown_block()
+    # "days" would have been asked and is still missing: they weren't sure of it.
+    assert shown.startswith("*What I know about you:* destination: Kerala\n*You weren't sure about:* days\n*Assuming:* ")
+    assert "mid-range" in shown
 
 
 def test_when_wi_already_knows_them_the_answer_says_so():
@@ -146,27 +152,34 @@ def test_when_wi_already_knows_them_the_answer_says_so():
     note = check.details_note()
     assert "details they gave: goal: switch my career" in note
     assert "what Wi already knows about them and used: current_role: backend engineer on AI systems" in note
-    assert clarify_question.NO_QUESTIONS_OPENING in note
+    assert check.shown_block().startswith(
+        "*What I know about you:* current role: backend engineer on AI systems; goal: switch my career")
 
 
 def test_known_from_the_profile_but_still_asking_says_nothing_about_knowing():
     profile = "Works as a backend engineer. Lives in Pune, India."
     check = clarify_question.parse(_raw(known=[_known("role", "backend engineer", "profile")]), "Plan a holiday", profile)
-    assert check.ask and clarify_question.NO_QUESTIONS_OPENING not in check.details_note()
+    assert check.ask and check.shown_block() == ""        # questions first: nothing shown yet
 
 
 def test_assuming_without_asking_also_says_so_first():
     """Owner, 2026-12-29: "we have not asked clarification questions, tell me that"."""
     check = clarify_question.parse(_raw(complexity="instant"), "Plan a holiday", "")
     assert check.ask == () and check.assumed
-    assert clarify_question.NO_QUESTIONS_OPENING not in check.details_note()      # a plain fact: just the answer
+    assert check.shown_block() == ""      # a plain fact: just the answer
     cheap = [_m("budget", "detail", "low", "What budget?", "mid-range")]
     one = clarify_question.parse(_raw(complexity="multi_step", missing=cheap), "Plan a holiday", "")
-    assert one.ask == () and one.assumed and clarify_question.NO_QUESTIONS_OPENING in one.details_note()
-    # Right after they answered Wi's questions, it doesn't say it asked none.
-    answered = clarify_question.parse(_raw(known=[_known("destination", "Kerala")], answers=True), "Kerala, 4 days",
-                                      PROFILE, asked_topic="family trip")
-    assert answered.ask == () and clarify_question.NO_QUESTIONS_OPENING not in answered.details_note()
+    assert one.ask == () and one.shown_block() == "*Assuming:* mid-range"
+
+
+def test_not_sure_answers_show_under_you_werent_sure_about():
+    """Owner, 2026-12-30: "Not sure" is asked again next time, and the answer shows it."""
+    asked = clarify_question.parse(_raw(known=[_known("destination", "Kerala")]), "Plan a holiday", PROFILE)
+    after = clarify_question.answered(asked)
+    assert after.ask == () and after.unsure == asked.ask
+    shown = after.shown_block()
+    assert asked.ask and shown.startswith("*You weren't sure about:* " + "; ".join(q.key for q in asked.ask))
+    assert "\n*Assuming:* " in shown
 
 
 def test_a_new_message_that_doesnt_answer_is_asked_again():
@@ -401,7 +414,8 @@ async def test_after_the_answers_research_gets_what_to_assume(world):
                         "question": "Plan a family holiday to Kerala"}   # no plan offer
     assert world["scored"] == ["Plan a family holiday to Kerala"]   # scored once, on the complete question
     details = world["research"][0][1]
-    assert details.startswith("[details they gave: destination: Kerala | not given - assume and say so")
+    assert details.startswith("[details they gave: destination: Kerala | not given - assume: ")
+    assert text.startswith("*What I know about you:* destination: Kerala")
 
 
 async def test_an_emergency_gets_research_then_the_follow_up_questions(world):
@@ -461,8 +475,12 @@ async def test_a_low_score_goal_gets_the_quick_answer_and_no_plan_offer(world):
     """Owner, 2026-12-15: no [Make it a plan] button after an answer."""
     world["score"] = 0.3                                                # no research
     world["check"] = clarify_question.parse(_raw("interview prep", "goal", answers=True), "x", "", "interview prep")
-    assert await _get_answer("prepare for system design interviews") == ("Goa", None)
-    assert "not given - assume and say so" in world["quick"][0]
+    text, artifact = await _get_answer("prepare for system design interviews")
+    # What Wi assumed is shown above the answer, so the answer is sent exactly as written.
+    assert "*Assuming:* " in text and text.endswith("\n\nGoa")
+    assert artifact == {"kind": answers_run.ANSWER_ARTIFACT_KIND, "text": text,
+                        "question": "prepare for system design interviews"}
+    assert "not given - assume: " in world["quick"][0]
 
 
 async def test_a_researched_goal_gets_no_plan_offer_either(world):

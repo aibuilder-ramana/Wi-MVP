@@ -312,7 +312,7 @@ async def _send_recommendation_carousel(from_number: str, finalists: list[dict[s
 # Sent as its own message just before the expert card (demo), so the
 # answer above and the expert below read as two different things.
 EXPERT_INTRO = "Here is the Wi Expert who can help"
-EXPERT_INTRO_MESSAGE = f"━━━━━━━━━━━━━━\n👇 *{EXPERT_INTRO}*\n_Ask them your question, or book a call._"
+EXPERT_INTRO_MESSAGE = f"━━━━━━━━━━━━━━\n👇 *{EXPERT_INTRO}*\n_Ask them your question, or book a consultation._"
 
 
 async def _send_expert_carousel(from_number: str, cards: list[dict[str, Any]], question: str) -> None:

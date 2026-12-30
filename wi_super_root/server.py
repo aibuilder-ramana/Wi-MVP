@@ -35,6 +35,7 @@ from wi_rag import retention as rag_retention
 from wi_rag.graph import get_graph_service
 from wi_super_root.agent.answers.criticality import canary as criticality_canary
 from wi_super_root.agent.answers.criticality import client as criticality_client
+from wi_super_root.agent.memory import extraction as memory_extraction
 from wi_super_root.agent.memory.chat import retention as retention
 from wi_super_root.agent.memory.chat.checkpoints import close_checkpointer, init_checkpointer
 from wi_super_root.config import get_settings
@@ -128,6 +129,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # Chats older than AGENT_CHAT_RETENTION_DAYS become a summary (retention.py).
     chat_retention_task = asyncio.create_task(retention.run(stop_rag_consumer))
     chat_retention_task.add_done_callback(log_task_exception("wi_agent_chat_retention"))
+    # Saves what is worth keeping from the user's own messages once a chat goes quiet (extraction.py).
+    memory_extraction_task = asyncio.create_task(memory_extraction.run(stop_rag_consumer))
+    memory_extraction_task.add_done_callback(log_task_exception("wi_agent_memory_extraction"))
     # A bad criticality bundle or Jev URL fails startup here, as it did the old service.
     if criticality_local.configured():
         criticality_local.engine()
@@ -145,6 +149,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     await rag_consumer_task
     await rag_retention_task
     await chat_retention_task
+    await memory_extraction_task
     await canary_task
     await recovery_task
     await criticality_client.aclose()

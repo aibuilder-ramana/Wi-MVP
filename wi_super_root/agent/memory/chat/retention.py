@@ -1,12 +1,17 @@
-"""Chat retention: Wi keeps a conversation for AGENT_CHAT_RETENTION_DAYS (30).
+"""Chat retention. Conversations are kept until the account is deleted
+(owner, 2026-12-30); Gmail and Calendar content in them is not: it is
+cleared after AGENT_CHAT_RETENTION_DAYS (30), as the Google data policy
+promises (docs/security/GMAIL_DATA_HANDLING.md).
 
 A background sweep in wi-super-root, every AGENT_CHAT_RETENTION_SWEEP_SECONDS
 (6 h), one instance at a time (Postgres advisory lock):
 
-- Each account's agent thread: turns older than the window are replaced by
-  one short summary (messages.py), and the older checkpoints, which still
-  held them and every tool result, are deleted. Only threads idle for an
-  hour are touched, so a conversation in progress is never rewritten.
+- Each account's agent thread: in turns older than the window that used a
+  Gmail or Calendar tool, those tool results and Wi's replies are replaced
+  by a short note (clear_google_turns), and the older checkpoints, which
+  still held them, are deleted. Summaries written before 2026-12-30 stay.
+  Only threads idle for an hour are touched, so a conversation in progress
+  is never rewritten.
 - Sign-up threads (keyed by phone, not by account) idle past the window
   are deleted outright.
 - Drafts waiting for a YES (pending_agent_actions) are deleted a day after
@@ -29,7 +34,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from langchain_core.messages import BaseMessage, HumanMessage, RemoveMessage
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, RemoveMessage, ToolMessage
 from langchain_core.runnables import RunnableConfig
 from langgraph.graph.message import REMOVE_ALL_MESSAGES
 from sqlalchemy import text
@@ -49,34 +54,6 @@ logger = logging.getLogger("wi_super_root.agent.memory.chat.retention")
 # Any fixed number shared by every super-root replica.
 _LOCK_KEY = 7_291_830_114
 _IDLE = timedelta(hours=1)
-
-_SUMMARY_PROMPT = (
-    "You keep a short memory of a user's past conversations with Wi, a personal assistant on WhatsApp. "
-    "Update the memory using the older conversation below, then reply with the updated memory only.\n"
-    "Keep only what will help Wi later: preferences the user stated, facts they shared about themselves, "
-    "and things still in progress or promised.\n"
-    "Never include email or message contents, phone numbers, email addresses, street addresses, amounts, "
-    "passwords or codes, or details about other people beyond a first name and their role.\n"
-    "At most 8 short bullet points. If nothing is worth keeping, reply with NONE."
-)
-
-
-async def summarize(previous: str, older: list[BaseMessage], user_id: uuid.UUID) -> str:
-    """The updated summary, or `previous` unchanged if the model call fails
-    or finds nothing worth keeping. Never raises: retention must not depend
-    on the summary being written."""
-    transcript = thread_messages.transcript(older)
-    if not transcript:
-        return previous
-    prompt = f"Current memory:\n{previous or '(empty)'}\n\nOlder conversation:\n{transcript}"
-    try:
-        client = fast_client(LLMUsage(Feature.AGENT_MEMORY, user_id))
-        result = (await acomplete(client, _SUMMARY_PROMPT, prompt, 400, None, 0.0)).strip()
-    except Exception:
-        logger.warning("chat summary failed; keeping the previous summary", exc_info=True)
-        return previous
-    return previous if not result or result.upper() == "NONE" else result
-
 
 async def _message_times(config: RunnableConfig, messages: list[BaseMessage]) -> dict[str, datetime]:
     """When each message was added: from its stamped id, else the first
@@ -110,14 +87,59 @@ def _turn_times(messages: list[BaseMessage], times: dict[str, datetime]) -> dict
     return result
 
 
+# Tools whose results hold Gmail or Calendar content (agent/tools/google/).
+GOOGLE_TOOLS = frozenset({
+    "get_recent_emails", "search_emails", "draft_send_email", "draft_reply_email",
+    "get_upcoming_events", "find_events", "find_free_slots", "draft_create_event", "draft_update_event",
+    "draft_delete_event", "draft_respond_to_invite",
+})
+CLEARED_TOOL = "(Email or calendar content, not kept after 30 days.)"
+CLEARED_REPLY = "(An answer from your email or calendar, not kept after 30 days.)"
+
+
+def _text_of(message: BaseMessage) -> str:
+    content = message.content
+    if isinstance(content, list):
+        return " ".join(b.get("text", "") for b in content if isinstance(b, dict))
+    return str(content or "")
+
+
+def clear_google_turns(messages: list[BaseMessage], times: dict[str, datetime],
+                       cutoff: datetime) -> tuple[list[BaseMessage], int]:
+    """Turns older than `cutoff` that used a Gmail or Calendar tool: those
+    tool results and Wi's replies in the turn are replaced by a short note.
+    Everything else stays. Returns the messages and how many were cleared."""
+    out = list(messages)
+    cleared = 0
+    starts = [i for i, m in enumerate(out) if isinstance(m, HumanMessage)] + [len(out)]
+    for start, end in zip(starts, starts[1:], strict=False):
+        started = times.get(out[start].id or "")
+        if started is None or started >= cutoff:
+            continue
+        turn = range(start + 1, end)
+        if not any(isinstance(out[i], ToolMessage) and out[i].name in GOOGLE_TOOLS for i in turn):
+            continue
+        for i in turn:
+            message = out[i]
+            if isinstance(message, ToolMessage) and message.name in GOOGLE_TOOLS and _text_of(message) != CLEARED_TOOL:
+                out[i] = message.model_copy(update={"content": CLEARED_TOOL, "artifact": None})
+                cleared += 1
+            elif isinstance(message, AIMessage) and not message.tool_calls and _text_of(message).strip() \
+                    and _text_of(message) != CLEARED_REPLY:
+                out[i] = message.model_copy(update={"content": CLEARED_REPLY})
+                cleared += 1
+    return out, cleared
+
+
 async def compact_thread(user_id: uuid.UUID, now: datetime, thread_id: str | None = None) -> str:
-    """Applies the window to one account's thread. Returns what happened:
-    "compacted", "kept" (nothing older than the window), "deleted"
-    (everything was older and there was no summary to keep) or "empty"."""
+    """Applies the retention rules to one account's thread (owner,
+    2026-12-30): the conversation is kept until the account is deleted, but
+    Gmail and Calendar content older than chat_retention_days is cleared
+    (clear_google_turns), and the older checkpoints, which still held it,
+    are deleted. Returns "cleared", "kept" (nothing to clear) or "empty"."""
     from wi_super_root.agent.graph import get_agent_graph  # graph imports this module's package
 
-    days = get_settings().agent.chat_retention_days
-    cutoff = now - timedelta(days=days)
+    cutoff = now - timedelta(days=get_settings().agent.chat_retention_days)
     graph = get_agent_graph(False)       # both graphs share one state schema and checkpointer
     thread_id = thread_id or str(user_id)       # the WhatsApp thread unless told (threads.py)
     config: RunnableConfig = {"configurable": {"thread_id": thread_id}}
@@ -126,32 +148,19 @@ async def compact_thread(user_id: uuid.UUID, now: datetime, thread_id: str | Non
     if not messages:
         return "empty"
     times = _turn_times(messages, await _message_times(config, messages))
-    keep_from = thread_messages.first_kept_index(messages, times, cutoff)
-    older = [m for m in messages[:keep_from] if not thread_messages.is_summary(m)]
-    if not older:
+    updated, cleared = clear_google_turns(messages, times, cutoff)
+    if not cleared:
         return "kept"
-
-    summary = await summarize(thread_messages.previous_summary(messages), older, user_id)
+    # Pruning drops the checkpoints that dated unstamped messages: stamp them first.
     kept = [
-        m if thread_messages.stamped_time(m) else m.model_copy(update={"id": thread_messages.stamped_id(times.get(m.id or "", now))})
-        for m in messages[keep_from:]
+        m if thread_messages.stamped_time(m) or thread_messages.is_summary(m)
+        else m.model_copy(update={"id": thread_messages.stamped_id(times.get(m.id or "", now))})
+        for m in updated
     ]
-    new_messages: list[BaseMessage] = ([thread_messages.summary_message(summary, days)] if summary else []) + kept
-    if not new_messages:
-        # Everything is past the window and there is no summary to keep:
-        # nothing remains, so the whole thread goes. (Writing an empty
-        # message list crashed LangGraph's routing - "list index out of
-        # range" - on 2026-11-28.)
-        await get_checkpointer().adelete_thread(thread_id)
-        logger.info("chat thread deleted: nothing left within the window", extra={"user_id": str(user_id), "dropped": len(older)})
-        return "deleted"
-    await graph.aupdate_state(
-        config, {"messages": [RemoveMessage(id=REMOVE_ALL_MESSAGES), *new_messages]}, as_node="agent",
-    )
-    # The earlier checkpoints still hold every dropped message and tool result.
+    await graph.aupdate_state(config, {"messages": [RemoveMessage(id=REMOVE_ALL_MESSAGES), *kept]}, as_node="agent")
     await get_checkpointer().aprune([thread_id], strategy="keep_latest")
-    logger.info("chat thread compacted", extra={"user_id": str(user_id), "dropped": len(older), "kept": len(kept)})
-    return "compacted"
+    logger.info("google content cleared from a chat", extra={"user_id": str(user_id), "cleared": cleared})
+    return "cleared"
 
 
 def _is_account_thread(thread_id: str) -> bool:

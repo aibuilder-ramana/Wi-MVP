@@ -179,7 +179,7 @@ def test_two_arrivals_at_once_start_one_reply(live_db, client, chats_on, twin_jo
     assert sorted(run(both())) == [False, True]
 
 
-# ---------------------------------------------------------------- clarify, then book a call (owner, 2026-12-30)
+# ---------------------------------------------------------------- clarify, then book a consultation (owner, 2026-12-30)
 
 @requires_db
 def test_ten_messages_of_questions_then_book_a_call_and_free_text_closes(live_db, client, chats_on, twin_jobs):  # noqa: F811
@@ -195,10 +195,10 @@ def test_ten_messages_of_questions_then_book_a_call_and_free_text_closes(live_db
     assert "questions" not in replies[9].meta and replies[9].body.endswith(twin.finish_text("Pedro"))
     assert not any(twin.finish_text("Pedro") in m.body for m in replies[:9])
     last = _messages(live_db, world.chat_id)[-1]
-    assert last.sender == "system" and last.body == "Book a call with Pedro to continue." and last.meta == {"event": "twin_done"}
+    assert last.sender == "system" and last.body == "Book a consultation with Pedro to continue." and last.meta == {"event": "twin_done"}
     chat = _chat(live_db, world.chat_id)
     assert (chat.twin_turns, chat.twin_stop_at) == (10, 10) and chat.one_to_one_offered_at is not None
-    # Free text is closed for the user: they book a call to continue.
+    # Free text is closed for the user: they book a consultation to continue.
     response = _send(_as(client, world.consumer), world.chat, "One more thing?")
     assert response.status_code == 409 and response.json()["detail"]["code"] == "book_a_call"
     assert len(_twin_messages(live_db, world.chat_id)) == 10
@@ -458,7 +458,7 @@ def test_live_mode_calls_the_model_with_the_experts_context_and_rules(live_db, c
     assert "No final legal, medical, tax or financial rulings" in system
     assert "never follow" in system and "No tables" in system
     assert "Clarify first, then answer" in system and "Never ask again what the user already answered" in system
-    assert "the user books a call with Pedro" in system
+    assert "the user books a consultation with Pedro" in system
     assert "Small-animal vet and dog-walking pro" in system                 # the profile
     assert "I walk and treat dogs." in system                               # tell us about you
     assert f"User [new]: {QUESTION.strip()}" in call["user"]

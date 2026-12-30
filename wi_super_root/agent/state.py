@@ -35,6 +35,7 @@ class AgentState(TypedDict):
     # The memories that match this message (agent/memory/user_memories.py): the turn
     # context, next to the new message (graph.turn_context), never the system message.
     recalled: NotRequired[str | None]
+    waiting: NotRequired[str | None]      # what still waits on the user (turn context)
     # identity + preferences + matched memories as plain lines
     # (memory/context.about_user_text), for helpers such as criticality.
     about_user: NotRequired[str | None]

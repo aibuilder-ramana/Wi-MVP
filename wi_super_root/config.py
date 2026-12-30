@@ -81,9 +81,13 @@ class AgentConfig(BaseSettings):
     # one more fast call lists the ways the request could be read and the
     # facts they disagree on; those join the missing list. Off: one reading.
     clarify_second_reading: bool = True
-    # How long the agent keeps a conversation (retention.py): older
-    # turns become a short summary and their checkpoints are deleted.
+    # How long Gmail and Calendar content stays in a conversation (retention.py):
+    # after it, those tool results and the replies built from them are cleared.
+    # The conversation itself is kept until the account is deleted (owner, 2026-12-30).
     chat_retention_days: int = Field(default=30, ge=1)
+    # Automatic memory (agent/memory/extraction.py): what the user says about
+    # themselves is saved once a chat goes quiet, without "remember".
+    memory_extraction_enabled: bool = True
     chat_retention_sweep_seconds: float = Field(default=6 * 3600, gt=0)
     # WhatsApp turns (pipeline._answer_via_agent): a person's messages are
     # answered one at a time, in order. If an answer isn't ready after

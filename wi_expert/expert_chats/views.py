@@ -122,7 +122,7 @@ async def _rows(session: AsyncSession, viewer: Viewer, chat_ids: list[uuid.UUID]
     expert_account = aliased(User)
     consulting = aliased(User)
     # A chat an expert card prepared stays out of both lists until the person
-    # taps Chat or Book a call (owner, 2026-12-16: not in the left bar before),
+    # taps Chat or Book a consultation (owner, 2026-12-16: not in the left bar before),
     # which opens it and releases the question: only held messages so far means
     # nobody has started it yet. The person loading it by id (after
     # access.load_chat_for) still gets it; the expert never does.

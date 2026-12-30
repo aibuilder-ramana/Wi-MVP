@@ -92,7 +92,7 @@ async def list_experts(user: User = CurrentUser) -> DirectoryOut:
 
 @router.get("/api/experts/{expert_id}/chat", response_model=DirectoryExpert)
 async def chat_with(expert_id: str, user: User = CurrentUser) -> DirectoryExpert:
-    """Chat or Book a call on an expert's public page (owner, 2026-12-18: straight
+    """Chat or Book a consultation on an expert's public page (owner, 2026-12-18: straight
     into the chat once signed in): the expert, and this user's chat with them if
     one is open. With none, the page waits for the first question (POST .../chats);
     an empty chat is never opened."""
@@ -115,7 +115,7 @@ async def start_chat(expert_id: str, body: StartIn, user: User = CurrentUser) ->
     """The user's first question opens the chat (or joins theirs with this
     expert); the twin's first reply starts when the user lands in it
     (POST /api/chats/{id}/arrive). Any expert with a public page (owner,
-    2026-12-17: the page's Chat and Book a call); the list only decides whom Wi
+    2026-12-17: the page's Chat and Book a consultation); the list only decides whom Wi
     shows. The service refuses an unfinished, blocked or own expert."""
     try:
         expert_uuid = uuid.UUID(expert_id)

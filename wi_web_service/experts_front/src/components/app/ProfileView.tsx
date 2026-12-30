@@ -169,7 +169,7 @@ export function ProfileView({ data }: { data: PublicExpert }) {
             )}
           </Card>
 
-          <Card title="Share your page" note={`People can ask ${first} a question or book a call.`}>
+          <Card title="Share your page" note={`People can ask ${first} a question or book a consultation.`}>
             {url && (
               <div className="flex items-center gap-3 rounded-lg border border-border-subtle p-3">
                 <WiQr value={url} size={72} label={`QR code for ${profile.name}'s Wi page`} />

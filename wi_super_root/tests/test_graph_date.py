@@ -52,3 +52,14 @@ def test_the_date_is_read_at_call_time_not_import_time():
 
 def test_with_no_user_message_the_turn_context_goes_last():
     assert graph_module.with_turn_context([], "<turn_context></turn_context>")[-1].content == "<turn_context></turn_context>"
+
+
+def test_what_still_waits_on_the_user_is_in_the_turn_context_not_the_system_message():
+    """Owner, 2026-12-30: one list of waiting items in each prompt, brought up only when the message is about it."""
+    from wi_super_root.agent.system_prompt import TURN_CONTEXT_RULE  # noqa: PLC0415
+
+    state = {"timezone": "Asia/Kolkata", "waiting": "- Email to Raj\n- Wi's questions about your trip"}
+    context = graph_module.turn_context(state)
+    assert "<waiting>\n- Email to Raj\n- Wi's questions about your trip\n</waiting>" in context
+    assert "<waiting>" not in graph_module.turn_context({"timezone": "Asia/Kolkata"})
+    assert "<waiting>" in TURN_CONTEXT_RULE and "never remind them of it otherwise" in TURN_CONTEXT_RULE

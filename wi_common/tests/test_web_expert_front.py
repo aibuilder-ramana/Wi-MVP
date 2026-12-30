@@ -164,7 +164,7 @@ def test_a_public_page_carries_the_experts_own_link_preview(front, tmp_path):
         use_client(previous)
     assert "<script>alert(1)</script>" not in html and "&lt;script&gt;" in html
     assert 'property="og:title"' in html and "Paediatrician" in html
-    assert 'content="Verified by Wi · Bengaluru. Chat with Ananya or book a call on Wi."' in html
+    assert 'content="Verified by Wi · Bengaluru. Chat with Ananya or book a consultation on Wi."' in html
     assert 'property="og:image" content="https://lh3.example/photo.jpg"' in html
     assert f'rel="canonical" href="https://askwi.ai/@{handle}"' in html
     assert '<meta name="robots" content="index, follow"/>' in html and "noindex" not in html

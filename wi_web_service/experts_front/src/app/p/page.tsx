@@ -5,9 +5,9 @@
 //
 //   Desktop: the profile on the left (who, about, expertise, links, how it
 //   works); a sticky card on the right with the prices, the next open times,
-//   Book a call and Chat.  Phone: one column, Book a call pinned at the bottom.
+//   Book a consultation and Chat.  Phone: one column, Book a consultation pinned at the bottom.
 //
-// Chat / Book a call: signed in, the chat opens here and continues in the user
+// Chat / Book a consultation: signed in, the chat opens here and continues in the user
 // app; a visitor signs up first (WhatsApp, in the user app) and comes back here.
 // The expert on their own page sees it as others do, with "Copy link" instead.
 import { useEffect, useState } from "react";

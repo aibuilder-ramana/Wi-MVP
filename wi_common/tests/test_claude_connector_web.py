@@ -234,7 +234,7 @@ def test_claude_connects_end_to_end_and_uses_the_tools(app, world):
     main = result.json()["result"]["structuredContent"]
     assert main["found"] is True and main["name"] == "Dr Meera Rao" and main["link"].endswith("&ref=claude")
     assert set(main) <= set(server.CARD_ESSENTIALS)
-    # Their public page: Ask opens the chat, Book a call the call lengths - each signs the person in first.
+    # Their public page: Ask opens the chat, Book a consultation the call lengths - each signs the person in first.
     assert card["link"] == "https://mcp.getwi.app/@meera-rao?do=chat&ref=claude"
     assert card["book_link"] == "https://mcp.getwi.app/@meera-rao?do=book&ref=claude"
     assert card["profile_link"] == "https://mcp.getwi.app/@meera-rao?ref=claude"
@@ -788,7 +788,7 @@ def test_the_card_has_one_button_that_opens_the_profile():
     """Owner, 2026-12-30: no Introduce me + Profile, one "Chat with {first name}" to their Wi page."""
     page = widgets.expert_html("https://beta.getwi.app")
     assert "'Chat with ' + first" in page and "Wi.openLink(r.link || r.profile_link)" in page
-    assert "callTool('introduce_me'" not in page and "'Profile'" not in page and "Book a call" not in page
+    assert "callTool('introduce_me'" not in page and "'Profile'" not in page and "Book a consultation" not in page
     assert "Open chat with" in page                       # introduce_me asked for in words still shows the chat
 
 

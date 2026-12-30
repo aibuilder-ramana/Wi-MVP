@@ -11,6 +11,7 @@ from langchain_core.messages import HumanMessage
 from wi_common.pipeline import Step
 from wi_super_root.agent.answers import plan
 from wi_super_root.agent.answers.steps.context import AnswerContext
+from wi_super_root.agent.clarify import answers_store
 from wi_super_root.agent.clarify import question as clarify_question
 from wi_super_root.agent.waiting import open_items
 from wi_super_root.agent.waiting.store import CLARIFY_KIND, JUST_SUGGEST_ANSWER
@@ -33,6 +34,8 @@ class Clarify(Step[AnswerContext]):
         # Their reply answers Wi's questions: the question is the one those questions were
         # about plus their answers, from the conversation, not from what the agent passed.
         answering_clarification = check.asked_before or ctx.answered
+        if answering_clarification and not check.ask:
+            await answers_store.record(ctx.user_id, check, _latest_words(ctx))
         if answering_clarification and (
                 asked := clarify_question.previous_request(ctx.state.get("messages") or [])):
             ctx.question = clarify_question.complete_question(asked[0], asked[1], _latest_words(ctx), ctx.question)

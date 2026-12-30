@@ -6,7 +6,7 @@ token; the user was identified there by their OAuth access token).
                     shapes it, demo/expert.py), picked with what the
                     assistant summarised of the chat, what it knows about
                     them and what Wi remembers - with why they fit this
-                    user, and the link to chat with them and book a call
+                    user, and the link to chat with them and book a consultation
     profile         what Wi knows about them, for the assistant to build on
                     ("Get my profile", owner 2026-12-29): area and city
                     (never a street), time zone, their background (LinkedIn

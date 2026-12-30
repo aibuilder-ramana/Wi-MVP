@@ -38,7 +38,7 @@ export type ChatMessage = {
   meta: {
     options?: SlotOption[]; picked?: string | null; duration?: number; event?: string;
     // The expert's assistant: clarifying questions (asked above the message box), the
-    // text before them, and the "Book a call" offer on its answer.
+    // text before them, and the "Book a consultation" offer on its answer.
     questions?: { ask: string; options: string[] }[]; lead?: string; offer_one_to_one?: boolean;
     [key: string]: unknown;
   };
@@ -79,7 +79,7 @@ export async function getExperts(): Promise<DirectoryExpert[]> {
   return (await apiFetch<{ experts: DirectoryExpert[] }>("/api/experts")).experts;
 }
 
-/** Chat or Book a call from an expert's public page (id or page name): the expert,
+/** Chat or Book a consultation from an expert's public page (id or page name): the expert,
  *  and this user's chat with them if one is open. Nothing is created until the first message. */
 export async function getExpertForChat(address: string): Promise<DirectoryExpert> {
   return apiFetch<DirectoryExpert>(`/api/experts/${encodeURIComponent(address)}/chat`);

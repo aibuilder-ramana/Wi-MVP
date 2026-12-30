@@ -117,7 +117,7 @@ async def send_message(session: AsyncSession, access: ChatAccess, body: str, cli
 
     sender = "user" if access.role == "user" else "expert"
     if sender == "user" and rules.chat_closed_for_user(chat):
-        # The twin gave its last message: the user books a call to continue (owner, 2026-12-30).
+        # The twin gave its last message: the user books a consultation to continue (owner, 2026-12-30).
         fail(409, "book_a_call")
     message = new_message(chat.id, sender=sender, kind="text", body=text, client_id=client_id)
     saved = [message]
