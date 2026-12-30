@@ -10,6 +10,7 @@ etc.) resolve normally as long as this module is imported first.
 from .agent_action import PendingActionStatus, PendingAgentAction
 from .auth_state import AuthLoginCode, AuthRateLimit, AuthUsedToken
 from .base import Base, BaseModel, SoftDeleteMixin, SoftDeleteModel, TimestampMixin, UUIDMixin
+from .conversation_state import CLARIFICATION_SCOPES, CLARIFICATION_STATUSES, ClarificationAnswer, MemoryExtractionJob
 from .enums import (
     CalendarEventStatus,
     GoogleConnectionStatus,
@@ -135,7 +136,11 @@ __all__ = [
     "ExpertiseClaimEvidence", "ExpertisePersonTopicScore",
     "PendingAgentAction", "PendingActionStatus",
     "InboundMessage",
-    "UserMemory", "UserPreference", "UserProfileImport", "MEMORY_SOURCES",
+    "UserMemory",
+    "ClarificationAnswer",
+    "MemoryExtractionJob",
+    "CLARIFICATION_STATUSES",
+    "CLARIFICATION_SCOPES", "UserPreference", "UserProfileImport", "MEMORY_SOURCES",
     "Nudge", "NudgeAuditEvent", "NudgeDeliveryAttempt", "NudgeKind", "NudgeListSnapshot",
     "NudgeOccurrence", "NudgeOperation", "NudgePreference", "NudgeRuntimeFlag", "NudgeState", "NudgeStatusEvent",
     "OccurrenceState", "DeadlineSuggestion", "SuggestionPreference", "DeadlineIntakeStat", "SuggestionDelivery", "SuggestionStatus",
