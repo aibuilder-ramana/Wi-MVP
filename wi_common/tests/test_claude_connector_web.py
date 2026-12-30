@@ -850,3 +850,28 @@ def test_a_dev_address_gets_no_extra_domains(world):
     from wi_web_service.connectors.claude_mcp import site
 
     assert site.all_public_urls() == ["https://mcp.getwi.app"]
+
+
+GEMINI_CALLBACK = "https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-1234567890-askwi_ai"
+
+
+def test_gemini_can_connect_and_the_pages_say_gemini(app):
+    # Owner, 2026-12-30: "do for gemini also". Gemini's per-person callback registers; other
+    # Google relays don't.
+    from wi_web_service.connectors.claude_mcp import provider
+    from wi_web_service.connectors.claude_mcp.server import source_of
+
+    assert provider.redirect_allowed(GEMINI_CALLBACK)
+    assert not provider.redirect_allowed("https://oauth-redirect.googleusercontent.com/r/some-actions-project")
+    assert not provider.redirect_allowed(GEMINI_CALLBACK + "/../x") and not provider.redirect_allowed(
+        GEMINI_CALLBACK.replace("googleusercontent.com", "googleusercontent.com.evil.example"))
+    registered = app.post("/register", json={"client_name": "", "redirect_uris": [GEMINI_CALLBACK],
+                                             "token_endpoint_auth_method": "none",
+                                             "grant_types": ["authorization_code", "refresh_token"],
+                                             "response_types": ["code"]})
+    assert registered.status_code == 201 and registered.json()["client_name"] == "Gemini"
+    assert source_of(registered.json()["client_name"]) == "gemini"
+    page = consent._allow("req-1", "Gemini", "Asha", USER).body.decode()
+    assert "Connect Wi to Gemini" in page and "handled by Google" in page
+    done = consent._returning(GEMINI_CALLBACK + "?code=x&state=s", allowed=True).body.decode()
+    assert "Wi is connected to Gemini" in done and "Back to Gemini" in done and "@Wi" not in done

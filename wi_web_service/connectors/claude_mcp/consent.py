@@ -30,7 +30,7 @@ from wi_common.utils.phone import find_user_by_phone
 from wi_web_service.auth import otp
 from wi_web_service.auth.session import get_signed_in_user_or_none, issue_session_cookie
 from wi_web_service.config import get_settings
-from wi_web_service.connectors.claude_mcp.provider import WiOAuthProvider
+from wi_web_service.connectors.claude_mcp.provider import WiOAuthProvider, is_gemini
 
 logger = logging.getLogger("wi_web_service.connectors.claude_mcp.consent")
 
@@ -83,7 +83,7 @@ button{{width:100%;padding:13px;font-size:16px;border-radius:10px;border:0;margi
 
 
 def _expired() -> HTMLResponse:
-    return _page("<h1>This link has expired</h1><p>Go back to Claude and connect Wi again.</p>", 400)
+    return _page("<h1>This link has expired</h1><p>Go back to your assistant (ChatGPT, Claude or Gemini) and connect Wi again.</p>", 400)
 
 
 # Where the page remembers the number that last signed in on this browser.
@@ -163,10 +163,12 @@ def _sign_in(request_id: str, known_number: str | None = None) -> HTMLResponse:
 
 
 def _assistant(client_name: str) -> tuple[str, str]:
-    """(app, company) for the page's wording: ChatGPT/OpenAI or Claude/Anthropic."""
+    """(app, company) for the page's wording: ChatGPT/OpenAI, Gemini/Google or Claude/Anthropic."""
     lowered = client_name.lower()
     if "chatgpt" in lowered or "openai" in lowered:
         return "ChatGPT", "OpenAI"
+    if "gemini" in lowered:
+        return "Gemini", "Google"
     return "Claude", "Anthropic"
 
 
@@ -184,13 +186,14 @@ def _returning(target: str, allowed: bool = False) -> HTMLResponse:
     After Allow: a short "how to use Wi" screen first, with a button back, and back by
     itself after BACK_AFTER_SECONDS (owner, 2026-12-30)."""
     href = html.escape(target, quote=True)
-    app = "ChatGPT" if target.startswith("https://chatgpt.com/") else "Claude"
+    app = ("ChatGPT" if target.startswith("https://chatgpt.com/")
+           else "Gemini" if is_gemini(target.split("?", 1)[0]) else "Claude")
     if not allowed:
         return _page(f"""<h1>Returning to {app}…</h1>
 <p>If nothing happens, <a id="back" href="{href}">continue to {app}</a>.</p>
 <script>window.location.replace(document.getElementById('back').href);</script>""")
     start = ("Mention Wi in any chat (type <b>@Wi</b>), then ask." if app == "ChatGPT"
-             else "Just ask in any chat. Claude uses Wi when it helps.")
+             else f"Just ask in any chat. {app} uses Wi when it helps.")
     return _page(f"""<h1>Wi is connected to {app}</h1>
 <p>{start} For example:</p>
 <ul class="points">
@@ -296,7 +299,7 @@ class ConsentRoutes:
         user = await get_signed_in_user_or_none(request)
         if (user is None or not _proved(request, request_id, user.id)
                 or not hmac.compare_digest(token, form_token(request_id, user.id))):
-            return _page("<h1>Please try again</h1><p>Go back to Claude and connect Wi again.</p>", 403)
+            return _page("<h1>Please try again</h1><p>Go back to your assistant (ChatGPT, Claude or Gemini) and connect Wi again.</p>", 403)
         target = await (self.provider.approve(request_id, user.id) if decision == "allow" else self.provider.deny(request_id))
         if target is None:
             return _expired()

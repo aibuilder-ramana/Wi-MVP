@@ -54,11 +54,19 @@ _LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "[::1]", "::1"}
 # ChatGPT's callback for one connection: https://chatgpt.com/connector/oauth/{callback_id}
 # (developers.openai.com/apps-sdk/build/auth) - one id segment, nothing after it.
 CHATGPT_CALLBACK = re.compile(r"https://chatgpt\.com/connector/oauth/[A-Za-z0-9_-]{1,128}")
+# Gemini's callback for one person's custom connector (owner, 2026-12-30: "do for gemini"):
+# https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-<google user id>-<server>
+# - only Gemini's user-bound custom-MCP ids, not every Google /r/ relay.
+GEMINI_CALLBACK = re.compile(r"https://oauth-redirect\.googleusercontent\.com/r/user_bound_custom-mcp-[A-Za-z0-9_-]{1,200}")
+
+
+def is_gemini(uri: str) -> bool:
+    return GEMINI_CALLBACK.fullmatch(uri) is not None
 
 
 def redirect_allowed(uri: str) -> bool:
     cfg = get_settings().mcp
-    if uri in cfg.redirect_allowlist() or CHATGPT_CALLBACK.fullmatch(uri):
+    if uri in cfg.redirect_allowlist() or CHATGPT_CALLBACK.fullmatch(uri) or is_gemini(uri):
         return True
     parsed = urlparse(uri)
     return cfg.allow_loopback_redirects and parsed.scheme == "http" and (parsed.hostname or "") in _LOOPBACK_HOSTS
@@ -95,6 +103,11 @@ class WiOAuthProvider:
         uris = [str(uri) for uri in client_info.redirect_uris or []]
         if not uris or not all(redirect_allowed(uri) for uri in uris):
             raise RegistrationError("invalid_redirect_uri", "This redirect URI isn't allowed to connect to Wi.")
+        # Gemini's registered name isn't documented: name it by its callback, so the pages
+        # say "Gemini" and its tool calls are counted as Gemini's.
+        name = client_info.client_name or ""
+        if all(is_gemini(uri) for uri in uris) and "gemini" not in name.lower():
+            client_info.client_name = f"Gemini ({name})" if name else "Gemini"
         # The SDK returns this same object to the client: the id it gets carries the
         # registration, encrypted, so nothing has to be stored.
         client_info.client_id = tokens.seal_client(client_info.model_dump_json(exclude={"client_id"}))
