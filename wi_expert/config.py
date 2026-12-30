@@ -18,6 +18,8 @@ from functools import lru_cache
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from wi_common.security.public_hosts import share_link
+
 # Committed to git: never a real key. Production refuses to start with it.
 DEV_PLACEHOLDER_SIGNING_KEY = "dev-only-change-me-expert-signing-key"  # noqa: S105 - dev placeholder
 
@@ -131,6 +133,10 @@ class AppConfig(BaseSettings):
     def public_link(self, path: str) -> str:
         """An absolute link to `path` (starting with "/") on PUBLIC_BASE_URL."""
         return self.public_base_url.strip().rstrip("/") + path
+
+    def public_page_link(self, path: str) -> str:
+        """`public_link(path)` on askwi.ai: the address an expert's public page is shared on."""
+        return share_link(self.public_link(path))
 
     def expert_twin_live(self) -> bool:
         return self.expert_twin_mode.strip().lower() == "live"

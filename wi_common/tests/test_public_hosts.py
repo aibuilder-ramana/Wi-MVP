@@ -77,3 +77,11 @@ def test_the_gate_tells_wi_expert_the_domain_and_never_passes_a_browsers_copy():
     assert headers_for("askwi.ai:443")[PUBLIC_HOST_HEADER] == "askwi.ai"
     assert headers_for("beta.getwi.app")[PUBLIC_HOST_HEADER] == "beta.getwi.app"
     assert PUBLIC_HOST_HEADER not in headers_for("evil.example")
+
+
+def test_an_expert_page_link_is_shared_on_askwi():
+    from wi_common.security.public_hosts import share_link
+
+    assert share_link("https://beta.getwi.app/@gourav") == "https://askwi.ai/@gourav"
+    assert share_link("https://askwi.ai/@gourav") == "https://askwi.ai/@gourav"
+    assert share_link("http://localhost:8003/@gourav") == "http://localhost:8003/@gourav"

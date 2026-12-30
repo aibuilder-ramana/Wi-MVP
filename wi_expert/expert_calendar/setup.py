@@ -136,7 +136,7 @@ def _public_url(expert: Expert) -> str | None:
     """None (and an error logged) for a finished expert with no handle, which
     shouldn't happen: handles are assigned when sign-up finishes."""
     if expert.public_slug:
-        return get_settings().app.public_link(public_profile_path(expert.public_slug))
+        return get_settings().app.public_page_link(public_profile_path(expert.public_slug))
     if expert.lifecycle != "onboarding":
         logger.error("finished expert has no public handle", extra={"expert_id": str(expert.id)})
     return None
