@@ -143,6 +143,18 @@ def test_the_connect_starts_google_with_state_and_pkce(live_db, client, google_o
 
 
 @requires_db
+def test_the_connect_comes_back_to_the_domain_the_gate_names(live_db, client, google_on, monkeypatch):  # noqa: F811
+    # W-163: an expert on askwi.ai comes back to askwi.ai, where the flow's cookies are.
+    monkeypatch.setattr(get_settings().app, "public_base_url", "https://beta.getwi.app")
+    user, _expert, _connection_row = _expert_with_google(live_db)
+    signed = _as(client, user)
+    for named, expected in (("askwi.ai", "https://askwi.ai"), ("evil.example", "https://beta.getwi.app")):
+        response = signed.get(CONNECT, headers={"x-wi-public-host": named}, follow_redirects=False)
+        query = parse_qs(urlparse(response.headers["location"]).query)
+        assert query["redirect_uri"] == [expected + "/auth/expert-calendar/callback"], named
+
+
+@requires_db
 def test_the_callback_checks_state_cancel_session_and_expert(live_db, client, google_on, monkeypatch):  # noqa: F811
     user, expert, _connection_row = _expert_with_google(live_db)
     signed = _as(client, user)

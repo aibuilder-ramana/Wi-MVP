@@ -36,12 +36,12 @@ _HOST = "__WI_HOST__"                  # the connector's origin, filled in when 
 
 
 def resource_meta(image_origin: str, describes: str = "") -> dict[str, Any]:
-    """prefersBorder, the one origin the cards may load images from, and -
+    """prefersBorder off (owner, 2026-12-30: "no border line"), the one origin the cards may load images from, and -
     for ChatGPT - what the card already shows, so its reply doesn't show it
     again (live 2026-12-08: ChatGPT added its own copy of the expert with an
     unrelated photo under Wi's card)."""
     meta: dict[str, Any] = {
-        "ui": {"prefersBorder": True, "csp": {"resourceDomains": [image_origin]}},
+        "ui": {"prefersBorder": False, "csp": {"resourceDomains": [image_origin]}},
         # ChatGPT's older name for the same policy.
         "openai/widgetCSP": {"connect_domains": [], "resource_domains": [image_origin]},
     }
@@ -216,22 +216,24 @@ _STYLE = """
   --accent-fg: #06140c; --accent-soft: rgba(63,176,122,.16); } }
 * { box-sizing: border-box; }
 html, body { margin: 0; background: transparent; color: var(--fg);
-  font: 14px/1.45 var(--font-sans, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif); }
-.card { padding: 16px 18px 18px; max-width: 640px; }
+  font: 14px/1.55 var(--font-sans, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif); }
+/* No border (owner, 2026-12-30): flush with the chat's text, room above and below, nothing cramped. */
+.card { padding: 10px 2px 14px; max-width: 600px; }
 .brand { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--muted); }
 .logo { width: 22px; height: 22px; border-radius: 6px; object-fit: contain; flex: none; }
 .brand b { color: var(--fg); font-weight: 600; }
 .examples { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 .examples button { font-weight: 500; font-size: 12.5px; padding: 5px 11px; }
 .kicker { font-size: 12px; color: var(--muted); letter-spacing: .02em; }
-h1 { font-size: 17px; line-height: 1.3; margin: 10px 0 0; }
-.sub { color: var(--muted); margin: 3px 0 0; }
-.why { margin: 10px 0 0; }
-.head { display: flex; gap: 12px; align-items: center; }
+h1 { font-size: 18px; line-height: 1.3; margin: 14px 0 0; }
+.sub { color: var(--muted); margin: 4px 0 0; }
+.label { margin: 18px 0 0; font-size: 12px; font-weight: 600; color: var(--muted); letter-spacing: .02em; }
+.why { margin: 4px 0 0; max-width: 54ch; }
+.head { display: flex; gap: 14px; align-items: center; }
 .avatar { width: 56px; height: 56px; border-radius: 50%; object-fit: cover; flex: none; background: var(--line); }
-.facts { margin: 3px 0 0; font-size: 13px; }
-.row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
-button { font: inherit; font-weight: 600; border-radius: 999px; padding: 8px 14px; cursor: pointer;
+.facts { margin: 6px 0 0; font-size: 13px; color: var(--muted); }
+.row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
+button { font: inherit; font-weight: 600; border-radius: 999px; padding: 9px 18px; cursor: pointer;
   border: 1px solid var(--line); background: transparent; color: var(--fg); }
 button:hover { background: var(--tile-hover); }
 button.primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
@@ -257,7 +259,7 @@ input.ask { width: 100%; font: inherit; padding: 9px 12px; border-radius: 10px; 
 .step { font-size: 12px; color: var(--muted); margin-top: 2px; }
 .bar { height: 4px; border-radius: 4px; background: var(--line); margin-top: 10px; overflow: hidden; }
 .bar i { display: block; height: 100%; background: var(--accent); }
-.note { color: var(--muted); font-size: 12.5px; margin: 12px 0 0; }
+.note { color: var(--muted); font-size: 12.5px; margin: 14px 0 0; }
 .error { color: #d0453a; }
 ul { list-style: none; padding: 0; margin: 10px 0 0; }
 li label { display: flex; gap: 8px; align-items: flex-start; padding: 5px 0; cursor: pointer; }
@@ -325,8 +327,9 @@ _EXPERT_SCRIPT = """
     head.appendChild(who);
     root.appendChild(head);
     if (r.why) {
-      var why = el('p', 'why'); why.appendChild(el('b', null, 'Why for you: ')); why.appendChild(document.createTextNode(r.why));
-      root.appendChild(why);
+      // A small label on its own line, then the reason: easier to read than one run-on line.
+      root.appendChild(el('p', 'label', 'Why for you'));
+      root.appendChild(el('p', 'why', r.why));
     }
     var row = el('div', 'row');
     // One button (owner, 2026-12-30): the expert's Wi profile, where they chat and book.

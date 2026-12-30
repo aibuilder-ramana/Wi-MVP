@@ -15,6 +15,7 @@ from wi_common.security.whatsapp_signing import expires_at as whatsapp_token_exp
 from wi_common.security.whatsapp_signing import verify_token as verify_whatsapp_token
 from wi_web_service.api.google_connected import notify_google_connected, register_gmail_watch
 from wi_web_service.auth import google_signin, oauth, store
+from wi_web_service.auth.cookie_domain import on_this_host
 from wi_web_service.auth.oauth import AVAILABLE_SOURCES
 from wi_web_service.auth.session import (
     CurrentUser,
@@ -53,7 +54,7 @@ def _redirect_to_google_consent(
 
     try:
         authorization_url, code_verifier = oauth.build_authorization_url(
-            requested, settings.google.redirect_uri, state
+            requested, on_this_host(settings.google.redirect_uri), state
         )
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error)) from error
@@ -199,7 +200,7 @@ async def google_callback(
     settings = get_data_access_settings()
     try:
         connection, _ = await oauth.complete_connection(
-            code, settings.google.redirect_uri, sources, code_verifier, onboarding_user_id
+            code, on_this_host(settings.google.redirect_uri), sources, code_verifier, onboarding_user_id
         )
     except (IncompleteGrant, DifferentGoogleAccount) as failure:
         return HTMLResponse(ui.google_connection_error(str(failure)), status_code=400)

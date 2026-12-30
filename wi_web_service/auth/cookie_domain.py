@@ -14,6 +14,7 @@ from contextvars import ContextVar
 
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from wi_common.security.public_hosts import on_host
 from wi_web_service.config import get_settings
 
 _request_host: ContextVar[str] = ContextVar("wi_request_host", default="")
@@ -52,3 +53,9 @@ def cookie_domain() -> str | None:
     if host and host != base and not host.endswith("." + base):
         return None
     return configured
+
+
+def on_this_host(url: str) -> str:
+    """A Google return address on the domain this request came in on (askwi.ai or
+    beta.getwi.app), so the person comes back where they started (public_hosts.py)."""
+    return on_host(url, _request_host.get())
