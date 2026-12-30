@@ -197,7 +197,7 @@ var Wi = (function () {
     if (label) b.appendChild(el('span', null, '\\u00b7 ' + label));
     return b;
   }
-  return { start: start, openLink: openLink, say: say, tell: tell, callTool: callTool, el: el, resize: resize,
+  return { start: start, openLink: openLink, say: say, tell: tell, callTool: callTool, failed: failed, el: el, resize: resize,
            brand: brand };
 })();
 """
@@ -281,8 +281,23 @@ def _page(title: str, script: str) -> str:
 _EXPERT_SCRIPT = """
 (function () {
   var root = document.getElementById('root'), el = Wi.el;
+  // Introduced (owner, 2026-12-29): the chat with the expert is open on Wi.
+  function introduced(link, first) {
+    root.textContent = '';
+    root.appendChild(Wi.brand('Wi Expert'));
+    root.appendChild(el('h1', null, first ? 'You’re introduced to ' + first : 'You’re introduced'));
+    root.appendChild(el('p', 'sub', (first || 'The expert') + ' has your message. Keep talking there, and book a call when you’re ready.'));
+    var row = el('div', 'row');
+    var open = el('button', 'primary', first ? 'Open chat with ' + first : 'Open your chat');
+    open.onclick = function () { Wi.openLink(link); };
+    row.appendChild(open);
+    root.appendChild(row);
+    root.appendChild(el('p', 'note', 'Chatting, booking and payment happen on Wi.'));
+    Wi.resize();
+  }
   function render(r) {
     root.textContent = '';
+    if (r.introduced && r.chat_link) { introduced(r.chat_link, r.first_name); return; }
     if (!r.found || !r.link) {
       root.appendChild(Wi.brand('Wi Expert'));
       // Found, details still on their way - or really none.
@@ -314,11 +329,24 @@ _EXPERT_SCRIPT = """
       root.appendChild(why);
     }
     var row = el('div', 'row');
-    var ask = el('button', 'primary', 'Ask ' + first);
-    ask.onclick = function () { Wi.openLink(r.link); };
-    var book = el('button', null, 'Book a call');
-    book.onclick = function () { Wi.openLink(r.book_link || r.link); };
-    row.appendChild(ask); row.appendChild(book);
+    // Introduce me (owner, 2026-12-29): starts the chat with the expert, with who they are and what
+    // they need; they book a call there. Not signed in: ChatGPT is asked to do it, which signs them in.
+    var intro = el('button', 'primary', 'Introduce me');
+    intro.onclick = function () {
+      if (!r.expert_id) { Wi.openLink(r.link); return; }
+      intro.disabled = true; intro.textContent = 'Introducing...';
+      Wi.callTool('introduce_me', { expert_id: r.expert_id, intro: r.intro || r.question || ('I would like your help. ' + (r.why || '')) })
+        .then(function (res) {
+          var meta = (res && (res._meta || res.meta)) || {}, card = meta['""" + CARD_KEY + """'] || {};
+          if (Wi.failed(res) || !card.chat_link) throw new Error('not introduced');
+          introduced(card.chat_link, first);
+        })
+        .catch(function () {
+          intro.disabled = false; intro.textContent = 'Introduce me';
+          Wi.say('Introduce me to ' + name + ' on Wi.');
+        });
+    };
+    row.appendChild(intro);
     if (r.profile_link) {
       var prof = el('button', null, 'Profile');
       prof.onclick = function () { Wi.openLink(r.profile_link); };

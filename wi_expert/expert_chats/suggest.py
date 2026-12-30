@@ -339,7 +339,8 @@ async def match(body: MatchRequest, request: Request) -> ExpertMatch | None:
                                                            "expert_id": str(chosen.expert.id)})
     return ExpertMatch(expert_id=chosen.expert.id, slug=p.slug or "", name=p.name, first_name=p.first_name,
                        headline=p.headline, reason=found.reason, years_experience=p.years_experience,
-                       price=first.price if first else None, duration_minutes=first.duration_minutes if first else None)
+                       price=first.price if first else None, duration_minutes=first.duration_minutes if first else None,
+                       brief=found.brief)
 
 
 @router.get(EXPERT_SUGGESTIONS_PATH, response_model=ExpertCards)

@@ -537,3 +537,34 @@ def test_api_me_still_answers_when_wi_expert_is_unreachable(live_db, client, mon
         use_client(previous)
         run(connection.aclose())
     assert response.status_code == 200 and response.json()["expert"] is None
+
+
+# --- Introduce me (the ChatGPT card, owner 2026-12-29) ----------------------------------------------------
+
+@pytest.mark.asyncio
+async def test_introduce_me_opens_the_chat_through_the_service_route(expert):
+    from wi_web_service.experts.gate import suggest as gate_suggest
+
+    user, chosen = uuid.uuid4(), uuid.uuid4()
+    expert.reply = lambda request: Response(content=b'{"chat_id": "%s", "url": "https://w/c/x"}' % str(uuid.uuid4()).encode(),
+                                            media_type="application/json")
+    assert await gate_suggest.open_chat(user, chosen, "My dog ate grapes.") == "https://w/c/x"
+    call = expert.last
+    assert (call["method"], call["path"]) == ("POST", gate_suggest.OPEN_CHAT_PATH)
+    assert call["headers"]["x-service-token"] == TOKEN
+    assert json.loads(call["body"]) == {"user_id": str(user), "expert_id": str(chosen), "question": "My dog ate grapes."}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("status", "body", "code"), [
+    (409, b'{"detail": {"code": "own_expert"}}', "own_expert"),
+    (500, b"oops", "500"),
+    (200, b'{"chat_id": "00000000-0000-0000-0000-000000000000", "url": ""}', "no_link"),
+])
+async def test_introduce_me_reports_why_the_chat_did_not_open(expert, status, body, code):
+    from wi_web_service.experts.gate import suggest as gate_suggest
+
+    expert.reply = lambda request: Response(content=body, status_code=status, media_type="application/json")
+    with pytest.raises(gate_suggest.ChatNotOpened) as raised:
+        await gate_suggest.open_chat(uuid.uuid4(), uuid.uuid4(), "hi")
+    assert raised.value.code == code

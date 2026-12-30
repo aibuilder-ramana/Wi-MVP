@@ -123,3 +123,6 @@ class ExpertMatch(BaseModel):
     years_experience: int | None
     price: str | None
     duration_minutes: int | None
+    # What the person wants, written as them for the expert (the ranking call writes it):
+    # the first message when they tap "Introduce me" (owner, 2026-12-29). "" = none.
+    brief: str = ""
