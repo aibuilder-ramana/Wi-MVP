@@ -16,6 +16,7 @@ from sqlalchemy import select
 from wi_common.db.models import User
 from wi_common.db.session import db_manager
 from wi_common.security.session import JWT_ALGORITHM, signed_in_row
+from wi_web_service.auth.cookie_domain import cookie_domain
 from wi_web_service.config import get_settings
 
 SESSION_COOKIE = "wi_session"
@@ -37,12 +38,12 @@ def issue_session_cookie(response: Response, user_id: uuid.UUID) -> None:
         httponly=True,
         secure=True,
         samesite="lax",
-        domain=settings.cookie_domain or None,
+        domain=cookie_domain(),
     )
 
 
 def clear_session_cookie(response: Response) -> None:
-    # Must match issue_session_cookie's domain= exactly - delete_cookie
+    # Must match issue_session_cookie's domain= exactly (both use cookie_domain()) - delete_cookie
     # with a different (or missing) Domain attribute doesn't clear the
     # real cookie, it just sets an unrelated second one, leaving the
     # original behind.
@@ -51,7 +52,7 @@ def clear_session_cookie(response: Response) -> None:
     # Secure and HttpOnly too, or a scanner reports a cookie without them
     # (CASA 2.3.1 / 2.3.2).
     response.delete_cookie(
-        SESSION_COOKIE, domain=settings.cookie_domain or None, secure=True, httponly=True, samesite="lax",
+        SESSION_COOKIE, domain=cookie_domain(), secure=True, httponly=True, samesite="lax",
     )
 
 

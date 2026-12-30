@@ -37,6 +37,7 @@ from wi_common.security.session import JWT_ALGORITHM
 from wi_common.utils.phone import find_or_create_user_by_phone, find_user_by_phone, generate_unique_invite_code
 from wi_common.utils.timezones import e164, phone_timezone
 from wi_web_service.auth import rate_limit
+from wi_web_service.auth.cookie_domain import cookie_domain
 from wi_web_service.config import get_settings
 
 logger = logging.getLogger("wi_web_service.auth.guest")
@@ -81,11 +82,11 @@ def issue_guest_cookie(response: Response, user_id: uuid.UUID) -> None:
     token = jwt.encode({"sub": str(user_id), "aud": GUEST_AUDIENCE, "iat": now, "exp": now + max_age},
                        settings.secret_key, algorithm=JWT_ALGORITHM)
     response.set_cookie(GUEST_COOKIE, token, max_age=int(max_age.total_seconds()), httponly=True, secure=True,
-                        samesite="lax", domain=settings.cookie_domain or None)
+                        samesite="lax", domain=cookie_domain())
 
 
 def clear_guest_cookie(response: Response) -> None:
-    response.delete_cookie(GUEST_COOKIE, domain=get_settings().session.cookie_domain or None, secure=True,
+    response.delete_cookie(GUEST_COOKIE, domain=cookie_domain(), secure=True,
                            httponly=True, samesite="lax")
 
 

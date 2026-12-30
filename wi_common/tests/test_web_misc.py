@@ -118,8 +118,39 @@ async def test_no_cookie_means_no_signed_in_user():
 
 def test_the_session_cookie_uses_the_configured_domain(client, monkeypatch):  # noqa: F811
     monkeypatch.setattr(get_settings().session, "cookie_domain", "getwi.app")
-    response = client.post("/auth/logout")
-    assert "Domain=getwi.app" in response.headers["set-cookie"]
+    for host in ("getwi.app", "beta.getwi.app"):
+        response = client.post("/auth/logout", headers={"host": host})
+        assert "Domain=getwi.app" in response.headers["set-cookie"]
+
+
+def test_on_another_host_the_cookie_belongs_to_that_host(client, monkeypatch):  # noqa: F811
+    # W-163: on askwi.ai a Domain=.getwi.app cookie is thrown away by the browser,
+    # so a WhatsApp sign-in "worked" and the person stayed signed out.
+    monkeypatch.setattr(get_settings().session, "cookie_domain", ".getwi.app")
+    for host in ("askwi.ai", "askwi.ai:443", "notgetwi.app", "wi-web-service-production.up.railway.app"):
+        cookie = client.post("/auth/logout", headers={"host": host}).headers["set-cookie"]
+        assert "wi_session=" in cookie and "Domain=" not in cookie, host
+
+
+def test_the_cookie_domain_rule():
+    from wi_web_service.auth import cookie_domain as rule
+
+    settings = get_settings().session
+    before = settings.cookie_domain
+    try:
+        settings.cookie_domain = ".getwi.app"
+        cases = {"": ".getwi.app", "getwi.app": ".getwi.app", "beta.getwi.app": ".getwi.app",
+                 "askwi.ai": None, "evilgetwi.app": None}
+        for host, expected in cases.items():
+            token = rule._request_host.set(host)
+            try:
+                assert rule.cookie_domain() == expected, host
+            finally:
+                rule._request_host.reset(token)
+        settings.cookie_domain = ""
+        assert rule.cookie_domain() is None
+    finally:
+        settings.cookie_domain = before
 
 
 # --- sign-up eligibility ----------------------------------------------------------------
