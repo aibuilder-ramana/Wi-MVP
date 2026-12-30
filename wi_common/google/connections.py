@@ -64,6 +64,14 @@ def build_authorization_url(sources: list[str], redirect_uri: str, state: str) -
     return oauth_manager.get_authorization_url(scopes, redirect_uri, state)
 
 
+class DifferentGoogleAccount(ValueError):
+    """A second identity cannot replace a current grant implicitly."""
+
+
+ONE_ACCOUNT = ("Wi supports one Google account at a time. Choose your connected account "
+               "or disconnect it in Connectors before switching.")
+
+
 class IncompleteGrant(ValueError):
     """No usable offline access was returned. Keep any existing grant intact."""
 
@@ -116,35 +124,32 @@ async def complete_connection(  # noqa: PLR0913 - the OAuth contract's arguments
         connection, is_new = await _upsert_connection(
             session, user.id, profile, encrypted_refresh_token, token_data["scopes"], merge_scopes=merge_scopes,
         )
-        await _disconnect_other_demo_connections(session, user.id, keep_connection_id=connection.id)
+        apply_google_identity(user, profile.email, profile.name, profile.picture)
         await session.flush()
         await session.refresh(connection)
 
     return connection, is_new
 
 
-async def _disconnect_other_demo_connections(session: AsyncSession, user_id: uuid.UUID, keep_connection_id: uuid.UUID) -> None:
-    """A demo connection is a placeholder/preview, never a real data
-    source - connecting any real Google account always supersedes it,
-    even though multiple REAL connections are allowed to coexist (a
-    separate, bigger multi-account feature, not touched here). Without
-    this, a phone number that tried demo on demo.getwi.app and then
-    connected a real account on beta.getwi.app ended up with two
-    simultaneously ACTIVE connections and no deliberate way to tell
-    which one every ".first()"-style "the active connection" query
-    throughout the codebase would actually pick.
-    """
-    result = await session.execute(
-        select(GoogleConnection).where(
-            GoogleConnection.user_id == user_id,
-            GoogleConnection.status == GoogleConnectionStatus.ACTIVE,
-            GoogleConnection.is_demo.is_(True),
-            GoogleConnection.id != keep_connection_id,
-        )
-    )
-    for demo_connection in result.scalars().all():
-        demo_connection.status = GoogleConnectionStatus.DISCONNECTED
-        demo_connection.disconnected_at = datetime.now(UTC)
+async def _check_account(session: AsyncSession, user_id: uuid.UUID, subject: str) -> None:
+    # Serialize even two FIRST connections. The partial unique index is the final guard.
+    await session.execute(select(User.id).where(User.id == user_id).with_for_update())
+    current = await session.scalars(select(GoogleConnection).where(
+        GoogleConnection.user_id == user_id,
+        GoogleConnection.status != GoogleConnectionStatus.DISCONNECTED,
+    ).with_for_update())
+    for row in current:
+        if row.status == GoogleConnectionStatus.ERROR and row.disconnected_at is not None:
+            raise IncompleteGrant("Wi is disconnecting Google. Please finish disconnecting before you reconnect.")
+        if row.google_subject_id == subject:
+            continue
+        if not row.is_demo:
+            raise DifferentGoogleAccount(ONE_ACCOUNT)
+        # A historical preview is replaced by the first real account.
+        row.status = GoogleConnectionStatus.DISCONNECTED
+        row.disconnected_at = datetime.now(UTC)
+        row.encrypted_refresh_token = ""
+    await session.flush()
 
 
 def apply_google_identity(user: User, email: str, name: str | None, picture: str | None) -> None:
@@ -165,11 +170,6 @@ async def _find_or_create_user(
         result = await session.execute(select(User).where(User.id == onboarding_user_id))
         user = result.scalar_one_or_none()
         if user is not None:
-            # Always update, not just fill-when-empty: User.email tracks
-            # whichever Google account is most recently connected, so a
-            # disconnect-then-reconnect-a-different-account doesn't leave
-            # this pointing at a stale, no-longer-connected address.
-            apply_google_identity(user, email, name, picture)
             return user
         # Cookie pointed at a row that no longer exists (e.g. deleted
         # between onboarding and callback) - fall through to the normal
@@ -189,8 +189,6 @@ async def _find_or_create_user(
         )
         session.add(user)
         await session.flush()
-    else:
-        apply_google_identity(user, email, name, picture)
     return user
 
 
@@ -206,6 +204,7 @@ async def _upsert_connection(  # noqa: PLR0913 - one row, every field it needs
     """The user's GoogleConnection for this Google account (`profile`: its
     stable subject_id, email and name), created or refreshed; and whether it is new."""
     google_subject_id, google_email, display_name = profile.subject_id, profile.email, profile.name
+    await _check_account(session, user_id, google_subject_id)
     # Gmail addresses are case-insensitive.  Persist one canonical form so a
     # Pub/Sub emailAddress can always map back to the connection.
     google_email = google_email.strip().casefold()
@@ -243,5 +242,6 @@ async def _upsert_connection(  # noqa: PLR0913 - one row, every field it needs
     connection.google_email = google_email
     connection.display_name = display_name
     connection.granted_scopes = granted_scopes
+    connection.disconnected_at = None
     connection.status = GoogleConnectionStatus.ACTIVE
     return connection, is_new

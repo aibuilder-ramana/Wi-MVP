@@ -8,7 +8,7 @@ import pytest
 from sqlalchemy import select
 
 from wi_common.config import get_settings
-from wi_common.db.models import DeadlineIntakeStat, GoogleConnection, IngestionDocument, NudgePreference
+from wi_common.db.models import DeadlineIntakeStat, GoogleConnection, GoogleConnectionStatus, IngestionDocument, NudgePreference
 from wi_nudges import ingestion_consumer
 from wi_nudges.deadlines import detect, intake
 
@@ -142,7 +142,7 @@ async def test_an_ambiguous_source_connection_is_never_treated_as_live(db, make_
         first = (await session.execute(select(GoogleConnection).where(GoogleConnection.user_id == user_id))).scalars().first()
         session.add(GoogleConnection(
             user_id=user_id, google_subject_id="other", google_email="second@example.com", encrypted_refresh_token="x",
-            granted_scopes=[], status=first.status, connected_at=first.connected_at,
+            granted_scopes=[], status=GoogleConnectionStatus.DISCONNECTED, connected_at=first.connected_at,
         ))
     assert await run(event, FakeLlm()) == "before_discovery"
 
@@ -279,11 +279,10 @@ async def test_without_labels_a_sender_that_is_a_connected_address_means_sent_by
     assert await run(event, FakeLlm()) == "from_self"
 
 
-async def test_mail_sent_from_one_connected_account_to_another_is_read_in_the_receiving_mailbox(db, make_user, deadlines_on):
+async def test_only_the_inbox_copy_of_mail_sent_to_yourself_is_read(db, make_user, deadlines_on):
     user_id, _ = await setup(db, make_user, deadlines_on)
     await add_connection(db, user_id, "work@example.com")
-    await add_connection(db, user_id, "home@example.com")
-    # the copy in the sending mailbox carries SENT, the copy in the receiving mailbox carries INBOX
+    # One account can have both a SENT and an INBOX copy.
     sent_copy = await add_email(db, user_id, labels=("SENT",), sender="work@example.com", thread_id="t-note")
     inbox_copy = await add_email(db, user_id, labels=("INBOX",), sender="work@example.com", thread_id="t-note")
     llm = FakeLlm()

@@ -8,7 +8,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 
 from wi_common.config import get_settings as get_data_access_settings
 from wi_common.db.models import User
-from wi_common.google.connections import IncompleteGrant
+from wi_common.google.connections import DifferentGoogleAccount, IncompleteGrant
 from wi_common.security.whatsapp_signing import expires_at as whatsapp_token_expires_at
 from wi_common.security.whatsapp_signing import verify_token as verify_whatsapp_token
 from wi_web_service.api.google_connected import notify_google_connected, register_gmail_watch
@@ -188,7 +188,7 @@ async def google_callback(
         connection, is_new = await oauth.complete_connection(
             code, settings.google.redirect_uri, sources, code_verifier, onboarding_user_id
         )
-    except IncompleteGrant as failure:
+    except (IncompleteGrant, DifferentGoogleAccount) as failure:
         return HTMLResponse(ui.google_connection_error(str(failure)), status_code=400)
     except ValueError:
         return HTMLResponse(ui.google_connection_error(

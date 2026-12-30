@@ -58,7 +58,7 @@ from wi_rag.graph import get_graph_service
 from wi_super_root import claude_connector
 from wi_super_root.agent.connections.google import (
     CONNECT_ARTIFACT_KIND,
-    newest_connection,
+    current_connection,
 )
 from wi_super_root.agent.graph import ainvoke_agent, get_agent_graph, record_assistant_message
 from wi_super_root.agent.memory.chat import threads
@@ -181,7 +181,9 @@ async def google_connected(body: GoogleConnectedRequest) -> dict[str, bool]:
         # signup) - nothing to notify, not an error.
         return {"notified": False}
 
-    newest = await newest_connection(user_id)
+    newest = await current_connection(user_id)
+    if newest is not None and getattr(newest, "status", "ACTIVE") != "ACTIVE":
+        return {"notified": False, "replayed": False}
     message = confirmation(newest.granted_scopes) if newest is not None else CONNECTED_MESSAGE
     send_text_message(user.phone_number, message)
 

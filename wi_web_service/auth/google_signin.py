@@ -45,7 +45,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from wi_common.config import get_settings as common_settings
-from wi_common.db.models import GoogleConnection, User, UserStatus
+from wi_common.db.models import GoogleConnection, GoogleConnectionStatus, User, UserStatus
 from wi_common.db.session import db_manager
 from wi_common.google import GoogleProfile
 from wi_common.utils.phone import count_active_users, generate_unique_invite_code
@@ -157,7 +157,8 @@ async def find_or_create_account(session: AsyncSession, profile: GoogleProfile,
     live = User.status != UserStatus.DELETED
     user = (await session.execute(
         select(User).join(GoogleConnection, GoogleConnection.user_id == User.id)
-        .where(GoogleConnection.google_subject_id == profile.subject_id, live)
+        .where(GoogleConnection.google_subject_id == profile.subject_id,
+               GoogleConnection.status != GoogleConnectionStatus.DISCONNECTED, live)
         .order_by(GoogleConnection.connected_at)
     )).scalars().first()
     email = profile.email.strip().casefold()

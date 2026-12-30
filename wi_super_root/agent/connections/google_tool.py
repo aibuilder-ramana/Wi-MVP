@@ -18,7 +18,7 @@ Adding a real second provider later means adding one more entry to
 _PROVIDER_ALIASES and a matching branch here - not a redesign of this
 tool, onboarding, or any Google-needing tool's own gate.
 """
-from typing import Any, Optional, Tuple
+from typing import Any
 
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import tool
@@ -43,8 +43,7 @@ _PROVIDER_ALIASES = {
 
 def resolve_provider(said: str) -> str | None:
     """The provider behind what they typed - also inside a longer phrase:
-    "my work gmail", "another google account" (W-012: adding a second
-    account used to be refused as an unknown provider)."""
+    for example, "my work gmail"."""
     text = " ".join(said.strip().lower().split())
     if text in _PROVIDER_ALIASES:
         return _PROVIDER_ALIASES[text]
@@ -61,14 +60,15 @@ async def connect_account(provider: str, config: RunnableConfig) -> tuple[str, d
     case is handled automatically by the tool that needs it, not this
     one). `provider` is whatever service name they said, as free text
     (e.g. "google", "gmail", "outlook", "instagram", "linkedin") - don't
-    normalize it yourself, pass it through as said. Also for adding
-    ANOTHER account of the same kind ("add my work gmail", "connect a
-    second google account"): each Google account they connect is added to
-    the ones they have, and Wi reads all of them.
+    normalize it yourself, pass it through as said. Wi supports one Google
+    account. To switch, disconnect the previous one in Connectors first.
     """
     user_id = config["configurable"]["user_id"]
     resolved = resolve_provider(provider)
     if resolved == "GOOGLE":
+        if {"another", "second", "additional"} & set(provider.lower().split()):
+            text = "Wi supports one Google account at a time. Disconnect Google in Connectors before switching."
+            return text, {"kind": CONNECT_ARTIFACT_KIND, "text": text}
         if on_web():
             return web_connect_prompt()
         sent = await send_connect_prompt(user_id)

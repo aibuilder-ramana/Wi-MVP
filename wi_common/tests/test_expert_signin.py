@@ -303,3 +303,18 @@ def test_v3_a_connected_google_without_calendar_must_add_it_first(live_db, clien
     assert signed.get("/auth/expert-google/connected").json()["ready"] is False
     assert signed.post("/auth/expert-google/use-connected", json={}).status_code == 409
     assert expert.calls == []
+
+
+@requires_db
+def test_expert_cannot_replace_existing_identity(live_db, client, v3, expert):  # noqa: F811
+    from wi_common.tests.test_web_live_db import sign_in
+
+    user = _user(live_db, phone_number="+918000000054", name="Asha")
+    connection = _connection(live_db, user, subject="original", scopes=[GMAIL])
+    signed = sign_in(client, user.id)
+    start = signed.get("/auth/expert-google", params={"mock_email": "other@example.com"}, follow_redirects=False)
+    back = signed.get(start.headers["location"], follow_redirects=False)
+    assert back.headers["location"] == "/expert?google=account"
+    assert [c.id for c in live_db.scalars(select(GoogleConnection))] == [connection.id]
+    assert live_db.get(User, user.id).name == "Asha"
+    assert not expert.calls

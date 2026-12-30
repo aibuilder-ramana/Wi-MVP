@@ -22,10 +22,11 @@ from wi_super_root.agent import untrusted
 from wi_super_root.agent.clarify import calendar as calendar_clarify
 from wi_super_root.agent.clarify import missing_details
 from wi_super_root.agent.connections.google import (
-    account_to_use,
     authed_service,
     authed_services,
-    connect_first,
+    binding,
+    draft_connection,
+    missing_write_permission,
     not_connected_message,
 )
 from wi_super_root.agent.memory.user_attributes import stored_timezone
@@ -113,12 +114,6 @@ def event_line(event: dict[str, Any], now: datetime | None = None) -> str:
     shown = ", ".join(people[:MAX_GUESTS_SHOWN]) + (f" and {len(people) - MAX_GUESTS_SHOWN} more" if len(people) > MAX_GUESTS_SHOWN else "")
     return (f"- {event.get('summary', '(no title)')}, {when_text(start, end)}{past}" + (f", with {shown}" if people else "")
             + own_reply(event))
-
-
-def _account_of(connection: Any, services: Sequence[tuple[Any, Any]]) -> dict[str, str]:
-    """{"account": email} for a draft's payload when the user has more than
-    one Google account, so the yes is carried out on the same one (W-012)."""
-    return {"account": connection.google_email} if len(services) > 1 else {}
 
 
 def _labelled(line: str, connection: Any, services: Sequence[tuple[Any, Any]]) -> str:
@@ -239,9 +234,7 @@ async def draft_create_event(  # noqa: PLR0913 - LangChain @tool: the parameters
     it and invites its people (shown with Yes / No, and they get an email
     invite). To add people to a meeting already on the calendar, use
     draft_update_event with add_attendees instead - never a new event.
-    from_account: which of their connected Google accounts' calendar to put
-    it on, when they say ("on my work calendar"); empty uses their primary
-    account. The draft shows which one.
+    from_account: an explicit address must match the connected Google account.
     """
     user_id = config["configurable"]["user_id"]
     copied: list[str] = []
@@ -305,16 +298,15 @@ async def make_draft(  # noqa: PLR0913 - the event's fields
         return "start_iso/end_iso must include a UTC offset (e.g. -07:00 or Z) - retry with one, don't ask the user.", None
 
     # Without Google there is no draft: the Connect Google prompt instead.
-    if (prompt := await connect_first(user_id)) is not None:
-        return prompt
-    account, problem = await account_to_use(user_id, from_account)
-    if problem:
-        return problem, None
+    target = await draft_connection(user_id, "calendar", from_account)
+    if isinstance(target, tuple):
+        return target
+    account = target.google_email if from_account else ""
     ttl = get_settings().agent.pending_action_ttl_minutes
     await missing_details.done(user_id, calendar_clarify.TOOL)
     item = await create_pending_action(user_id, _KIND, {
         "summary": summary, "start_iso": start_iso, "end_iso": end_iso,
-        "attendees": attendees, "location": location, **({"account": account} if account else {}),
+        "attendees": attendees, "location": location, **binding(target),
     }, ttl)
     if not attendees and get_settings().agent.calendar_holds_at_once:
         return await _add_at_once(user_id, item, ttl)
@@ -341,7 +333,7 @@ async def _add_at_once(user_id: uuid.UUID, item: PendingAgentAction, ttl: int) -
     p = item.payload
     undo = await create_pending_action(user_id, UNDO_EVENT_KIND, {
         "event_id": event_id, "summary": p["summary"], "start_iso": p["start_iso"], "end_iso": p["end_iso"],
-        **({"account": p["account"]} if p.get("account") else {})}, ttl)
+        "google_connection_id": p["google_connection_id"]}, ttl)
     telemetry.draft_outcome.add(1, {"kind": _KIND, "outcome": "at_once"})
     added = f"Added to your calendar: {p['summary']}, {when_text(p['start_iso'], p['end_iso'])}."
     return added, {"kind": "draft", "text": added, "buttons": [open_items.button(ref(undo), "u", "Undo")]}
@@ -349,7 +341,7 @@ async def _add_at_once(user_id: uuid.UUID, item: PendingAgentAction, ttl: int) -
 
 async def remove_added_event(action: PendingAgentAction, session: AsyncSession, user_id: uuid.UUID) -> tuple[str, dict[str, Any] | None]:
     """[Undo] on an event added at once: it is deleted from the calendar."""
-    service, connection = await authed_service(user_id, "calendar", "v3", account=action.payload.get("account", ""), sending=True)
+    service, connection = await authed_service(user_id, "calendar", "v3", draft=action.payload)
     if service is None:
         return await not_connected_message(user_id, connection)
     service.events().delete(calendarId="primary", eventId=action.payload["event_id"]).execute()
@@ -361,7 +353,7 @@ async def remove_added_event(action: PendingAgentAction, session: AsyncSession, 
 
 async def create_event(action: PendingAgentAction, session: AsyncSession, user_id: uuid.UUID) -> tuple[str, dict[str, Any] | None]:
     """The confirmed event draft (waiting/drafts.py): creates the real event."""
-    service, connection = await authed_service(user_id, "calendar", "v3", account=action.payload.get("account", ""), sending=True)
+    service, connection = await authed_service(user_id, "calendar", "v3", draft=action.payload)
     if service is None:
         return await not_connected_message(user_id, connection)
 
@@ -389,7 +381,7 @@ async def _find_single_event(services: Sequence[tuple[Any, Any]], query: str) ->
     """Looks up upcoming events matching free text (summary, location,
     attendees - whatever Calendar's own `q` search matches), the same
     live lookup get_upcoming_events does, restricted to one event.
-    Across all their Google accounts. Returns (the event, its account's
+    Use the connected Google account. Returns (the event, its account's
     connection) on an unambiguous match, or the message to send instead
     when there is none or more than one.
     """
@@ -532,6 +524,8 @@ async def draft_update_event(  # noqa: PLR0913 - LangChain @tool: the parameters
     if isinstance(found, str):
         return found, None
     event, connection = found
+    if missing := missing_write_permission(connection, "calendar"):
+        return await not_connected_message(user_id, missing)
 
     if new_start_time and not new_start_iso:
         moved = same_day_at(event, new_start_time)
@@ -552,7 +546,7 @@ async def draft_update_event(  # noqa: PLR0913 - LangChain @tool: the parameters
             "end_iso": new_end_iso, "location": new_location,
             **({"attendees": people.attendees} if people.changed else {}),
         },
-        **_account_of(connection, services),
+        **binding(connection),
     }, ttl)
     changes_text = _changes_text(new_summary, new_start_iso, new_end_iso, new_location, people)
     return drafts.shown(
@@ -562,7 +556,7 @@ async def draft_update_event(  # noqa: PLR0913 - LangChain @tool: the parameters
 
 async def update_event(action: PendingAgentAction, session: AsyncSession, user_id: uuid.UUID) -> tuple[str, dict[str, Any] | None]:
     """The confirmed change (waiting/drafts.py): applies it to the real event."""
-    service, connection = await authed_service(user_id, "calendar", "v3", account=action.payload.get("account", ""), sending=True)
+    service, connection = await authed_service(user_id, "calendar", "v3", draft=action.payload)
     if service is None:
         return await not_connected_message(user_id, connection)
 
@@ -606,6 +600,8 @@ async def draft_delete_event(event_query: str, config: RunnableConfig) -> tuple[
     if isinstance(found, str):
         return found, None
     event, connection = found
+    if missing := missing_write_permission(connection, "calendar"):
+        return await not_connected_message(user_id, missing)
 
     ttl = get_settings().agent.pending_action_ttl_minutes
     item = await create_pending_action(user_id, _DELETE_KIND, {
@@ -613,7 +609,7 @@ async def draft_delete_event(event_query: str, config: RunnableConfig) -> tuple[
         "summary": event.get("summary", "(no title)"),
         "start_iso": _event_start(event),
         "end_iso": _event_end(event),
-        **_account_of(connection, services),
+        **binding(connection),
     }, ttl)
     return drafts.shown(
         f"Found \"{event.get('summary', '(no title)')}\", {when_text(_event_start(event), _event_end(event))}. Delete it?", item)
@@ -621,7 +617,7 @@ async def draft_delete_event(event_query: str, config: RunnableConfig) -> tuple[
 
 async def delete_event(action: PendingAgentAction, session: AsyncSession, user_id: uuid.UUID) -> tuple[str, dict[str, Any] | None]:
     """The confirmed deletion (waiting/drafts.py): deletes the real event."""
-    service, connection = await authed_service(user_id, "calendar", "v3", account=action.payload.get("account", ""), sending=True)
+    service, connection = await authed_service(user_id, "calendar", "v3", draft=action.payload)
     if service is None:
         return await not_connected_message(user_id, connection)
 
@@ -817,6 +813,8 @@ async def draft_respond_to_invite(
     if isinstance(found, str):
         return found, None
     event, connection = found
+    if missing := missing_write_permission(connection, "calendar"):
+        return await not_connected_message(user_id, missing)
     if (event.get("organizer") or {}).get("self") or with_own_response(event.get("attendees") or [], response) is None:
         return "That's the user's own event, not an invite from someone else - nothing to accept or decline.", None
 
@@ -824,7 +822,7 @@ async def draft_respond_to_invite(
     item = await create_pending_action(user_id, _RSVP_KIND, {
         "event_id": event["id"], "summary": event.get("summary", "(no title)"),
         "start_iso": _event_start(event), "end_iso": _event_end(event), "response": response,
-        **_account_of(connection, services),
+        **binding(connection),
     }, ttl)
     organizer = (event.get("organizer") or {}).get("email", "the organizer")
     return drafts.shown(
@@ -834,7 +832,7 @@ async def draft_respond_to_invite(
 
 async def respond_to_invite(action: PendingAgentAction, session: AsyncSession, user_id: uuid.UUID) -> tuple[str, dict[str, Any] | None]:
     """The confirmed invite answer (waiting/drafts.py): sends it to the organizer."""
-    service, connection = await authed_service(user_id, "calendar", "v3", account=action.payload.get("account", ""), sending=True)
+    service, connection = await authed_service(user_id, "calendar", "v3", draft=action.payload)
     if service is None:
         return await not_connected_message(user_id, connection)
 

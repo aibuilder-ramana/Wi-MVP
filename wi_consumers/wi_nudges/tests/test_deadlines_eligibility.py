@@ -104,17 +104,19 @@ async def test_legacy_mail_is_matched_to_the_connection_it_was_addressed_to(db, 
     user_id, _ = await make_user()
     async with db.session() as session:
         await add_connection(session, user_id, email="work@example.com", started=(NOW - timedelta(hours=1)).isoformat())
-        await add_connection(session, user_id, email="home@example.com", started=(NOW + timedelta(hours=1)).isoformat())
+        await add_connection(session, user_id, email="home@example.com", status=GoogleConnectionStatus.DISCONNECTED,
+                             started=(NOW - timedelta(hours=2)).isoformat())
         to_work = await add_document(session, user_id, recipients="Me <WORK@example.com>")
         to_home = await add_document(session, user_id, recipients="home@example.com")
         assert await eligibility.received_after_discovery_started(session, to_work, NOW)
-        assert not await eligibility.received_after_discovery_started(session, to_home, NOW)   # home's boundary is later
+        assert not await eligibility.received_after_discovery_started(session, to_home, NOW)   # historical mailbox
 
 
 async def test_a_disconnected_connection_is_not_a_source(db, make_user):
     user_id, _ = await make_user()
     async with db.session() as session:
-        await add_connection(session, user_id, status=GoogleConnectionStatus.DISCONNECTED,
-                             started=(NOW - timedelta(hours=1)).isoformat())
-        document = await add_document(session, user_id, recipients="me@example.com")
+        old = await add_connection(session, user_id, status=GoogleConnectionStatus.DISCONNECTED,
+                                   started=(NOW - timedelta(hours=1)).isoformat())
+        await add_connection(session, user_id, email="current@example.com")
+        document = await add_document(session, user_id, connection_id=str(old.id), recipients="me@example.com")
         assert not await eligibility.received_after_discovery_started(session, document, NOW)

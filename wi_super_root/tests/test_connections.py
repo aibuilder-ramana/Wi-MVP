@@ -4,7 +4,6 @@ refresh does to it (REAUTH_REQUIRED only on invalid_grant), the connect / reconn
 (template first, plain link when the template send fails), and saving a
 LinkedIn profile. Google, Meta and the LinkedIn lookup are faked."""
 import uuid
-from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -102,7 +101,8 @@ async def test_no_connection_at_all(db, oauth):
 async def test_only_an_active_connection_is_used(db, oauth):
     user_id = await add_user(db)
     await _google(db, user_id, status=GoogleConnectionStatus.REAUTH_REQUIRED)
-    assert await google.authed_service(user_id, "gmail", "v1") == (None, None)
+    service, blocked = await google.authed_service(user_id, "gmail", "v1")
+    assert service is None and blocked.status == GoogleConnectionStatus.REAUTH_REQUIRED
 
 
 async def test_an_active_connection_builds_the_service_with_a_fresh_token(db, oauth):
@@ -120,38 +120,8 @@ async def test_invalid_grant_flips_the_connection_to_reauth_required(db, oauth):
     service, connection = await google.authed_service(user_id, "gmail", "v1")
     assert service is None and connection.id == connection_id
     assert await _google_status(db, connection_id) == GoogleConnectionStatus.REAUTH_REQUIRED
-    # ...after which the user simply has no active connection any more.
-    assert await google.authed_service(user_id, "gmail", "v1") == (None, None)
-
-
-# --- several Google accounts (W-012) ---------------------------------------------------------
-
-async def _two_accounts(db):
-    user_id = await add_user(db)
-    now = datetime.now(UTC)
-    work = await _google(db, user_id, subject="sub-w", email="me@work.test", connected_at=now)
-    home = await _google(db, user_id, subject="sub-h", email="me@home.test", connected_at=now - timedelta(days=3))
-    return user_id, home, work
-
-
-async def test_the_earliest_connected_account_is_the_primary(db, oauth):
-    user_id, home, work = await _two_accounts(db)
-    assert [c.id for c in await google.active_connections(user_id)] == [home, work]
-    _, connection = await google.authed_service(user_id, "gmail", "v1")
-    assert connection.id == home
-
-
-async def test_a_named_account_is_the_one_used_and_an_unknown_one_none(db, oauth):
-    user_id, home, work = await _two_accounts(db)
-    _, connection = await google.authed_service(user_id, "gmail", "v1", account="ME@Work.test")
-    assert connection.id == work
-    assert await google.authed_service(user_id, "gmail", "v1", account="gone@x.test") == (None, None)
-
-
-async def test_reading_covers_every_account_that_works(db, oauth):
-    user_id, home, work = await _two_accounts(db)
-    services, broken = await google.authed_services(user_id, "calendar", "v3")
-    assert [c.id for _, c in services] == [home, work] and broken is None
+    service, blocked = await google.authed_service(user_id, "gmail", "v1")
+    assert service is None and blocked.status == GoogleConnectionStatus.REAUTH_REQUIRED
 
 
 @pytest.mark.parametrize("web", [True, False])
@@ -170,41 +140,31 @@ async def test_transient_failure_keeps_account_active_and_skips_connect_prompt(d
     assert (await google.authed_service(user_id, "gmail", "v1"))[0] is not None
 
 
-async def test_transient_failure_keeps_other_account_available(db, oauth, monkeypatch):
-    user_id, home, work = await _two_accounts(db)
-
-    async def refresh(self, connection_id, *args, **kwargs):
-        return None if connection_id == home else self.token
-
-    monkeypatch.setattr(oauth, "refresh_access_token", refresh)
-    services, failure = await google.authed_services(user_id, "gmail", "v1")
-    assert [c.id for _, c in services] == [work] and failure is None
-    assert await _google_status(db, home) == GoogleConnectionStatus.ACTIVE
+async def test_draft_cannot_cross_account_switch(db, oauth):
+    user_id = await add_user(db)
+    old = await _google(db, user_id, status=GoogleConnectionStatus.DISCONNECTED)
+    current = await _google(db, user_id, subject="new", email="new@example.test")
+    for payload in ({}, {"google_connection_id": str(old)}):
+        service, failure = await google.authed_service(user_id, "gmail", "v1", draft=payload)
+        assert service is None and failure is google.GoogleUnavailable.CHANGED
+    assert not oauth.built
+    assert (await google.draft_connection(user_id, "gmail", "")).id == current
+    assert "one Google" in (await google.draft_connection(user_id, "gmail", "other@example.test"))[0]
 
 
 async def test_send_only_does_not_require_inbox_permission(db, oauth):
     user_id = await add_user(db)
-    await _google(db, user_id, scopes=[GMAIL_SEND_SCOPE])
+    grant = await _google(db, user_id, scopes=[GMAIL_SEND_SCOPE])
     assert (await google.authed_service(user_id, "gmail", "v1"))[0] is None
-    assert (await google.authed_service(user_id, "gmail", "v1", sending=True))[0] is not None
+    assert (await google.authed_service(user_id, "gmail", "v1", draft={"google_connection_id": str(grant)}))[0] is not None
 
 
-async def test_no_working_account_names_one_to_reconnect(db, oauth):
-    user_id, home, _ = await _two_accounts(db)
-    oauth.revoked = True
-    services, broken = await google.authed_services(user_id, "gmail", "v1")
-    assert services == [] and broken.id == home
-
-
-async def test_which_account_a_draft_uses(db, oauth):
-    user_id = await add_user(db)
-    await _google(db, user_id, email="me@home.test")
-    assert await google.account_to_use(user_id, "") == ("", None)            # one account: nothing to name
-    await _google(db, user_id, subject="sub-2", email="me@work.test")
-    assert await google.account_to_use(user_id, "") == ("me@home.test", None)   # several: the primary, named
-    assert await google.account_to_use(user_id, "me@WORK.test") == ("me@work.test", None)
-    account, problem = await google.account_to_use(user_id, "other@x.test")
-    assert account == "" and "isn't connected to Wi (connected: me@home.test, me@work.test)" in problem
+async def test_calendar_read_only_cannot_write(db, oauth):
+    uid = await add_user(db)
+    cid = await _google(db, uid, scopes=["https://www.googleapis.com/auth/calendar.events.readonly"])
+    assert (await google.authed_service(uid, "calendar", "v3"))[0] is not None
+    _, error = await google.authed_service(uid, "calendar", "v3", draft={"google_connection_id": str(cid)})
+    assert error is google.GoogleUnavailable.WRITE
 
 
 async def test_recording_a_refresh_failure_is_transition_only(db):
@@ -333,7 +293,7 @@ def test_linkedin_summary_formats_every_field():
 
 
 async def test_google_connection_query_returns_none_for_unknown_user(db):
-    assert await google._load_active_connection(uuid.uuid4()) is None
+    assert await google.current_connection(uuid.uuid4()) is None
     async with db.session() as session:
         assert (await session.execute(select(GoogleConnection))).first() is None
 

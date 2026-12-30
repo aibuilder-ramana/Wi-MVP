@@ -88,9 +88,11 @@ def test_a_time_zone_outside_india_opens_the_us_market(live_db, client, v2):  # 
 def test_an_existing_expert_only_gets_the_calendar_connection_updated(live_db, client, v2):  # noqa: F811
     user = _user(live_db)
     old_connection = _connection(live_db, user, subject="google-sub-1")
+    live_db.sql("UPDATE google_connections SET status = 'DISCONNECTED', encrypted_refresh_token = '' WHERE id = :id",
+                id=old_connection.id)
     new_connection = _connection(live_db, user, subject="google-sub-2")
     expert = live_db.add(Expert(user_id=user.id, market="US", lifecycle="silver",
-                                first_name="Old", email="old@example.com"))
+                                first_name="Old", email="old@example.com", calendar_google_connection_id=old_connection.id))
     response = client.post("/internal/experts/signin", json=_body(
         user, new_connection, tz="Asia/Kolkata", first_name="New", google_sub="google-sub-2",
     ))

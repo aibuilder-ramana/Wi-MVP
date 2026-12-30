@@ -83,7 +83,7 @@ def test_the_workspace_shows_only_the_active_google_connection(signed_in, asha, 
     )
     google = signed_in.get("/api/workspace").json()["connectors"][0]
     assert google == {"key": "google", "name": "Google Workspace", "connected": True,
-                      "google_email": "asha@example.test", "linkedin_url": None, "is_demo": True}
+                      "google_email": "asha@example.test", "google_permissions": [], "linkedin_url": None, "is_demo": True}
 
 
 @requires_db
@@ -111,17 +111,18 @@ def test_sms_is_just_a_stored_preference(signed_in, asha, live_db):  # noqa: F81
 # --- Google disconnect ------------------------------------------------------------------
 
 @requires_db
-def test_disconnecting_google_ends_the_connection_and_keeps_the_graph(signed_in, asha, live_db, monkeypatch):  # noqa: F811
-    end = AsyncMock(return_value=True)
-    monkeypatch.setattr(workspace, "end_google_connection", end)
-    connection = live_db.add(_google(asha.id))
-
+@pytest.mark.parametrize("status", ["ACTIVE", "REAUTH_REQUIRED", "ERROR"])
+def test_disconnecting_google_keeps_profile(signed_in, asha, live_db, monkeypatch, http, status):  # noqa: F811
+    monkeypatch.setattr(account_deletion, "revoke_google_access", AsyncMock(return_value=True))
+    connection = live_db.add(_google(asha.id, status=GoogleConnectionStatus(status)))
+    details = signed_in.get("/api/workspace").json()["connectors"][0]
+    assert details["google_email"] and details["connected"] == (status == "ACTIVE")
     body = signed_in.post("/api/connectors/google/disconnect").json()
-
-    assert body["connectors"][0]["connected"] is False and body["name"] is None and body["avatar_url"] is None
+    assert not body["connectors"][0]["connected"]
+    assert body["name"] == asha.name and body["avatar_url"] == asha.avatar_url
     stored = live_db.get(GoogleConnection, connection.id)
     assert stored.status == GoogleConnectionStatus.DISCONNECTED and stored.disconnected_at is not None
-    end.assert_awaited_once_with(connection.id, asha.id)
+    assert stored.encrypted_refresh_token == ""
 
 
 @requires_db

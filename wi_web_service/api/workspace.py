@@ -3,8 +3,7 @@ connectors list (today: just Google - see AVAILABLE_SOURCES in auth/oauth.py
 for the only connector type that exists).
 """
 import logging
-from datetime import UTC, datetime, timezone
-from typing import List, Optional
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
@@ -12,6 +11,7 @@ from sqlalchemy import select
 
 from wi_common.db.models import GoogleConnection, GoogleConnectionStatus, User
 from wi_common.db.session import db_manager
+from wi_common.google.permissions import capabilities
 from wi_common.utils.linkedin import normalize_linkedin_url as _normalize_linkedin_url
 from wi_connectors.wi_linkedin import LinkedInLookupUnavailable, lookup_linkedin_profile
 from wi_web_service.api.account_deletion import end_google_connection
@@ -28,6 +28,7 @@ class ConnectorInfo(BaseModel):
     name: str
     connected: bool
     google_email: str | None = None
+    google_permissions: list[str] | None = None
     linkedin_url: str | None = None
     is_demo: bool = False
 
@@ -54,10 +55,10 @@ async def get_workspace(request: Request, user: User = CurrentUser) -> Workspace
         result = await session.execute(
             select(GoogleConnection).where(
                 GoogleConnection.user_id == user.id,
-                GoogleConnection.status == GoogleConnectionStatus.ACTIVE,
+                GoogleConnection.status != GoogleConnectionStatus.DISCONNECTED,
             )
         )
-        active_connection = result.scalars().first()
+        active_connection = result.scalar_one_or_none()
         db_user = await session.get(User, user.id)
 
     # Read straight off the already-fetched connection's own column (the
@@ -79,7 +80,8 @@ async def get_workspace(request: Request, user: User = CurrentUser) -> Workspace
         ConnectorInfo(
             key="google",
             name="Google Workspace",
-            connected=active_connection is not None,
+            connected=bool(active_connection and active_connection.status == GoogleConnectionStatus.ACTIVE),
+            google_permissions=capabilities(active_connection.granted_scopes) if active_connection else None,
             google_email=active_connection.google_email if active_connection else None,
             is_demo=is_demo,
         ),
@@ -136,19 +138,16 @@ async def disconnect_google(request: Request, user: User = CurrentUser) -> Works
         result = await session.execute(
             select(GoogleConnection).where(
                 GoogleConnection.user_id == user.id,
-                GoogleConnection.status == GoogleConnectionStatus.ACTIVE,
-            )
+                GoogleConnection.status != GoogleConnectionStatus.DISCONNECTED,
+            ).with_for_update()
         )
-        connection = result.scalars().first()
+        connection = result.scalar_one_or_none()
         if connection is None:
-            raise HTTPException(status_code=404, detail="No active Google connection")
-        connection.status = GoogleConnectionStatus.DISCONNECTED
+            raise HTTPException(status_code=404, detail="No Google account to disconnect")
+        # Keep the slot reserved during remote cleanup. A stalled disconnect can be retried.
+        connection.status = GoogleConnectionStatus.ERROR
         connection.disconnected_at = datetime.now(UTC)
-
         db_user = await signed_in_row(session, user)
-        db_user.avatar_url = None
-        db_user.name = None
-        await session.flush()
 
     # Graph data is deliberately NOT deleted on disconnect - a disconnect is
     # "stop pulling new data", not "forget me" (that is DELETE /api/me).

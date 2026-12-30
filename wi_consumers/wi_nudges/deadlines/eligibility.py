@@ -7,6 +7,7 @@ WhatsApp suggestions. The first Gmail watch registration is the boundary
 """
 import uuid
 from datetime import UTC, datetime, timezone
+from email.utils import getaddresses
 from typing import Optional
 
 from sqlalchemy import select
@@ -34,18 +35,16 @@ async def _connection_for(session: AsyncSession, document: IngestionDocument) ->
             connection = await session.get(GoogleConnection, uuid.UUID(str(raw_id)))
         except ValueError:
             connection = None
-        if connection is not None and connection.user_id == document.user_id:
-            return connection
+        if connection is not None:
+            return connection if connection.user_id == document.user_id else None
 
-    # Legacy documents predate connection_id metadata. Match their To header;
-    # with one active connection the source is unambiguous even for BCC mail.
-    connections = list((await session.execute(
-        select(GoogleConnection).where(
-            GoogleConnection.user_id == document.user_id,
-            GoogleConnection.status == GoogleConnectionStatus.ACTIVE,
-        )
-    )).scalars().all())
-    recipients = str((document.doc_metadata or {}).get("recipients") or "").casefold()
+    # Include historical addresses for attribution only. After an account
+    # switch, a legacy document must never inherit the new mailbox's boundary.
+    connections = list((await session.scalars(
+        select(GoogleConnection).where(GoogleConnection.user_id == document.user_id)
+    )).all())
+    header = str((document.doc_metadata or {}).get("recipients") or "")
+    recipients = {address.casefold() for _, address in getaddresses([header])}
     matched = [c for c in connections if c.google_email.casefold() in recipients]
     if len(matched) == 1:
         return matched[0]
@@ -56,7 +55,7 @@ async def received_after_discovery_started(
     session: AsyncSession, document: IngestionDocument, received_at: datetime,
 ) -> bool:
     connection = await _connection_for(session, document)
-    if connection is None:
+    if connection is None or connection.status != GoogleConnectionStatus.ACTIVE:
         return False
     stream = (await session.execute(
         select(ConnectorSyncState).where(

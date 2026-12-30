@@ -38,6 +38,7 @@ export type WiConnector = {
   name: string;
   connected: boolean;
   google_email: string | null;
+  google_permissions?: string[] | null;
   linkedin_url: string | null;
   is_demo: boolean;
 };

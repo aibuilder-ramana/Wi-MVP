@@ -67,13 +67,17 @@ export default function Connectors() {
                   <CalendarIcon size={15} />
                 </IconBox>
                 <div className="flex min-w-[200px] flex-1 flex-col gap-1">
-                  <span className="text-[13px] font-semibold leading-[18px]">{google?.connected ? google.google_email : "Gmail and Calendar"}</span>
+                  <span className="text-[13px] font-semibold leading-[18px]">{google?.google_email ?? "Gmail and Calendar"}</span>
                   <span className="caption text-text-secondary">
-                    {google?.connected ? "Gmail and Calendar" : "Let Wi read your email and manage your calendar."}
+                    {google?.connected
+                      ? google.google_permissions?.length
+                        ? "Wi can " + google.google_permissions.join(", ") + "."
+                        : "No Gmail or Calendar permissions enabled."
+                      : google?.google_email ? "Reconnect to restore access." : "Connect one Google account."}
                   </span>
                 </div>
                 <StatusPill status={google?.connected ? "connected" : "off"} />
-                {google?.connected ? (
+                {google?.google_email && (
                   <button
                     type="button"
                     className={buttonSecondary}
@@ -82,11 +86,10 @@ export default function Connectors() {
                   >
                     {busy === "google" ? "Disconnecting…" : "Disconnect"}
                   </button>
-                ) : (
-                  <a className={buttonPrimary} href="/connect/google">
-                    Connect Google
-                  </a>
                 )}
+                <a className={google?.connected ? buttonSecondary : buttonPrimary} href="/connect/google">
+                  {google?.connected ? "Manage access" : google?.google_email ? "Reconnect" : "Connect Google"}
+                </a>
               </div>
             </Card>
           </section>

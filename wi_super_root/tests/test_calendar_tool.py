@@ -73,16 +73,14 @@ EVENT = {"id": "ev1", "summary": "Standup",
 def world(monkeypatch):
     state = SimpleNamespace(calendar=FakeCalendar([EVENT]), connected=True, drafts=[], pending=None, commits=0)
 
-    connection = SimpleNamespace(google_email="me@x.test")
+    connection = SimpleNamespace(id="fixture", google_email="me@x.test", granted_scopes=["https://www.googleapis.com/auth/calendar.events"])
 
-    async def authed_service(_user, _api, _version, account="", *, sending=False):
+    async def authed_service(_user, _api, _version, *, draft=None):
         return (state.calendar, connection) if state.connected else (None, None)
 
     async def authed_services(_user, _api, _version):
         return ([(state.calendar, connection)], None) if state.connected else ([], None)
 
-    async def account_to_use(_user, wanted):
-        return "", None
 
     async def not_connected(_user, _connection):
         return "Connect Google first.", None
@@ -104,7 +102,6 @@ def world(monkeypatch):
 
     monkeypatch.setattr(cal, "authed_service", authed_service)
     monkeypatch.setattr(cal, "authed_services", authed_services)
-    monkeypatch.setattr(cal, "account_to_use", account_to_use)
     monkeypatch.setattr(cal, "not_connected_message", not_connected)
     monkeypatch.setattr(cal, "create_pending_action", create_pending_action)
     monkeypatch.setattr(drafts_tools.pending, "choose", resolve_pending)
@@ -156,10 +153,10 @@ async def test_every_live_tool_asks_to_connect_google_first(world, tool):
 
 async def test_without_google_an_event_is_the_connect_prompt_not_a_draft(world, monkeypatch):
     """Live 2026-12-16: no Google, yet a draft - asked to connect first now."""
-    async def prompt(_user_id):
+    async def prompt(*args):
         return "Connect your Google account so Wi can read your email and calendar.", {"kind": "connect_prompt"}
 
-    monkeypatch.setattr(cal, "connect_first", prompt)
+    monkeypatch.setattr(cal, "draft_connection", prompt)
     text, _ = await run(cal.draft_create_event, summary="Lunch", start_iso="2026-11-20T13:00:00+05:30",
                         when_said="20 Nov at 1pm", state={"messages": [HumanMessage("lunch on 20 Nov at 1pm")]},
                         end_iso="2026-11-20T14:00:00+05:30")
@@ -172,7 +169,7 @@ async def test_drafting_an_event_creates_nothing_yet(world):
                      end_iso="2026-11-20T14:00:00+05:30", attendees=["a@example.test"], location="Cafe")
     assert "Draft ready - Lunch, Fri 20 Nov, 1:00-2:00 PM, inviting a@example.test (they get an email invite)" in text
     assert "Create it?" in text
-    assert world.drafts == [("create_event", {"summary": "Lunch", "start_iso": "2026-11-20T13:00:00+05:30",
+    assert world.drafts == [("create_event", {"google_connection_id": "fixture", "summary": "Lunch", "start_iso": "2026-11-20T13:00:00+05:30",
                                               "end_iso": "2026-11-20T14:00:00+05:30", "attendees": ["a@example.test"],
                                               "location": "Cafe"})]
     assert world.calendar.calls == []
@@ -318,7 +315,7 @@ async def test_confirming_an_update_patches_only_what_changed(world):
 async def test_drafting_a_delete_deletes_nothing_yet(world):
     text, _ = await run(cal.draft_delete_event, event_query="standup")
     assert text.startswith('Found "Standup", Fri 20 Nov, 9:00-9:30 AM.') and text.endswith("Delete it?")
-    assert world.drafts[0] == ("delete_event", {"event_id": "ev1", "summary": "Standup",
+    assert world.drafts[0] == ("delete_event", {"google_connection_id": "fixture", "event_id": "ev1", "summary": "Standup",
                                                 "start_iso": EVENT["start"]["dateTime"], "end_iso": EVENT["end"]["dateTime"]})
     assert [name for name, _ in world.calendar.calls] == ["list"]
 
@@ -419,7 +416,7 @@ async def test_drafting_an_invite_reply_answers_nothing_yet(world):
     text, _ = await run(cal.draft_respond_to_invite, event_query="design", response="tentative")
     assert text == ('Found "Design review", Sat 21 Nov, 3:00-4:00 PM, from lead@example.test. '
                     "Reply maybe to it?")
-    assert world.drafts[0] == ("respond_event", {"event_id": "inv1", "summary": "Design review",
+    assert world.drafts[0] == ("respond_event", {"google_connection_id": "fixture", "event_id": "inv1", "summary": "Design review",
                                                  "start_iso": "2026-11-21T15:00:00Z", "end_iso": "2026-11-21T16:00:00Z",
                                                  "response": "tentative"})
 
@@ -627,53 +624,9 @@ async def test_a_change_without_people_leaves_the_guest_list_alone(world):
     assert "attendees" not in world.calendar.calls[-1][1]["body"]
 
 
-# --- several Google accounts (W-012) ------------------------------------------------------------
-
-async def test_upcoming_events_merge_every_account_in_time_order_and_say_which(world, monkeypatch):
-    work_cal = FakeCalendar([{"id": "w1", "summary": "Sprint review",
-                              "start": {"dateTime": "2026-11-20T08:00:00+05:30"}, "end": {"dateTime": "2026-11-20T08:30:00+05:30"}}])
-    home, work = SimpleNamespace(google_email="me@home.test"), SimpleNamespace(google_email="me@work.test")
-
-    async def authed_services(_user, _api, _version):
-        return [(world.calendar, home), (work_cal, work)], None
-
-    monkeypatch.setattr(cal, "authed_services", authed_services)
-    text, _ = await run(cal.get_upcoming_events)
-    assert text.splitlines()[1:-1] == ["- Sprint review, Fri 20 Nov, 8:00-8:30 AM, in me@work.test",
-                                       "- Standup, Fri 20 Nov, 9:00-9:30 AM, in me@home.test"]
-
-
-async def test_a_change_is_carried_out_on_the_account_that_has_the_meeting(world, monkeypatch):
-    work_cal = FakeCalendar([{**EVENT, "id": "w1", "summary": "Sprint review"}])
-    home, work = SimpleNamespace(google_email="me@home.test"), SimpleNamespace(google_email="me@work.test")
-    world.calendar.items = []
-    used = []
-
-    async def authed_services(_user, _api, _version):
-        return [(world.calendar, home), (work_cal, work)], None
-
-    async def authed_service(_user, _api, _version, account="", *, sending=False):
-        used.append(account)
-        return (work_cal if account == "me@work.test" else world.calendar), work
-
-    monkeypatch.setattr(cal, "authed_services", authed_services)
-    monkeypatch.setattr(cal, "authed_service", authed_service)
-    await run(cal.draft_delete_event, event_query="sprint")
-    assert world.drafts[0][1]["account"] == "me@work.test"
-    world.pending = _pending("delete_event", world.drafts[0][1])
-    await run(drafts_tools.carry_out)
-    assert used == ["me@work.test"] and work_cal.calls[-1][0] == "delete"
-
-
-async def test_a_new_event_names_the_calendar_it_goes_on(world, monkeypatch):
-    async def account_to_use(_user, wanted):
-        return (wanted or "me@home.test"), None
-
-    monkeypatch.setattr(cal, "account_to_use", account_to_use)
-    text, _ = await run(cal.draft_create_event, summary="Review", start_iso="2026-11-20T13:00:00+05:30",
-                        when_said="20 Nov at 1pm", attendees=["a@example.test"], from_account="me@work.test",
-                        state={"messages": [HumanMessage("review on 20 Nov at 1pm with a@example.test")]})
-    assert "on me@work.test's calendar" in text and world.drafts[0][1]["account"] == "me@work.test"
+async def test_calendar_draft_bound_to_the_connection(world):
+    await run(cal.draft_delete_event, event_query="standup")
+    assert world.drafts[0][1]["google_connection_id"] == "fixture"
 
 
 # --- the user's own answer to an invite, in every listing ------------------------------------------

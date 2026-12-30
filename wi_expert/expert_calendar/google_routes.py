@@ -124,6 +124,8 @@ async def callback(
             ),
             timeout=google.GOOGLE_TIMEOUT_SECONDS,
         )
+    except connections.DifferentGoogleAccount:
+        return _back("account")
     except Exception as failure:  # noqa: BLE001 - every exchange failure is the same ?google=error
         logger.warning("expert google calendar callback failed", extra={"error": type(failure).__name__})
         return _back("error")
