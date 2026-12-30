@@ -34,7 +34,7 @@ export function LinkField({
       </label>
       <div
         className={cn(
-          "flex h-input items-center gap-2 rounded-md bg-surface-card px-3 focus-within:outline-2 focus-within:outline-brand-blue",
+          "wi-field flex items-center gap-2",
           error
             ? "border border-danger-text"
             : typing

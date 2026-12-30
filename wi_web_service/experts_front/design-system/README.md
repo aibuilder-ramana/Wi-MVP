@@ -6,6 +6,15 @@ Wi connects people with verified experts and their AI digital twins. This system
 
 Built from the Wi Experts Experience design canvas (expert onboarding v1–v3 and the customer WhatsApp flow). Values here are the exact ones used in those screens.
 
+## How to change the UI (both apps)
+
+Every visual change is made here, so it is reused everywhere.
+
+- **Values** (color, size, radius, shadow, type): `tokens.css`. Type roles are defined only there.
+- **Controls** (buttons, fields): `components.css` (`.wi-btn`, `.wi-field`), imported by both apps. The React components use the same classes.
+- **Screens** add layout only (width, margin, flex, responsive visibility). No hand-written colors, sizes, radii or font sizes.
+- Missing something? Add a token or a variant here first, then use it.
+
 ## Principles
 
 - **One thing per screen.** Each screen has one title, one job and one main button. If a screen needs explaining, split it.

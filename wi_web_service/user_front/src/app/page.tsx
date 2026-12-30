@@ -744,12 +744,12 @@ function ExpertMatch({ card, member, question }: { card: ExpertCard; member: boo
       ) : (
         <div className="flex gap-2 pt-0.5">
           {/* Same app: client navigation, no reload (owner, 2026-12-17). */}
-          <Link href={href} onClick={ask} className="inline-flex h-button items-center rounded-md border border-border-control bg-surface-card px-3.5 text-sm font-semibold text-ink no-underline hover:bg-surface-subtle hover:text-ink">
+          <Link href={href} onClick={ask} className="wi-btn wi-btn--secondary">
             Chat
           </Link>
           {/* No prices means nothing to book: Chat only. */}
           {card.price && <button type="button" onClick={member ? () => setBooking(true) : openSignUp}
-                  className="inline-flex h-button items-center rounded-md bg-brand-blue px-4 text-sm font-semibold text-white hover:bg-brand-blue-hover">
+                  className="wi-btn wi-btn--primary">
             Book a consultation
           </button>}
         </div>

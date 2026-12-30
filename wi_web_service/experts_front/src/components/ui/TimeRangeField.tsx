@@ -29,7 +29,7 @@ export function TimeRangeField({
   const starts = OPTIONS.filter((minute) => minute < endMinute);
   const ends = [...OPTIONS.filter((minute) => minute > startMinute), 1440].sort((a, b) => a - b);
   const selectClass =
-    "text-base h-input w-full appearance-none rounded-md border border-border-control bg-surface-card px-3 pr-9 text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue";
+    "wi-field w-full appearance-none pr-9";
   return (
     <div role="group" aria-label={label} className="flex items-end gap-2">
       <label className="flex min-w-0 flex-1 flex-col gap-2">

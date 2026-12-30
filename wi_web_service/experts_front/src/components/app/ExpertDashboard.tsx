@@ -44,7 +44,7 @@ export function ExpertDashboard({ expert, verified }: {
           <Panel>
             <div className="relative flex items-center gap-4 pr-24">
               <Link href="/profile/edit"
-                    className="absolute right-0 top-0 inline-flex h-button items-center rounded-lg border border-border-control bg-surface-card px-3.5 text-sm font-semibold text-ink no-underline hover:bg-surface-subtle">
+                    className="wi-btn wi-btn--secondary absolute right-0 top-0">
                 Edit profile
               </Link>
               {expert.identity?.avatar_url ? (
@@ -143,11 +143,11 @@ function PublicPage({ handle }: { handle: string; first?: string }) {
       </div>
       <div className="flex gap-2">
         <button type="button" onClick={() => void copy("page")}
-                className="inline-flex h-button flex-1 items-center justify-center gap-1.5 rounded-lg bg-brand-blue px-3 text-sm font-semibold text-white hover:opacity-90">
+                className="wi-btn wi-btn--primary flex-1">
           {copied === "page" ? <><CheckIcon size={15} />Copied</> : <><LinkIcon size={15} /><span className="truncate">{page.replace(/^https?:\/\//, "")}</span></>}
         </button>
         <a href={page} target="_blank" rel="noreferrer"
-           className="inline-flex h-button flex-1 items-center justify-center rounded-lg border border-border-control bg-surface-card px-3 text-sm font-semibold text-ink no-underline hover:bg-surface-subtle hover:text-ink">
+           className="wi-btn wi-btn--secondary flex-1">
           View page
         </a>
       </div>

@@ -224,7 +224,7 @@ function IdentitySection({ expert, verified, pending }: { expert: ExpertOut; ver
                   id="id-document"
                   value={document}
                   onChange={(e) => setDocument(e.target.value)}
-                  className="h-input rounded-md border border-border-control bg-surface-card px-3.5 text-base text-ink outline-none focus:outline-2 focus:outline-brand-blue"
+                  className="wi-field"
                 >
                   {ID_DOCUMENTS[expert.market].map((doc) => (
                     <option key={doc.value} value={doc.value}>
@@ -359,7 +359,7 @@ function CredentialForm({ item, onError }: { item: ExpertiseOut; onError: (error
           id={`register-${item.expertise}`}
           value={register}
           onChange={(e) => setRegister(e.target.value)}
-          className="h-input rounded-md border border-border-control bg-surface-card px-3.5 text-base text-ink outline-none focus:outline-2 focus:outline-brand-blue"
+          className="wi-field"
         >
           {rule.registers.map((name) => (
             <option key={name} value={name}>

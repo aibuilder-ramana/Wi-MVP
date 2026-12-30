@@ -252,7 +252,7 @@ function Lengths({ chosen, onPick, single }: { chosen: number[]; onPick: (minute
 
 function MoneyInput({ currency, minor, onChange, suffix }: { currency: Currency; minor: number; onChange: (minor: number) => void; suffix?: string }) {
   return (
-    <label className="flex h-input max-w-[280px] items-center gap-2 rounded-md border border-border-control bg-surface-card px-3.5 focus-within:border-ink">
+    <label className="wi-field flex max-w-[280px] items-center gap-2">
       <span className="text-[16px] font-medium text-text-secondary">{SYMBOL[currency]}</span>
       <input inputMode="numeric" value={minor ? formatAmount(minor / 100, currency) : ""} aria-label="Amount"
              onChange={(e) => onChange(Number(e.target.value.replace(/\D/g, "") || 0) * 100)}

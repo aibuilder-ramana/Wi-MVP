@@ -3,6 +3,7 @@
   --brand-blue: #286568; /* Petrol, the primary: filled buttons, links, selected states, focus rings. (The name is the old one, kept to avoid a mass rename.) */
   --brand-blue-logo: #286568; /* Petrol of the logo mark. */
   --brand-green: #D97860; /* Coral, the accent of the logo (old name). Decorative only: 2.7:1 on ivory, never for text or buttons. */
+  --on-fill: #FFFFFF; /* Text and icons on a filled control. */
   --ink: #343238;
   --ink-strong-blue: #343238;
   --text-secondary: #68636A;
@@ -87,6 +88,9 @@
   --text-action-text: 600 14px/1.3 var(--font-sans); /* Text actions inside cards, on the line they act on ('Edit', 'More', 'Add expertise'). */
   --text-error-text: 400 14px/1.5 var(--font-sans); /* Inline error under a field or upload zone, in danger-text. */
   --text-callout-text: 400 14px/1.5 var(--font-sans); /* Body text of callouts. */
+  --text-field: 400 16px/1.5 var(--font-sans); /* Text typed in a field (16px stops the iPhone zoom). */
+  --text-hero: 500 42px/1.2 var(--font-display); /* The visitor landing headline. */
+  --text-answer: 400 16px/1.6 var(--font-sans); /* Wi's answers, read like a short document. */
   --text-meta: 500 12px/1.4 var(--font-sans); /* Time and delivery ticks inside a chat bubble, last-message time in the chat list. */
   --text-tag: 500 12px/1.4 var(--font-sans); /* Small pill tags ('Required', 'Optional', 'Fastest'). */
 }
@@ -215,5 +219,15 @@
   --radius-md: 6px;
   --radius-xl: 6px;
   --text-body: 400 15px/1.55 var(--font-sans);
+  --text-body-lg: 400 15px/1.6 var(--font-sans);
+  --text-answer: 400 15px/1.55 var(--font-sans);
 }
-[data-side="expert"] .body { font-size: 15px; line-height: 1.55; }
+[data-side="expert"] .body { font: var(--text-body); }
+[data-side="expert"] .body-lg { font: var(--text-body-lg); }
+.hero { font: var(--text-hero); letter-spacing: 0; }
+.answer { font: var(--text-answer); }
+.stepline { display: inline-flex; align-items: center; gap: var(--space-2); font: var(--text-caption); color: var(--text-muted); }
+@media (max-width: 640px) {
+  .hero { font-size: 32px; }
+}
+body, [data-side="expert"] { font: var(--text-body); }

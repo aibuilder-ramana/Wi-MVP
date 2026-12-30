@@ -1,0 +1,70 @@
+/*
+ * Wi Design System - component classes, shared by both apps (experts_front and user_front).
+ * A control's look lives here and only here. Screens add layout utilities (width, margin,
+ * flex, responsive visibility) and never restate colors, sizes, radii or type.
+ * Values come from tokens.css.
+ */
+
+/* ---- Button -------------------------------------------------------------- */
+.wi-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  height: var(--size-button);
+  padding-inline: var(--space-4);
+  border: 1px solid transparent;
+  border-radius: var(--radius-lg);
+  font: var(--text-button);
+  text-decoration: none;
+  cursor: pointer;
+  transition: color 0.15s, background-color 0.15s, border-color 0.15s;
+}
+/* The hit area is at least size-touch, however tall the button looks. */
+.wi-btn::before {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  inset-block: calc((var(--size-button) - var(--size-touch)) / 2);
+}
+.wi-btn:focus-visible { outline: 2px solid var(--brand-blue); outline-offset: 2px; }
+.wi-btn--compact { height: var(--size-button-compact); }
+.wi-btn--compact::before { inset-block: calc((var(--size-button-compact) - var(--size-touch)) / 2); }
+
+.wi-btn--primary, .wi-btn--primary:hover { background: var(--brand-blue); border-color: var(--brand-blue); color: var(--on-fill); }
+.wi-btn--primary:hover { background: var(--brand-blue-hover); border-color: var(--brand-blue-hover); }
+.wi-btn--secondary, .wi-btn--secondary:hover { background: var(--surface-card); border-color: var(--border-control); color: var(--ink); }
+.wi-btn--secondary:hover { background: var(--surface-subtle); }
+.wi-btn--ghost, .wi-btn--ghost:hover { background: transparent; color: var(--text-secondary); }
+.wi-btn--ghost:hover { background: var(--surface-subtle); color: var(--ink); }
+/* The destructive confirmation itself. */
+.wi-btn--danger, .wi-btn--danger:hover { background: var(--danger); border-color: var(--danger); color: var(--on-fill); }
+/* An action that leads to a destructive confirmation. */
+.wi-btn--danger-quiet, .wi-btn--danger-quiet:hover { background: var(--surface-card); border-color: var(--border-control); color: var(--danger-text); }
+.wi-btn--danger-quiet:hover { background: var(--surface-subtle); }
+
+/* Disabled replaces the colors. A busy button (aria-busy) keeps them. */
+.wi-btn:disabled:not([aria-busy]), .wi-btn--disabled, .wi-btn--disabled:hover {
+  background: var(--disabled-fill);
+  border-color: var(--disabled-fill);
+  color: var(--disabled-ink);
+  cursor: not-allowed;
+}
+
+/* ---- Field --------------------------------------------------------------- */
+/* The box of an input, a select, or a wrapper around an input with a prefix or an icon. */
+.wi-field {
+  height: var(--size-input);
+  padding-inline: var(--space-3);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-md);
+  background: var(--surface-card);
+  color: var(--ink);
+  font: var(--text-field);
+}
+.wi-field:focus-visible, .wi-field:focus-within { outline: 2px solid var(--brand-blue); outline-offset: 0; }
+/* The input inside a wrapper field: the wrapper draws the box and the focus ring. */
+.wi-field input { font: inherit; outline: none; }
+/* A multi-line field: as tall as its rows. */
+.wi-field--area { height: auto; padding-block: var(--space-3); }

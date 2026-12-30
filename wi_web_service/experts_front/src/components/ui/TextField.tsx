@@ -34,7 +34,7 @@ export function TextField({
       </label>
       <div
         className={cn(
-          "flex h-input items-center gap-2 rounded-md border px-3.5 focus-within:outline-2 focus-within:outline-brand-blue",
+          "wi-field flex items-center gap-2",
           error ? "border-danger-text" : "border-border-control",
           autofilled ? "bg-autofill" : "bg-surface-card",
         )}

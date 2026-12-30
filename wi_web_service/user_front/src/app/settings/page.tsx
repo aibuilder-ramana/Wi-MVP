@@ -69,7 +69,7 @@ export default function Settings() {
                     setZone(e.target.value);
                     setSaved(null);
                   }}
-                  className="h-input w-full max-w-[280px] rounded-md border border-border-control bg-surface-card px-2.5 text-base text-ink"
+                  className="wi-field w-full max-w-[280px]"
                 >
                   {timeZones(me.timezone).map((z) => (
                     <option key={z} value={z}>
@@ -157,7 +157,7 @@ function DeleteAccount({ hasPhone }: { hasPhone: boolean }) {
                 value={code}
                 onChange={(e) => setCode(e.target.value)}
                 placeholder="Code from WhatsApp"
-                className="h-input w-44 rounded-md border border-border-control px-3 text-base text-ink outline-none focus:border-brand-blue"
+                className="wi-field w-44"
               />
               <button type="button" className={buttonDanger} disabled={!code.trim() || step === "busy"} onClick={() => void confirm()}>
                 Delete for good

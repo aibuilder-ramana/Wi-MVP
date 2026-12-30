@@ -5,8 +5,8 @@ import { cn, DayChips, TextAction, type Weekday } from "@/components/ui";
 import type { Range, Settings } from "@/lib/availability/api";
 import { DAY_SHORT, merge, PARTS, span } from "@/lib/availability/format";
 
-const SELECT = "text-base h-input rounded-md border border-border-control bg-surface-card px-2 text-ink";
-const TIME = "text-base h-input min-w-0 flex-1 rounded-md border border-border-control bg-surface-card px-2 text-ink";
+const SELECT = "wi-field";
+const TIME = "wi-field min-w-0 flex-1";
 const NOTICE: [number, string][] = [[60, "1 hour"], [120, "2 hours"], [240, "4 hours"], [720, "12 hours"], [1440, "1 day"], [2880, "2 days"]];
 
 const toInput = (m: number) => `${String(Math.floor(Math.min(m, 1439) / 60)).padStart(2, "0")}:${String(Math.min(m, 1439) % 60).padStart(2, "0")}`;

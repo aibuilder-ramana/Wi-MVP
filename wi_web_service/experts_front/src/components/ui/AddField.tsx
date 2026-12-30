@@ -49,7 +49,7 @@ export function AddField({
   }
 
   return (
-    <div className="flex h-input items-center gap-2 rounded-md border border-border-control bg-surface-card pr-1 pl-3.5 focus-within:outline-2 focus-within:outline-brand-blue">
+    <div className="wi-field flex items-center gap-2 pr-1 pl-3.5">
       <label htmlFor={id} className="sr-only">
         {placeholder}
       </label>

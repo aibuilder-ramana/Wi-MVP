@@ -36,7 +36,7 @@ export function PhoneField({
         {label}
       </label>
       <div className="flex gap-2">
-        <div className="relative flex h-input shrink-0 items-center gap-1.5 rounded-md border border-border-control bg-surface-card pr-2.5 pl-3 text-base text-ink focus-within:outline-2 focus-within:outline-brand-blue">
+        <div className="wi-field relative flex shrink-0 items-center gap-1.5 pr-2.5 pl-3">
           <span className="tag rounded-sm bg-tint-blue px-1.5 py-0.5 text-text-chip">{country.code}</span>
           {country.dial}
           <ChevronDownIcon size={14} className="text-text-secondary" />
@@ -55,7 +55,7 @@ export function PhoneField({
         </div>
         <div
           className={cn(
-            "flex h-input min-w-0 flex-1 items-center rounded-md border bg-surface-card px-3.5 focus-within:outline-2 focus-within:outline-brand-blue",
+            "wi-field flex min-w-0 flex-1 items-center",
             error ? "border-danger-text" : "border-border-control",
           )}
         >

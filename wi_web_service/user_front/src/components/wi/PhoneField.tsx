@@ -55,9 +55,9 @@ export function WhatsAppGlyph({ size = 18 }: { size?: number }) {
   );
 }
 
-export const control = "h-input rounded-md border border-border-control bg-surface-card text-base text-ink outline-none transition-colors focus-within:border-ink focus:border-ink";
+export const control = "wi-field";
 // Blue = action (the user app's one accent, globals.css "The calm look").
-export const primary = "inline-flex h-button w-full items-center justify-center gap-2 rounded-lg bg-brand-blue px-5 text-sm font-semibold text-white transition-colors hover:bg-brand-blue-hover disabled:cursor-not-allowed disabled:bg-surface-sunk disabled:text-text-muted";
+export const primary = "wi-btn wi-btn--primary w-full";
 
 /** The number being typed and its country, detected: the browser's region at
  * once, then the IP's country, unless the person picks one. */
@@ -93,7 +93,7 @@ export function PhoneInput({ phone, id, autoFocus, invalid, onEdit }: {
   phone: Phone; id: string; autoFocus?: boolean; invalid?: boolean; onEdit?: () => void;
 }) {
   return (
-    <div className={cn(control, "flex items-stretch overflow-hidden", invalid && "border-danger-text")}>
+    <div className={cn(control, "flex items-stretch overflow-hidden px-0", invalid && "border-danger-text")}>
       <label className="relative flex shrink-0 items-center gap-1.5 border-r border-border-subtle pl-3.5 pr-2.5 text-[15px] text-ink">
         <span aria-hidden="true">{flag(phone.country)}</span>
         <span>+{phone.dial}</span>

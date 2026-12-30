@@ -24,32 +24,14 @@ type ButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "children"> & {
   external?: boolean;
 };
 
-const base =
-  "inline-flex items-center justify-center gap-2 font-sans text-sm font-semibold leading-tight no-underline transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue";
-
-// Layout and color are split so the disabled state replaces colors only.
-const layout: Record<Variant, string> = {
-  primary: "w-full rounded-lg",
-  secondary: "w-full rounded-lg",
-  danger: "w-full rounded-lg",
-  link: "link-text min-h-touch self-center px-2",
+// The look of the filled and outlined variants is design-system/components.css (.wi-btn),
+// shared with the user app. "link" is a text action, not a box.
+const variants: Record<Variant, string> = {
+  primary: "wi-btn wi-btn--primary w-full",
+  secondary: "wi-btn wi-btn--secondary w-full",
+  danger: "wi-btn wi-btn--danger w-full",
+  link: "link-text inline-flex min-h-touch items-center justify-center gap-2 self-center px-2 text-brand-blue no-underline hover:text-ink",
 };
-
-// Both keep a 44px (size-touch) hit area: the ::before extends the button
-// 2px (default) or 4px (compact) above and below.
-const sizes: Record<Size, string> = {
-  default: "relative h-button px-4 before:absolute before:inset-x-0 before:-inset-y-0.5",
-  compact: "relative h-button-compact px-4 before:absolute before:inset-x-0 before:-inset-y-1",
-};
-
-const colors: Record<Variant, string> = {
-  primary: "bg-brand-blue text-white hover:text-white",
-  secondary: "border border-border-control bg-surface-card text-ink hover:text-ink",
-  danger: "bg-danger text-white hover:text-white",
-  link: "text-brand-blue hover:text-ink",
-};
-
-const disabledColors = "cursor-not-allowed bg-disabled-fill text-disabled-ink hover:text-disabled-ink";
 
 export function Button({
   variant = "primary",
@@ -68,10 +50,9 @@ export function Button({
   const isDisabled = disabled || busy;
   const showDisabled = disabled && variant !== "link";
   const classes = cn(
-    base,
-    layout[variant],
-    variant !== "link" && sizes[size],
-    showDisabled ? disabledColors : colors[variant],
+    variants[variant],
+    size === "compact" && variant !== "link" && "wi-btn--compact",
+    showDisabled && href && "wi-btn--disabled",
     busy && "cursor-progress",
     className,
   );

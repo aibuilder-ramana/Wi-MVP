@@ -161,7 +161,7 @@ export function ClarifyPanel({ questions, disabled, onSubmit, onSkip, who = "Wi"
             })}
           </ul>
         )}
-        <label className="flex min-h-input items-center gap-3 rounded-md border border-border-subtle px-3 focus-within:border-ink">
+        <label className="wi-field flex items-center gap-3">
           <span className="sr-only">Your own answer: {q.ask}</span>
           <input value={typed[at]} placeholder={q.options.length ? "Something else…" : "Your answer"}
                  onChange={(e) => {
@@ -194,7 +194,7 @@ export function ClarifyPanel({ questions, disabled, onSubmit, onSkip, who = "Wi"
         )}
         {last && (
           <button type="button" onClick={send} disabled={disabled || answered === 0}
-                  className="h-button rounded-md bg-brand-blue px-4 text-sm font-semibold text-white hover:bg-brand-blue-hover disabled:bg-surface-sunk disabled:text-text-muted">
+                  className="wi-btn wi-btn--primary">
             Send answers
           </button>
         )}

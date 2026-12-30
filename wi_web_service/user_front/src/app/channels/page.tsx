@@ -41,7 +41,7 @@ function CopyAddress({ address }: { address: string }) {
 }
 
 const inputClass =
-  "h-input rounded-md border border-border-control bg-surface-card px-3 text-base text-ink outline-none focus:border-brand-blue";
+  "wi-field";
 
 /** Adds a WhatsApp number to this account: a code on WhatsApp, then the code here. */
 function RegisterWhatsapp({ onDone }: { onDone: () => void }) {

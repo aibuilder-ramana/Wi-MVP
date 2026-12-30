@@ -54,10 +54,9 @@ export function StatusPill({ status }: { status: Status }) {
   );
 }
 
-// Brand button: 40px, radius 8, 600 14px; one filled button per view.
-const buttonBase =
-  "inline-flex h-button items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-4 text-sm font-semibold no-underline disabled:cursor-default";
-export const buttonPrimary = `${buttonBase} border border-brand-blue bg-brand-blue text-white hover:border-brand-blue-hover hover:bg-brand-blue-hover hover:text-white disabled:border-disabled-fill disabled:bg-disabled-fill disabled:text-disabled-ink`;
-export const buttonSecondary = `${buttonBase} border border-border-control bg-surface-card text-ink hover:bg-surface-subtle hover:text-ink disabled:opacity-60`;
-export const buttonGhost = `${buttonBase} border border-transparent bg-transparent text-text-secondary hover:bg-surface-subtle hover:text-ink`;
-export const buttonDanger = `${buttonBase} border border-border-control bg-surface-card text-danger-text hover:bg-surface-subtle hover:text-danger-text disabled:opacity-60`;
+// Looks: design-system/components.css. One filled button per view.
+const buttonBase = "wi-btn whitespace-nowrap";
+export const buttonPrimary = `${buttonBase} wi-btn--primary`;
+export const buttonSecondary = `${buttonBase} wi-btn--secondary`;
+export const buttonGhost = `${buttonBase} wi-btn--ghost`;
+export const buttonDanger = `${buttonBase} wi-btn--danger-quiet`;

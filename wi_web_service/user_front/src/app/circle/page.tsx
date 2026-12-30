@@ -97,7 +97,7 @@ export default function Circle() {
               onChange={(e) => setQuestion(e.target.value)}
               placeholder="e.g. buying a used car, visa for Canada, a good dentist"
               maxLength={300}
-              className="h-input min-w-[220px] flex-1 rounded-md border border-border-control px-3 text-base text-ink outline-none focus:border-brand-blue"
+              className="wi-field min-w-[220px] flex-1"
             />
             <button type="submit" className={buttonPrimary} disabled={!question.trim() || asking}>
               {asking ? "Looking…" : "Ask"}
@@ -189,7 +189,7 @@ export default function Circle() {
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search by name or topic"
                 maxLength={100}
-                className="ml-auto h-input w-full max-w-[280px] rounded-md border border-border-control px-3 text-base text-ink outline-none focus:border-brand-blue"
+                className="wi-field ml-auto w-full max-w-[280px]"
               />
             </div>
             <div className="flex flex-col overflow-hidden rounded-xl border border-border-subtle bg-surface-card">

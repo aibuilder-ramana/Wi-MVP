@@ -319,11 +319,11 @@ function SignInBox({ collapsed, freeLeft }: { collapsed: boolean; freeLeft: numb
       {/* One WhatsApp code does both: an existing number signs in, a new one signs up. */}
       <div className="flex gap-2">
         <button type="button" onClick={openSignUp}
-           className="inline-flex h-button flex-1 items-center justify-center rounded-md border border-border-control px-3 text-sm font-semibold text-ink hover:bg-surface-subtle">
+           className="wi-btn wi-btn--secondary flex-1">
           Sign in
         </button>
         <button type="button" onClick={openSignUp}
-           className="inline-flex h-button flex-1 items-center justify-center rounded-md bg-brand-blue px-3 text-sm font-semibold text-white hover:bg-brand-blue-hover">
+           className="wi-btn wi-btn--primary flex-1">
           Sign up
         </button>
       </div>
@@ -412,21 +412,21 @@ function Frame({ children }: { children: ReactNode }) {
           {/* User | Expert for experts; Become an expert for everyone else signed in (owner, 2026-12-16). */}
           {custom?.action && (
             <button type="button" onClick={custom.action.onClick}
-                    className="mr-1.5 inline-flex h-button shrink-0 items-center rounded-md bg-brand-blue px-4 text-sm font-semibold text-white hover:bg-brand-blue-hover lg:mr-0">
+                    className="wi-btn wi-btn--primary mr-1.5 shrink-0 lg:mr-0">
               {custom.action.label}
             </button>
           )}
           {me && isMember(me) && (me.is_expert ? <ViewSwitch /> : !custom?.action && (
-            <a href="/expert" className="hidden h-button items-center rounded-md border border-border-control px-3.5 text-[13px] font-semibold text-ink no-underline hover:bg-surface-subtle hover:text-ink sm:inline-flex">
+            <a href="/expert" className="wi-btn wi-btn--secondary hidden sm:inline-flex">
               Become an expert
             </a>
           ))}
           {me && !isMember(me) && (
             <div className="flex items-center gap-1 pr-1.5 lg:pr-0">
-              <button type="button" onClick={openSignUp} className="hidden h-button items-center rounded-md px-3 text-sm font-semibold text-text-secondary hover:bg-surface-subtle hover:text-ink sm:inline-flex">
+              <button type="button" onClick={openSignUp} className="wi-btn wi-btn--ghost hidden sm:inline-flex">
                 Sign in
               </button>
-              <button type="button" onClick={openSignUp} className="inline-flex h-button items-center rounded-md bg-brand-blue px-4 text-sm font-semibold text-white hover:bg-brand-blue-hover">
+              <button type="button" onClick={openSignUp} className="wi-btn wi-btn--primary">
                 Get started
               </button>
             </div>

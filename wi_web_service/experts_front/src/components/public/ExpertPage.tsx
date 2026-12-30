@@ -145,7 +145,7 @@ export function ExpertPage({ id, address, data }: { id: string; address: string;
         <div className="flex min-w-0 flex-col lg:col-start-1 lg:row-start-2">
           {/* Ask a question: it opens the chat with them */}
           <Card title={`Ask ${first} a question`} note={own ? "This is your public page, as visitors see it. Ask and Book work for them, not for you." : `${first} replies in the chat on Wi.`}>
-            <form className="flex h-input items-center gap-2 rounded-md border border-border-control bg-surface-card p-1 pl-3.5 focus-within:border-ink"
+            <form className="wi-field flex items-center gap-2 p-1 pl-3.5"
                   onSubmit={(e) => { e.preventDefault(); if (question.trim()) start("chat", question.trim()); }}>
               <input value={question} onChange={(e) => setQuestion(e.target.value)} maxLength={1000}
                      aria-label={`Your question for ${first}`} placeholder={`What would you like to ask ${first}?`}
@@ -312,9 +312,9 @@ export function ExpertPage({ id, address, data }: { id: string; address: string;
 }
 
 const primaryButton =
-  "inline-flex h-button w-full items-center justify-center gap-2 rounded-lg bg-brand-blue px-4 text-sm font-semibold text-white hover:bg-brand-blue-hover disabled:opacity-60";
+  "wi-btn wi-btn--primary w-full";
 const secondaryButton =
-  "inline-flex h-button w-auto shrink-0 lg:w-full items-center justify-center gap-2 rounded-lg border border-border-control bg-surface-card px-4 text-sm font-semibold text-ink hover:bg-surface-subtle disabled:opacity-60";
+  "wi-btn wi-btn--secondary w-auto shrink-0 lg:w-full";
 
 function OwnNote() {
   return <p className="m-0 mb-2 text-[13px] text-text-secondary">This is your public page. Share the link so people can reach you.</p>;
