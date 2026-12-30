@@ -114,7 +114,7 @@ domain, set `MCP_PUBLIC_URL=https://mcp.getwi.app`; connected users connect agai
 
 | # | Do | Expect |
 |---|----|--------|
-| 1 | Add the Wi app in ChatGPT (developer mode, `https://beta.getwi.app/chatgpt/mcp`) | Wi's sign-in, then the Allow page, before any tool runs |
+| 1 | Add the Wi app in ChatGPT (developer mode, `https://askwi.ai/mcp`) | Wi's sign-in, then the Allow page, before any tool runs |
 | 1b | Same, in a browser already signed in to Wi | Still asks for the number and WhatsApp code before Allow |
 | 2 | "@Wi" then tap **Build my Wi profile** | The prompt appears as your message; a detailed draft (summary + facts) is shown; nothing is published yet |
 | 3 | Reply "yes" to the draft | `publish_my_wi_profile` runs once; the reply says what was saved and what wasn't |
@@ -129,7 +129,14 @@ OAuth issuer is fixed per server and ChatGPT/Claude check it matches the address
 Tokens, the consent page and card links use the domain the request came in on; a token from
 one domain doesn't work on the other (connect again there).
 
-| App | beta.getwi.app | askwi.ai |
+**One link for every app (owner, 2026-12-30): `https://askwi.ai/mcp`.** Claude and ChatGPT
+both connect to it: it asks for sign-in the same way (401 pointing at
+`/.well-known/oauth-protected-resource/mcp`), and which app is calling comes from the name it
+registers with, not the address. `/chatgpt/mcp` stays only so earlier ChatGPT installs keep
+working; don't hand it out. Gemini can't connect yet: its sign-in return address isn't on
+the allowed list (`provider.redirect_allowed`).
+
+| | beta.getwi.app | askwi.ai (hand this out) |
 |---|---|---|
-| ChatGPT | `https://beta.getwi.app/chatgpt/mcp` | `https://askwi.ai/chatgpt/mcp` |
-| Claude | `https://beta.getwi.app/mcp` | `https://askwi.ai/mcp` |
+| Every app | `https://beta.getwi.app/mcp` | `https://askwi.ai/mcp` |
+| Earlier ChatGPT installs only | `https://beta.getwi.app/chatgpt/mcp` | `https://askwi.ai/chatgpt/mcp` |
