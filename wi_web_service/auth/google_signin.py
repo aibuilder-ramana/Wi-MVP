@@ -50,6 +50,7 @@ from wi_common.db.session import db_manager
 from wi_common.google import GoogleProfile
 from wi_common.utils.phone import count_active_users, generate_unique_invite_code
 from wi_web_service.auth import guest, store
+from wi_web_service.auth.cookie_domain import on_this_host
 from wi_web_service.auth.merge import merge_accounts
 from wi_web_service.auth.oauth import oauth_manager
 from wi_web_service.auth.session import issue_session_cookie
@@ -129,7 +130,7 @@ async def start(mock_email: str | None = None) -> RedirectResponse:
         verifier = ""
     else:
         url, verifier = oauth_manager.get_identity_authorization_url(
-            get_settings().app.google_signin_redirect_uri, _issue_state(nonce, None))
+            on_this_host(get_settings().app.google_signin_redirect_uri), _issue_state(nonce, None))
         response = RedirectResponse(url, status_code=307)
     response.set_cookie(FLOW_COOKIE, f"{nonce}.{verifier}", max_age=int(STATE_TTL.total_seconds()),
                         path=_callback_path(), httponly=True, secure=True, samesite="lax")
@@ -143,7 +144,7 @@ async def _profile(mode: str, claims: dict[str, Any], code: str, verifier: str) 
                              name=email.split("@")[0] or None)
     try:
         return await asyncio.to_thread(oauth_manager.exchange_identity_code, code,
-                                       get_settings().app.google_signin_redirect_uri, verifier)
+                                       on_this_host(get_settings().app.google_signin_redirect_uri), verifier)
     except Exception:
         logger.warning("google sign-in exchange failed", exc_info=True)
         return None

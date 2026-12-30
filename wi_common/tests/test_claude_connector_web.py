@@ -756,3 +756,12 @@ def test_the_card_has_one_button_that_opens_the_profile():
     assert "'Chat with ' + first" in page and "Wi.openLink(r.link || r.profile_link)" in page
     assert "callTool('introduce_me'" not in page and "'Profile'" not in page and "Book a call" not in page
     assert "Open chat with" in page                       # introduce_me asked for in words still shows the chat
+
+
+def test_the_cards_have_no_border_and_the_reason_has_its_own_label():
+    # Owner, 2026-12-30: "no border line require, have proper text, dont congested text".
+    from wi_web_service.connectors.claude_mcp import widgets
+
+    assert widgets.resource_meta("https://beta.getwi.app")["ui"]["prefersBorder"] is False
+    script = widgets._EXPERT_SCRIPT  # noqa: SLF001
+    assert "el('p', 'label', 'Why for you')" in script and "'Why for you: '" not in script

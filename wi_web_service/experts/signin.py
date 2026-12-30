@@ -45,6 +45,7 @@ from wi_common.google import GoogleProfile
 from wi_common.google import connections as google_connections
 from wi_common.security.service_auth import service_headers
 from wi_web_service.auth import store
+from wi_web_service.auth.cookie_domain import on_this_host
 from wi_web_service.auth.google_signin import find_or_create_account
 from wi_web_service.auth.oauth import oauth_manager
 from wi_web_service.auth.session import get_signed_in_user_or_none, issue_session_cookie
@@ -103,7 +104,7 @@ def _require_v2() -> None:
 
 
 def _redirect_uri() -> str:
-    return get_settings().app.expert_signin_redirect_uri
+    return on_this_host(get_settings().app.expert_signin_redirect_uri)
 
 
 def _callback_path() -> str:

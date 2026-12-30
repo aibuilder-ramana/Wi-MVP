@@ -39,6 +39,7 @@ from starlette.routing import Route
 from llm_gateway.telemetry import current_trace_id
 from wi_common.db.models import User
 from wi_common.security.gate import REQUEST_ID_HEADER, USER_ID_HEADER
+from wi_common.security.public_hosts import PUBLIC_HOST_HEADER, public_host
 from wi_common.security.service_auth import SERVICE_TOKEN_HEADER, service_headers
 from wi_web_service.auth.session import SESSION_COOKIE, get_current_user, get_signed_in_user_or_none
 from wi_web_service.config import get_settings
@@ -136,6 +137,11 @@ def _upstream_headers(request: Request, route: GateRoute, user: User | None, req
     if cookie:
         headers["cookie"] = cookie
     headers[REQUEST_ID_HEADER] = request_id
+    # Which of Wi's domains this came in on (askwi.ai / beta.getwi.app), for Google return
+    # addresses built in wi-expert. Set only here: a browser's own copy is never forwarded.
+    host = public_host(request.headers.get("host"))
+    if host:
+        headers[PUBLIC_HOST_HEADER] = host
     if route.auth is Auth.SERVICE:
         presented = request.headers.get(SERVICE_TOKEN_HEADER)
         if presented:

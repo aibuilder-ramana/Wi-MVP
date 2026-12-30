@@ -23,6 +23,7 @@ from wi_common.config import get_settings as get_common_settings
 from wi_common.db.models import Expert, User
 from wi_common.db.session import db_manager
 from wi_common.google import connections
+from wi_common.security.public_hosts import PUBLIC_HOST_HEADER, on_host
 
 from ..auth import get_signed_in_user_or_none
 from ..config import get_settings
@@ -47,8 +48,11 @@ def _require_enabled() -> None:
         raise HTTPException(status_code=404, detail="Not Found")
 
 
-def _callback_uri() -> str:
-    return get_settings().app.public_link(f"{CALLBACK_PATH}/callback")
+def _callback_uri(request: Request) -> str:
+    """On the domain the expert is using (the gate says which: askwi.ai or beta.getwi.app),
+    so they come back where the flow's cookies are (public_hosts.py)."""
+    return on_host(get_settings().app.public_link(f"{CALLBACK_PATH}/callback"),
+                   request.headers.get(PUBLIC_HOST_HEADER))
 
 
 async def _expert_of(session: AsyncSession, user: User) -> Expert | None:
@@ -77,7 +81,7 @@ async def connect_start(request: Request) -> Response:
             raise HTTPException(status_code=404, detail="Not Found")
     state = connections.generate_state()
     try:
-        url, verifier = connections.build_authorization_url(["calendar"], _callback_uri(), state)
+        url, verifier = connections.build_authorization_url(["calendar"], _callback_uri(request), state)
     except ValueError as error:
         raise HTTPException(status_code=503, detail="Google Calendar is unavailable") from error
     response = RedirectResponse(url, status_code=303)
@@ -119,7 +123,7 @@ async def callback(
     try:
         connection, _ = await asyncio.wait_for(
             connections.complete_connection(
-                code, _callback_uri(), ["calendar"], verifier,
+                code, _callback_uri(request), ["calendar"], verifier,
                 onboarding_user_id=user.id, merge_scopes=True,
             ),
             timeout=google.GOOGLE_TIMEOUT_SECONDS,
