@@ -371,13 +371,14 @@ def test_the_connector_gets_a_real_expert_before_sign_in_and_nothing_is_kept(liv
     async def fake(question, answer, candidates, *, user_id, answer_label="Wi's answer (start)"):
         seen.append((question, answer, answer_label, user_id, [c.expert.id for c in candidates]))
         return suggest.Pick(candidates.index(next(c for c in candidates if c.expert.id == expert_id)) + 1,
-                            "Treats dogs.", 0.9)
+                            "Treats dogs.", 0.9, brief="My dog ate grapes an hour ago.")
 
     monkeypatch.setattr(suggest, "pick", fake)
     client.cookies.clear()                                                    # nobody signed in
     body = {"question": "My dog ate grapes", "about": "Who they are:\nDog owner"}
     found = client.post(EXPERT_MATCH_PATH, json=body).json()
     assert found["expert_id"] == str(expert_id) and found["slug"] == expert.public_slug and found["reason"] == "Treats dogs."
+    assert found["brief"] == "My dog ate grapes an hour ago."                 # Introduce me's first message
     question, about, label, user_id, offered = seen[0]
     assert (question, about, user_id) == ("My dog ate grapes", "Who they are:\nDog owner", None)
     assert "assistant knows" in label and expert_id in offered

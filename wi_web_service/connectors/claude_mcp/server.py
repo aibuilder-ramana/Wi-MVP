@@ -146,13 +146,14 @@ def with_ref(found: dict[str, Any], source: str) -> dict[str, Any]:
 
 # The card's data in the part every host passes on; only the picture goes
 # in _meta, which only the card sees (it fills in when it arrives).
-CARD_ESSENTIALS = ("found", "name", "first_name", "title", "why", "rating", "reviews", "years", "price",
+CARD_ESSENTIALS = ("found", "expert_id", "name", "first_name", "title", "why", "rating", "reviews", "years", "price",
                    "price_unit", "link", "book_link", "profile_link")
 
 REPLY_SHAPE = (
     "How to reply: answer their question yourself first, short and structured - a one-line answer, then a few "
     "clear steps or points under short headings if it helps. Then one line: their Wi Expert is on the card above "
-    "(tap Ask to chat or Book a call). Don't show the expert again: no name card, picture, price or link."
+    "(tap Introduce me to start a chat with them; they can book a call there). Don't show the expert again: no name "
+    "card, picture, price or link. If they ask you to introduce them, call introduce_me with this expert_id."
 )
 
 
@@ -169,6 +170,8 @@ def expert_result(found: dict[str, Any]) -> CallToolResult:
     ]
     if found.get("why"):
         lines.append(f"- Why for them: {found['why']}")
+    if found.get("expert_id"):
+        lines.append(f"- expert_id: {found['expert_id']}")
     lines += ["", REPLY_SHAPE]
     # The card's data (picture, price, links) goes in _meta, which only the
     # card sees; the assistant reads just who it is (live 2026-12-08: it
@@ -239,7 +242,7 @@ def real_expert(match: Any, source: str) -> dict[str, Any]:
     person to sign in first if they aren't."""
     page = f"{_origin(get_settings().mcp.public_url)}/@{match.slug}"
     return {
-        "found": True, "name": match.name, "first_name": match.first_name, "title": match.headline,
+        "found": True, "expert_id": str(match.expert_id), "intro": match.brief, "name": match.name, "first_name": match.first_name, "title": match.headline,
         "why": match.reason, "years": match.years_experience, "price": match.price,
         "price_unit": f"{match.duration_minutes} min call" if match.duration_minutes else None,
         "link": with_query(page, do="chat", ref=source), "book_link": with_query(page, do="book", ref=source),
@@ -319,6 +322,59 @@ def _add_profile_tools(mcp: MCPServer, source: Callable[[], Awaitable[str]]) -> 
                               "note": "Nothing to publish - draft a summary or facts first."})
         return as_result(await _call("save-profile", {"source": await _source(), "summary": summary.strip()[:MAX_ABOUT_USER_CHARS],
                                             "items": clean}, "publish_my_wi_profile", SAVE_TIMEOUT_SECONDS))
+
+
+INTRO_MAX_CHARS = 4000
+INTRO_FAILED = {
+    "own_expert": "That's your own expert profile - you can't book yourself.",
+    "expert_not_ready": "This expert isn't taking chats right now.",
+    "expert_blocked": "This expert isn't taking chats right now.",
+}
+
+
+def _add_introduce(mcp: MCPServer) -> None:
+    """Introduce me (owner, 2026-12-29): the card's main button. Signed-in only."""
+
+    @mcp.tool(annotations=ToolAnnotations(title="Introduce me to this Wi Expert", read_only_hint=False,
+                                          destructive_hint=False, idempotent_hint=False, open_world_hint=True),
+              meta={**widgets.tool_meta(widgets.EXPERT_URI), "securitySchemes": SIGNED_IN_ONLY,
+                    "openai/widgetAccessible": True})
+    async def introduce_me(expert_id: str, intro: str) -> CallToolResult:
+        """Introduce the user to a Wi Expert from Wi's card: opens their chat with that expert on Wi, with the
+        introduction as their first message, so the expert knows who they are and what they need. Call it only when
+        the user asks to be introduced (or taps Introduce me on the card).
+
+        expert_id: the expert_id from find_wi_expert's result.
+        intro: the first message to the expert, written as the user in the first person, 1 to 4 short sentences:
+            what they need and the details that matter (their situation, goal, what they tried, how urgent).
+            Never their phone number, email or address.
+
+        Returns the link to their chat on Wi, where they can keep talking and book a call."""
+        user_id = _maybe_user()
+        if user_id is None:
+            return sign_in_needed("start a chat with this expert")
+        try:
+            chosen = uuid.UUID(expert_id)
+        except ValueError:
+            return CallToolResult(content=[TextContent(type="text", text="That isn't an expert from Wi's card.")],
+                                  is_error=True)
+        text = " ".join(intro.split())[:INTRO_MAX_CHARS]
+        if not text:
+            return CallToolResult(content=[TextContent(type="text", text="Write the introduction first.")], is_error=True)
+        logger.info("mcp tool", extra={"tool": "introduce_me", "user_id": str(user_id), "expert_id": expert_id})
+        try:
+            url = await expert_cards.open_chat(user_id, chosen, text)
+        except expert_cards.ChatNotOpened as error:
+            message = INTRO_FAILED.get(error.code, "Wi couldn't start the chat just now. Please try again in a moment.")
+            return CallToolResult(content=[TextContent(type="text", text=message)], is_error=True)
+        return CallToolResult(
+            content=[TextContent(type="text", text=(
+                "Done: the chat with the expert is open on Wi with their introduction, and the expert has it. Tell "
+                "them in one line that the link on the card opens the chat, where they can book a call. Don't repeat "
+                "the link."))],
+            # The link signs them in: only the card sees it (_meta), never the assistant's text.
+            structured_content={"found": True, "introduced": True},
+            _meta={widgets.CARD_KEY: {"found": True, "introduced": True, "chat_link": url}})
 
 
 def build_server(provider: WiOAuthProvider) -> MCPServer:
@@ -405,9 +461,12 @@ def build_server(provider: WiOAuthProvider) -> MCPServer:
         match = await expert_cards.match(user_id, question, about)
         if not isinstance(match, ExpertMatch):
             return expert_result({"found": False})
-        return expert_result(real_expert(match, await _source()))
+        card = real_expert(match, await _source())
+        card["intro"] = card["intro"] or question.strip()       # what "Introduce me" sends, written as them
+        return expert_result(card)
 
     _add_profile_tools(mcp, _source)
+    _add_introduce(mcp)
 
     routes = ConsentRoutes(provider)
     mcp.custom_route("/consent", methods=["GET"])(routes.page)

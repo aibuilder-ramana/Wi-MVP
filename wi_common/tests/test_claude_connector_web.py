@@ -25,7 +25,7 @@ USER = uuid.uuid4()
 SECRET = "s" * 48
 MEERA = ExpertMatch(expert_id=uuid.uuid4(), slug="meera-rao", name="Dr Meera Rao", first_name="Meera",
                     headline="Small-animal vet", reason="Treats dogs that ate grapes.", years_experience=12,
-                    price="₹1,500", duration_minutes=30)
+                    price="₹1,500", duration_minutes=30, brief="My dog ate grapes an hour ago.")
 
 
 @pytest.fixture
@@ -56,8 +56,15 @@ def world(monkeypatch):
         state["calls"].append(("match", {"question": question, "about": about}, "find_wi_expert", user_id))
         return state.get("match", MEERA)
 
+    async def open_chat(user_id, expert_id, intro):
+        state["calls"].append(("open-chat", {"expert_id": expert_id, "intro": intro}, "introduce_me", user_id))
+        if state.get("refuse"):
+            raise server.expert_cards.ChatNotOpened(state["refuse"])
+        return "https://beta.getwi.app/c/SIGNED-LINK"
+
     monkeypatch.setattr(server, "_call", call)
     monkeypatch.setattr(server.expert_cards, "match", match)
+    monkeypatch.setattr(server.expert_cards, "open_chat", open_chat)
     yield state
     auth_store.use(previous)
 
@@ -206,7 +213,7 @@ def test_claude_connects_end_to_end_and_uses_the_tools(app, world):
                                             "clientInfo": {"name": "test", "version": "1"}})
     assert init.status_code == 200, init.text
     tools = {t["name"]: t for t in _mcp(app, access, "tools/list", id_=2).json()["result"]["tools"]}
-    assert set(tools) == {"wi_menu", "find_wi_expert", "get_my_wi_profile", "publish_my_wi_profile"}
+    assert set(tools) == {"wi_menu", "find_wi_expert", "get_my_wi_profile", "publish_my_wi_profile", "introduce_me"}
     assert tools["get_my_wi_profile"]["annotations"]["readOnlyHint"] is True
     assert tools["publish_my_wi_profile"]["annotations"]["readOnlyHint"] is False      # ChatGPT confirms a write
     assert tools["find_wi_expert"]["annotations"]["readOnlyHint"] is True
@@ -349,7 +356,7 @@ def test_the_cards_are_served_as_mcp_apps_with_the_logo(app, world):
     assert set(listed) == {widgets.EXPERT_URI, widgets.MENU_URI}
     expert = _mcp(app, access, "resources/read", {"uri": widgets.EXPERT_URI}, id_=4).json()["result"]["contents"][0]
     assert expert["_meta"]["openai/widgetDescription"] == widgets.EXPERT_SHOWN    # ChatGPT: don't show it again
-    for uri, needs in ((widgets.EXPERT_URI, "Book a call"), (widgets.MENU_URI, "What do you need help with?")):
+    for uri, needs in ((widgets.EXPERT_URI, "Introduce me"), (widgets.MENU_URI, "What do you need help with?")):
         content = _mcp(app, access, "resources/read", {"uri": uri}, id_=3).json()["result"]["contents"][0]
         assert content["mimeType"] == "text/html;profile=mcp-app"
         assert content["text"].startswith("<!doctype html>") and needs in content["text"]
@@ -646,7 +653,7 @@ def test_chatgpt_finds_a_real_expert_before_sign_in(app, world):
                                         "clientInfo": {"name": "openai-mcp", "version": "1"}})
     assert init.status_code == 200, init.text
     tools = {t["name"]: t for t in _chatgpt(app, "tools/list", id_=2).json()["result"]["tools"]}
-    assert set(tools) == {"wi_menu", "find_wi_expert", "get_my_wi_profile", "publish_my_wi_profile"}
+    assert set(tools) == {"wi_menu", "find_wi_expert", "get_my_wi_profile", "publish_my_wi_profile", "introduce_me"}
     assert tools["find_wi_expert"]["_meta"]["securitySchemes"] == server.OPEN_TO_ALL
     assert tools["get_my_wi_profile"]["_meta"]["securitySchemes"] == server.SIGNED_IN_ONLY
     result = _chatgpt(app, "tools/call", {"name": "find_wi_expert", "arguments": {"question": "my dog ate grapes"}},
@@ -691,3 +698,59 @@ def test_searches_before_sign_in_are_limited(app, world, monkeypatch):
     assert first.json()["result"]["structuredContent"]["found"] is True
     assert second.json()["result"]["structuredContent"] == {"found": False}
     assert len(world["calls"]) == 1
+
+
+# --- Introduce me (owner, 2026-12-29) -------------------------------------------------------------------------
+
+def test_the_card_carries_who_to_introduce_and_the_users_own_words(app, world):
+    result = _chatgpt(app, "tools/call", {"name": "find_wi_expert", "arguments": {"question": "my dog ate grapes"}},
+                      id_=3).json()["result"]
+    card = result["_meta"][widgets.CARD_KEY]
+    assert card["expert_id"] == str(MEERA.expert_id) and card["intro"] == "My dog ate grapes an hour ago."
+    assert result["structuredContent"]["expert_id"] == str(MEERA.expert_id)   # the model can introduce too
+    world["match"] = MEERA.model_copy(update={"brief": ""})
+    card = _chatgpt(app, "tools/call", {"name": "find_wi_expert", "arguments": {"question": " my dog ate grapes "}},
+                    id_=4).json()["result"]["_meta"][widgets.CARD_KEY]
+    assert card["intro"] == "my dog ate grapes"                                 # no summary: their question
+
+
+def test_introduce_me_opens_the_chat_and_only_the_card_sees_the_link(app, world):
+    access, _ = tokens.issue("access", USER, "client-1", ["wi"])
+    result = _chatgpt(app, "tools/call", {"name": "introduce_me", "arguments": {
+        "expert_id": str(MEERA.expert_id), "intro": "  My dog ate grapes.\n What now? "}}, id_=3, token=access).json()["result"]
+    path, payload, tool, who = world["calls"][-1]
+    assert (path, tool, who) == ("open-chat", "introduce_me", USER)
+    assert payload == {"expert_id": MEERA.expert_id, "intro": "My dog ate grapes. What now?"}
+    assert result["_meta"][widgets.CARD_KEY] == {"found": True, "introduced": True,
+                                                 "chat_link": "https://beta.getwi.app/c/SIGNED-LINK"}
+    assert "SIGNED-LINK" not in json.dumps(result["content"]) + json.dumps(result["structuredContent"])
+
+
+def test_introduce_me_asks_to_sign_in_first(app, world):
+    tools = {t["name"]: t for t in _chatgpt(app, "tools/list", id_=2).json()["result"]["tools"]}
+    assert tools["introduce_me"]["_meta"]["securitySchemes"] == server.SIGNED_IN_ONLY
+    assert tools["introduce_me"]["_meta"]["openai/widgetAccessible"] is True    # the card's button calls it
+    result = _chatgpt(app, "tools/call", {"name": "introduce_me", "arguments": {
+        "expert_id": str(MEERA.expert_id), "intro": "hi"}}, id_=3).json()["result"]
+    assert result["isError"] is True and result["_meta"]["mcp/www_authenticate"]
+    assert world["calls"] == []
+
+
+@pytest.mark.parametrize(("expert_id", "intro", "refuse", "says"), [
+    ("not-an-id", "hi", None, "isn't an expert from Wi's card"),
+    (str(MEERA.expert_id), "   ", None, "Write the introduction first"),
+    (str(MEERA.expert_id), "hi", "own_expert", "your own expert profile"),
+    (str(MEERA.expert_id), "hi", "gate_down", "couldn't start the chat"),
+])
+def test_introduce_me_says_why_it_could_not(app, world, expert_id, intro, refuse, says):
+    world["refuse"] = refuse
+    access, _ = tokens.issue("access", USER, "client-1", ["wi"])
+    result = _chatgpt(app, "tools/call", {"name": "introduce_me", "arguments": {
+        "expert_id": expert_id, "intro": intro}}, id_=3, token=access).json()["result"]
+    assert result["isError"] is True and says in result["content"][0]["text"]
+
+
+def test_the_card_introduces_and_then_opens_the_chat():
+    page = widgets.expert_html("https://beta.getwi.app")
+    assert "Introduce me" in page and "callTool('introduce_me'" in page
+    assert "Open chat with" in page and "Book a call" not in page

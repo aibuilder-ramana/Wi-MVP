@@ -91,8 +91,42 @@ async def match(user_id: uuid.UUID | None, question: str, about: str) -> ExpertM
         return None
 
 
+OPEN_CHAT_PATH = "/internal/expert-chats/open"
+
+
+class ChatNotOpened(Exception):
+    """wi-expert refused or couldn't be reached; `code` is its reason (e.g. own_expert)."""
+
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
+
+
+async def open_chat(user_id: uuid.UUID, expert_id: uuid.UUID, intro: str) -> str:
+    """"Introduce me" (owner, 2026-12-29): the user's chat with this expert, opened (or reused)
+    with `intro` as their message - the expert sees it at once. Returns the short link that
+    signs the user into that chat (handed only to them, never logged)."""
+    try:
+        response = await get_client().post(OPEN_CHAT_PATH, headers=_headers(user_id), timeout=_SUGGEST_TIMEOUT,
+                                           json={"user_id": str(user_id), "expert_id": str(expert_id),
+                                                 "question": intro[:4000]})
+    except httpx.HTTPError as error:
+        raise ChatNotOpened("unavailable") from error
+    if response.status_code != 200:
+        try:
+            code = str((response.json().get("detail") or {}).get("code") or response.status_code)
+        except (ValueError, AttributeError):
+            code = str(response.status_code)
+        logger.warning("expert chat not opened", extra={"status": response.status_code, "code": code})
+        raise ChatNotOpened(code)
+    url = str(response.json().get("url") or "")
+    if not url:
+        raise ChatNotOpened("no_link")
+    return url
+
+
 def card_json(card: ExpertCard) -> dict[str, Any]:
     return card.model_dump(mode="json")
 
 
-__all__ = ["answer_digest", "card_json", "cards_by_digest", "match", "suggest"]
+__all__ = ["ChatNotOpened", "answer_digest", "card_json", "cards_by_digest", "match", "open_chat", "suggest"]
