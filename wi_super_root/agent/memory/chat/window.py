@@ -150,9 +150,20 @@ def conversation_window(messages: Sequence[BaseMessage], turns: int = AGENT_TURN
     return thread_messages.previous_summary(messages), recent_exchanges(messages, turns)
 
 
+def window_start(total_turns: int, turns: int = AGENT_TURNS) -> int:
+    """The first turn the agent is sent, of `total_turns`: it moves only every `turns` turns, so
+    between 10 and 19 turns go (with turns=10) and the start of the conversation the model sees
+    reads the same message to message - the model provider reuses an unchanged prompt start
+    (owner, 2026-12-30; research: docs/research/reports/Per turn prompt assembly for Wi.md). A
+    window sliding by one turn made every message's conversation new."""
+    if total_turns <= turns:
+        return 0
+    return ((total_turns - turns) // turns) * turns
+
+
 def agent_window(messages: Sequence[AnyMessage], turns: int = AGENT_TURNS, tool_turns: int = TOOL_RESULT_TURNS) -> list[AnyMessage]:
     """What the agent's model is sent from the thread: the older-turns
-    summary, then the last `turns` turns. Every turn is whole, so a tool
+    summary, then the turns from window_start: the last `turns` to `2 * turns - 1`. Every turn is whole, so a tool
     call always comes with its result. Tool results older than the last
     `tool_turns` turns are replaced by OLD_TOOL_RESULT: they are usually
     the bulk of the tokens (email lists, research answers), and the model
@@ -160,7 +171,7 @@ def agent_window(messages: Sequence[AnyMessage], turns: int = AGENT_TURNS, tool_
     summary = [m for m in messages if thread_messages.is_summary(m)]
     starts = turn_starts(messages)
     if len(starts) > turns:
-        kept = list(messages[starts[-turns]:])
+        kept = list(messages[starts[window_start(len(starts), turns)]:])
     else:
         kept = [m for m in messages if not thread_messages.is_summary(m)]
     kept_starts = turn_starts(kept)

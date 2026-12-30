@@ -129,6 +129,13 @@ CASES: list[EvalCase] = [
         # said it. Needs the memory saved for the eval user; read the answer by hand.
         Turn("What should I look for in a school for my daughter?", expect_any_of=["get_answer"]),
     ]),
+    EvalCase("something_said_fifteen_turns_ago_is_still_known", [
+        # Owner, 2026-12-30: the window now holds 10 to 19 turns. Say a fact in the first turn,
+        # chat for 14 more (any small questions), then ask about it; read the answer by hand.
+        Turn("My budget for the Goa trip is 40,000 rupees.", expect_any_of=["get_answer"]),
+        Turn("What's a good time of year to go?", expect_any_of=["get_answer"]),
+        Turn("Given my budget, should I fly or take the train?", expect_any_of=["get_answer"]),
+    ]),
     EvalCase("a_goal_can_get_up_to_ten_questions", [
         # Owner, 2026-12-29: "max 10, don't limit it to simple question, plan or goal" -
         # up to 10 questions for any ask, only the ones that change the answer. Count them by hand.
