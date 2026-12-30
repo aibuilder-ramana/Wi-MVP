@@ -121,20 +121,16 @@ async def connect_from_whatsapp(token: str = Form(...)) -> HTMLResponse | Redire
     return redirect_response
 
 
-@router.get("/connect/google", response_class=HTMLResponse, response_model=None)
-async def google_consent_disclosure(
-    request: Request,
+@router.get("/connect/google", response_model=None)
+async def connect_google(
     sources: str = Query(default=",".join(AVAILABLE_SOURCES), max_length=64, pattern="^[a-z]+(,[a-z]+)*$"),
     user: User = CurrentUser,
-) -> str:
-    """Wi's own in-context disclosure, shown before Google's own consent
-    screen - Google requires this: a privacy-policy link alone isn't
-    sufficient disclosure, and leaving Google's dialog isn't the same as
-    having been shown what's being requested and why. See
-    /api/connectors/google/connect for the redirect this leads to once the
-    user continues.
+) -> RedirectResponse:
+    """The website's Connect Google button: straight to Google's consent screen, like the
+    WhatsApp link. The "Connect Google to Wi" page in between is gone (owner, 2026-12-30:
+    "we dont need this page"); Google's own screen lists what Wi asks for.
     """
-    return app_ui.render_google_consent_page(sources)
+    return _redirect_to_google_consent(sources, onboarding_user_id=user.id)
 
 
 @router.get("/api/connectors/google/connect", response_model=None)
@@ -147,7 +143,7 @@ async def connect_google_from_workspace(
     connection onto this session's real user - `sources` is a
     comma-separated subset of gmail/calendar (e.g. "gmail" to connect only
     email). Google lets the user choose individual permissions.
-    Reached only after /connect/google's disclosure, not linked to directly.
+    The same as /connect/google.
     """
     return _redirect_to_google_consent(sources, onboarding_user_id=user.id)
 
