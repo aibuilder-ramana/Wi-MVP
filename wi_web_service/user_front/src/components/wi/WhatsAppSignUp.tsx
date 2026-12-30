@@ -122,11 +122,11 @@ export function WhatsAppSignUp({ autoFocus = false, onSignedIn }: {
   if (step === "number") {
     return (
       <form onSubmit={sendCode} className="flex flex-col gap-3" noValidate>
-        <label htmlFor="wi-signup-number" className="text-[13px] font-medium text-ink">
+        <label htmlFor="wi-signup-number" className="label text-ink">
           WhatsApp number
         </label>
         <PhoneInput phone={phoneField} id="wi-signup-number" autoFocus={autoFocus} invalid={!!error} onEdit={() => setError("")} />
-        {error && <p role="alert" className="m-0 text-[13px] text-danger-text">{error}</p>}
+        {error && <p role="alert" className="caption m-0 text-danger-text">{error}</p>}
         <button type="submit" disabled={busy} className={primary}>
           {busy ? <Spinner size={16} /> : <><WhatsAppGlyph size={17} />Continue with WhatsApp</>}
         </button>
@@ -139,7 +139,7 @@ export function WhatsAppSignUp({ autoFocus = false, onSignedIn }: {
 
   return (
     <div className="flex flex-col gap-3">
-      <p className="m-0 text-[13px] leading-5 text-text-secondary">
+      <p className="caption m-0 text-text-secondary">
         Enter the code we sent on WhatsApp to <span className="font-medium text-ink">{readable(phone, dial)}</span>.{" "}
         <button type="button" onClick={() => { setStep("number"); setError(""); }} className="font-medium text-ink underline underline-offset-2">
           Edit
@@ -159,7 +159,7 @@ export function WhatsAppSignUp({ autoFocus = false, onSignedIn }: {
           </span>
         ))}
       </label>
-      {error && <p role="alert" className="m-0 text-[13px] text-danger-text">{error}</p>}
+      {error && <p role="alert" className="caption m-0 text-danger-text">{error}</p>}
       <button type="button" disabled={busy || code.length !== CODE_LENGTH} onClick={() => void verify(code)} className={primary}>
         {busy ? <Spinner size={16} /> : "Verify"}
       </button>
@@ -177,7 +177,7 @@ export function WhatsAppSignUp({ autoFocus = false, onSignedIn }: {
 /** By continuing: the legal line under every sign-up form. */
 export function SignUpTerms() {
   return (
-    <p className="m-0 text-center text-[11.5px] leading-[17px] text-text-muted">
+    <p className="tag m-0 text-center text-text-muted">
       By continuing, you agree to Wi&apos;s{" "}
       <a href="https://getwi.app/terms.html" target="_blank" rel="noreferrer" className="text-text-secondary underline underline-offset-2">Terms</a>{" "}and{" "}
       <a href="https://getwi.app/privacy-policy.html" target="_blank" rel="noreferrer" className="text-text-secondary underline underline-offset-2">Privacy Policy</a>.
@@ -253,10 +253,10 @@ export function SignUpDialog() {
         <div className="flex flex-col items-center gap-3 text-center">
           <Logo size={36} />
           <div className="flex flex-col gap-1">
-            <h2 id="wi-signup-title" className="m-0 text-[20px] font-semibold leading-7 tracking-[-0.01em] text-ink">
+            <h2 id="wi-signup-title" className="h2 m-0 text-ink">
               {asking ? `Send your question to ${asking.name}` : "Continue to Wi"}
             </h2>
-            <p className="m-0 text-[13.5px] leading-5 text-text-secondary">
+            <p className="caption m-0 text-text-secondary">
               Sign up or sign in with your WhatsApp number.<br />
               {asking ? "It's sent as soon as you're in." : "Your conversation so far is kept."}
             </p>
@@ -264,7 +264,7 @@ export function SignUpDialog() {
         </div>
         {/* From Ask on an expert's page (owner, 2026-12-19): they see nothing was lost. */}
         {asking && (
-          <blockquote className="m-0 line-clamp-4 rounded-2xl border border-border-subtle bg-surface-subtle px-4 py-3 text-[14px] leading-5 text-ink">
+          <blockquote className="caption m-0 line-clamp-4 rounded-xl border border-border-subtle bg-surface-subtle px-4 py-3 text-ink">
             {asking.text}
           </blockquote>
         )}

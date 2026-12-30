@@ -146,7 +146,7 @@ export function StepFrame({ step, icon, title, lead, children, footer }: {
               <span key={name} className={cn("h-1 flex-1 rounded-pill transition-colors", i <= at ? "bg-brand-blue" : "bg-surface-sunk")} />
             ))}
           </div>
-          <div className="flex justify-between text-[12px] font-medium">
+          <div className="tag flex justify-between">
             {STEPS.map((name, i) => (
               <span key={name} className={i === at ? "text-ink" : i < at ? "text-text-secondary" : "text-text-muted"}>
                 {i < at ? "✓ " : ""}{name}
@@ -157,7 +157,7 @@ export function StepFrame({ step, icon, title, lead, children, footer }: {
         <div className="flex flex-col gap-3">
           {back && (
             <button type="button" onClick={back}
-                    className="-ml-1 inline-flex w-fit items-center gap-0.5 rounded-md py-1 pr-2 text-[14px] font-medium text-text-secondary hover:text-ink">
+                    className="label -ml-1 inline-flex w-fit items-center gap-0.5 rounded-md py-1 pr-2 text-text-secondary hover:text-ink">
               <ChevronLeftIcon size={18} />Back
             </button>
           )}
@@ -166,8 +166,8 @@ export function StepFrame({ step, icon, title, lead, children, footer }: {
               {icon}
             </span>
           )}
-          <h1 className="m-0 text-[26px] font-semibold leading-8 tracking-[-0.02em] text-ink lg:text-[30px] lg:leading-9">{title}</h1>
-          {lead && <p className="m-0 text-[15px] leading-6 text-text-secondary">{lead}</p>}
+          <h1 className="h1 m-0 text-ink">{title}</h1>
+          {lead && <p className="body m-0 text-text-secondary">{lead}</p>}
         </div>
         {children && <div className="flex flex-col gap-4">{children}</div>}
         {footer && (
@@ -195,7 +195,7 @@ function StepRail({ at }: { at: number }) {
   if (at <= 0) {
     return (
       <aside className="hidden lg:sticky lg:top-10 lg:flex lg:flex-col lg:gap-6">
-        <p className="m-0 text-[13px] font-medium text-text-muted">Turn your expertise into opportunity</p>
+        <p className="label m-0 text-text-muted">Turn your expertise into opportunity</p>
         <ul className="m-0 flex list-none flex-col gap-5 p-0">
           {[
             { icon: <MessageCircleIcon size={17} />, title: "Grow your client base", detail: "Connect with people who need your expertise." },
@@ -205,8 +205,8 @@ function StepRail({ at }: { at: number }) {
             <li key={p.title} className="flex gap-3.5">
               <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-surface-card text-ink ring-1 ring-border-subtle">{p.icon}</span>
               <span className="flex flex-col gap-0.5">
-                <span className="text-[14.5px] font-medium text-ink">{p.title}</span>
-                <span className="text-[13px] leading-5 text-text-secondary">{p.detail}</span>
+                <span className="label text-ink">{p.title}</span>
+                <span className="caption text-text-secondary">{p.detail}</span>
               </span>
             </li>
           ))}
@@ -217,8 +217,8 @@ function StepRail({ at }: { at: number }) {
   return (
     <aside className="hidden lg:sticky lg:top-10 lg:flex lg:flex-col lg:gap-6">
       <div className="flex flex-col gap-1">
-        <p className="m-0 text-[13px] font-medium text-text-muted">Become an expert</p>
-        <p className="m-0 text-[20px] font-semibold tracking-[-0.015em] text-ink">
+        <p className="label m-0 text-text-muted">Become an expert</p>
+        <p className="h2 m-0 text-ink">
           Step {at + 1} of {STEPS.length}
         </p>
       </div>
@@ -231,21 +231,21 @@ function StepRail({ at }: { at: number }) {
               {i < STEPS.length - 1 && (
                 <span aria-hidden className={cn("absolute left-[13px] top-8 h-[calc(100%-28px)] w-px", done ? "bg-brand-blue" : "bg-border-subtle")} />
               )}
-              <span className={cn("relative flex size-7 shrink-0 items-center justify-center rounded-full text-[12.5px] font-semibold",
+              <span className={cn("label relative flex size-7 shrink-0 items-center justify-center rounded-full",
                                   done ? "bg-brand-blue text-white"
                                     : now ? "bg-surface-card text-brand-blue ring-2 ring-brand-blue"
                                       : "bg-surface-card text-text-muted ring-1 ring-border-subtle")}>
                 {done ? <CheckIcon size={14} /> : i + 1}
               </span>
               <span aria-current={now ? "step" : undefined} className="flex flex-col gap-0.5 pt-0.5">
-                <span className={cn("text-[14.5px]", now ? "font-semibold text-ink" : done ? "text-text-secondary" : "text-text-muted")}>{name}</span>
-                <span className="text-[12.5px] text-text-muted">{STEP_DETAIL[name]}</span>
+                <span className={cn("caption", now ? "font-semibold text-ink" : done ? "text-text-secondary" : "text-text-muted")}>{name}</span>
+                <span className="caption text-text-muted">{STEP_DETAIL[name]}</span>
               </span>
             </li>
           );
         })}
       </ol>
-      <p className="m-0 flex items-start gap-2 border-t border-border-subtle pt-5 text-[12.5px] leading-5 text-text-muted">
+      <p className="caption m-0 flex items-start gap-2 border-t border-border-subtle pt-5 text-text-muted">
         <LockIcon size={14} className="mt-0.5 shrink-0" />Your number stays private and is never shown on your profile.
       </p>
     </aside>
@@ -434,19 +434,19 @@ function CandidateCard({ candidate, selected, showMatch, onSelect }:
   return (
     <div role="radio" aria-checked={selected} tabIndex={0} onClick={onSelect}
          onKeyDown={(e) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); onSelect(); } }}
-         className={`flex cursor-pointer items-center gap-3 rounded-2xl border bg-surface-card p-4 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-brand-blue ${
+         className={`flex cursor-pointer items-center gap-3 rounded-xl border bg-surface-card p-4 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-brand-blue ${
            selected ? "border-brand-blue bg-tint-selected ring-1 ring-brand-blue" : "border-border-subtle hover:border-border-control"}`}>
       <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-surface-subtle text-ink"><SiteBadge label="LinkedIn" /></span>
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="flex min-w-0 items-center gap-2">
-          <span className="truncate text-[15px] font-medium text-ink">{candidate.name || "LinkedIn profile"}</span>
+          <span className="label truncate text-ink">{candidate.name || "LinkedIn profile"}</span>
           {showMatch && candidate.match === "strong" && (
-            <span className="shrink-0 rounded-pill bg-surface-subtle px-2 py-0.5 text-[11.5px] font-medium text-text-secondary">Best match</span>
+            <span className="tag shrink-0 rounded-pill bg-surface-subtle px-2 py-0.5 text-text-secondary">Best match</span>
           )}
         </span>
-        {candidate.headline && <span className="line-clamp-2 text-[13px] text-text-secondary">{candidate.headline}</span>}
+        {candidate.headline && <span className="caption line-clamp-2 text-text-secondary">{candidate.headline}</span>}
         <a href={candidate.url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}
-           className="inline-flex max-w-full items-center gap-1 text-[12.5px] text-text-muted no-underline hover:text-ink">
+           className="caption inline-flex max-w-full items-center gap-1 text-text-muted no-underline hover:text-ink">
           <span className="truncate">{candidate.url.replace(/^https?:\/\/(www\.)?/, "")}</span><ExternalLinkIcon size={12} className="shrink-0" />
         </a>
       </span>
@@ -587,11 +587,11 @@ function IdentityStep({ expert, onDone }: { expert: Expert; onDone: (e: Expert) 
           <div className="flex items-center gap-4">
             <Avatar url={expert.identity?.avatar_url ?? null} initials={initials} />
             <div className="flex min-w-0 flex-col gap-1">
-              <span className="text-[13px] text-text-secondary">Nice to meet you,</span>
-              <span className="truncate text-[22px] font-semibold leading-7 tracking-[-0.01em] text-ink">{name || "there"}</span>
-              <span className="flex items-center gap-1.5 text-[14px] text-text-secondary">
+              <span className="caption text-text-secondary">Nice to meet you,</span>
+              <span className="h2 truncate text-ink">{name || "there"}</span>
+              <span className="caption flex items-center gap-1.5 text-text-secondary">
                 <MapPinIcon size={14} />
-                {city ? <>{city}{detected && <span className="rounded-pill bg-surface-subtle px-2 py-0.5 text-[11.5px] font-medium">Auto-detected</span>}</>
+                {city ? <>{city}{detected && <span className="tag rounded-pill bg-surface-subtle px-2 py-0.5">Auto-detected</span>}</>
                   : "Add your city"}
               </span>
             </div>
@@ -680,10 +680,10 @@ function CvStep({ expert, onDone }: { expert: Expert; onDone: (e: Expert) => voi
                </>}>
       {!file ? (
         <label onDragEnter={() => setOver(true)} onDragLeave={() => setOver(false)}
-               className={cn("relative flex h-52 cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed text-center transition-colors",
+               className={cn("relative flex h-52 cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed text-center transition-colors",
                              over ? "border-ink bg-surface-subtle" : "border-border-control bg-surface-card hover:bg-surface-subtle")}>
           <span className="flex size-11 items-center justify-center rounded-full bg-surface-subtle text-ink"><UploadIcon size={20} /></span>
-          <span className="text-[15px] font-medium text-ink">Drop your file here, or <span className="underline underline-offset-4">browse</span></span>
+          <span className="label text-ink">Drop your file here, or <span className="underline underline-offset-4">browse</span></span>
           <span className="caption text-text-muted">PDF or Word (.docx), up to 5 MB</span>
           <input type="file" accept=".pdf,.docx" aria-label="Choose your CV or resume file"
                  onChange={(e) => choose(e.target.files?.[0])} className="absolute inset-0 cursor-pointer opacity-0" />
@@ -784,7 +784,7 @@ function AboutYouStep({ expert, onDone }: { expert: Expert; onDone: (e: Expert) 
         <Area label="Certifications (one per line)" value={certifications} onChange={setCertifications} rows={3} />
       </Card>
       <Card title="Links">
-        <p className="m-0 text-[13px] leading-5 text-text-secondary">Your sites and what we found. Remove anything that isn&apos;t you, or add more.</p>
+        <p className="caption m-0 text-text-secondary">Your sites and what we found. Remove anything that isn&apos;t you, or add more.</p>
       </Card>
       <LinkList links={links} onChange={setLinks} />
       <LinkAdder links={links} onChange={setLinks} placeholder="Add a link, e.g. your website" />
@@ -877,15 +877,15 @@ function ExpertiseStep({ expert, onDone }: { expert: Expert; onDone: (e: Expert)
           return (
             <button key={item.expertise} type="button" role="checkbox" aria-checked={on}
                     onClick={() => setChosen((s) => { const n = new Set(s); if (on) n.delete(item.expertise); else n.add(item.expertise); return n; })}
-                    className={cn("flex min-h-[60px] items-center gap-3.5 rounded-2xl border bg-surface-card px-4 text-left transition-colors",
+                    className={cn("flex min-h-[60px] items-center gap-3.5 rounded-xl border bg-surface-card px-4 text-left transition-colors",
                                   on ? "border-brand-blue bg-tint-selected" : "border-border-subtle hover:border-border-control")}>
               <span className={cn("flex size-[22px] shrink-0 items-center justify-center rounded-md border-[1.5px] transition-colors",
                                   on ? "border-brand-blue bg-brand-blue text-white" : "border-border-control bg-surface-card")}>
                 {on && <CheckIcon size={14} />}
               </span>
-              <span className="flex-1 text-[15px] font-medium text-ink">{item.title}</span>
+              <span className="label flex-1 text-ink">{item.title}</span>
               {item.status === "proposed" && (
-                <span className="rounded-pill bg-surface-subtle px-2 py-0.5 text-[11.5px] font-medium text-text-secondary">Suggested</span>
+                <span className="tag rounded-pill bg-surface-subtle px-2 py-0.5 text-text-secondary">Suggested</span>
               )}
             </button>
           );
@@ -934,7 +934,7 @@ function TermsStep({ onDone }: { onDone: (e: Expert) => void }) {
         <Divider />
         <DocLink href={PRIVACY_URL} title="Privacy Notice" detail="What we keep and why" />
       </Card>
-      <label className="flex cursor-pointer items-start gap-3 rounded-2xl border border-border-subtle bg-surface-card p-4 text-[15px] leading-6 text-ink">
+      <label className="body flex cursor-pointer items-start gap-3 rounded-xl border border-border-subtle bg-surface-card p-4 text-ink">
         <span className={cn("mt-0.5 flex size-[22px] shrink-0 items-center justify-center rounded-md border-[1.5px]",
                             accepted ? "border-brand-blue bg-brand-blue text-white" : "border-border-control")}>
           {accepted && <CheckIcon size={14} />}
@@ -963,8 +963,8 @@ function FinishStep({ onDone }: { onDone: (e: Expert) => void }) {
 
 export function Card({ title, children }: { title?: string; children: ReactNode }) {
   return (
-    <div className="flex flex-col gap-3 rounded-2xl border border-border-subtle bg-surface-card p-4 sm:p-5">
-      {title && <h2 className="m-0 text-[13px] font-semibold uppercase tracking-[0.04em] text-text-muted">{title}</h2>}
+    <div className="flex flex-col gap-3 rounded-xl border border-border-subtle bg-surface-card p-4 sm:p-5">
+      {title && <h2 className="overline m-0 uppercase text-text-muted">{title}</h2>}
       {children}
     </div>
   );
@@ -975,8 +975,8 @@ export function Row({ icon, title, detail, end }: { icon: ReactNode; title: Reac
     <div className="flex items-center gap-3">
       <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-surface-subtle text-ink">{icon}</span>
       <span className="flex min-w-0 flex-1 flex-col">
-        <span className="truncate text-[15px] font-medium text-ink">{title}</span>
-        {detail && <span className="min-w-0 truncate text-[13px] text-text-secondary">{detail}</span>}
+        <span className="label truncate text-ink">{title}</span>
+        {detail && <span className="caption min-w-0 truncate text-text-secondary">{detail}</span>}
       </span>
       {end}
     </div>
@@ -986,11 +986,11 @@ export function Row({ icon, title, detail, end }: { icon: ReactNode; title: Reac
 function Choice({ icon, title, detail, onClick, busy }: { icon: ReactNode; title: string; detail: string; onClick: () => void; busy?: boolean }) {
   return (
     <button type="button" onClick={onClick} disabled={busy}
-            className="flex min-h-[72px] items-center gap-3.5 rounded-2xl border border-border-subtle bg-surface-card px-4 text-left transition-colors hover:border-brand-blue disabled:opacity-60">
+            className="flex min-h-[72px] items-center gap-3.5 rounded-xl border border-border-subtle bg-surface-card px-4 text-left transition-colors hover:border-brand-blue disabled:opacity-60">
       <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-surface-subtle text-ink">{busy ? <Spinner size={16} /> : icon}</span>
       <span className="flex flex-1 flex-col">
-        <span className="text-[15px] font-medium text-ink">{title}</span>
-        <span className="text-[13px] text-text-secondary">{detail}</span>
+        <span className="label text-ink">{title}</span>
+        <span className="caption text-text-secondary">{detail}</span>
       </span>
       <ChevronRightIcon size={18} className="text-text-muted" />
     </button>
@@ -1007,7 +1007,7 @@ function DocLink({ href, title, detail }: { href: string; title: string; detail:
 
 function SiteBadge({ label }: { label: string }) {
   const known: Record<string, string> = { LinkedIn: "in", Medium: "M", GitHub: "GH", X: "X", YouTube: "▶" };
-  return <span className="text-[13px] font-bold">{known[label] ?? label.slice(0, 1).toUpperCase()}</span>;
+  return <span className="label">{known[label] ?? label.slice(0, 1).toUpperCase()}</span>;
 }
 
 function IconButton({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
@@ -1029,7 +1029,7 @@ function Divider() {
 
 export function Hint({ icon, children }: { icon: ReactNode; children: ReactNode }) {
   return (
-    <p className="m-0 flex gap-2.5 rounded-xl bg-surface-subtle px-4 py-3 text-[13px] leading-5 text-text-secondary">
+    <p className="caption m-0 flex gap-2.5 rounded-xl bg-surface-subtle px-4 py-3 text-text-secondary">
       <span className="mt-0.5 shrink-0 text-text-muted">{icon}</span>{children}
     </p>
   );
@@ -1038,7 +1038,7 @@ export function Hint({ icon, children }: { icon: ReactNode; children: ReactNode 
 export function Notice({ tone, children }: { tone: "error" | "info"; children: ReactNode }) {
   return (
     <p role={tone === "error" ? "alert" : undefined}
-       className={cn("m-0 rounded-xl px-4 py-3 text-[14px] leading-5", tone === "error" ? "bg-warning-tint text-danger-text" : "bg-surface-subtle text-text-secondary")}>
+       className={cn("caption m-0 rounded-xl px-4 py-3", tone === "error" ? "bg-warning-tint text-danger-text" : "bg-surface-subtle text-text-secondary")}>
       {children}
     </p>
   );
@@ -1050,7 +1050,7 @@ function Centre({ children }: { children: ReactNode }) {
 
 function Field({ label, value, onChange, autoComplete }: { label: string; value: string; onChange: (v: string) => void; autoComplete: string }) {
   return (
-    <label className="flex flex-col gap-1.5 text-[13px] font-medium text-text-secondary">
+    <label className="label flex flex-col gap-1.5 text-text-secondary">
       {label}
       <input value={value} onChange={(e) => onChange(e.target.value)} autoComplete={autoComplete}
              className="wi-field" />
@@ -1060,7 +1060,7 @@ function Field({ label, value, onChange, autoComplete }: { label: string; value:
 
 function Area({ label, value, onChange, rows }: { label: string; value: string; onChange: (v: string) => void; rows: number }) {
   return (
-    <label className="flex flex-col gap-1.5 text-[13px] font-medium text-text-secondary">
+    <label className="label flex flex-col gap-1.5 text-text-secondary">
       {label}
       <textarea value={value} onChange={(e) => onChange(e.target.value)} rows={rows}
                 className="resize-y rounded-md border border-border-control bg-surface-card px-3.5 py-3 text-base font-normal leading-6 text-ink outline-none focus:border-ink" />
@@ -1074,7 +1074,7 @@ function Avatar({ url, initials }: { url: string | null; initials: string }) {
     return <img src={url} alt="" width={72} height={72} referrerPolicy="no-referrer" className="size-[72px] shrink-0 rounded-full object-cover ring-4 ring-surface-subtle" />;
   }
   return (
-    <span aria-hidden="true" className="flex size-[72px] shrink-0 items-center justify-center rounded-full bg-ink text-[24px] font-semibold text-surface-card ring-4 ring-surface-subtle">
+    <span aria-hidden="true" className="h1 flex size-[72px] shrink-0 items-center justify-center rounded-full bg-ink text-surface-card ring-4 ring-surface-subtle">
       {initials}
     </span>
   );

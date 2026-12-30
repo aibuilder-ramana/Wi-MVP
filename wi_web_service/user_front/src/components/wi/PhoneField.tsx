@@ -94,7 +94,7 @@ export function PhoneInput({ phone, id, autoFocus, invalid, onEdit }: {
 }) {
   return (
     <div className={cn(control, "flex items-stretch overflow-hidden px-0", invalid && "border-danger-text")}>
-      <label className="relative flex shrink-0 items-center gap-1.5 border-r border-border-subtle pl-3.5 pr-2.5 text-[15px] text-ink">
+      <label className="body relative flex shrink-0 items-center gap-1.5 border-r border-border-subtle pl-3.5 pr-2.5 text-ink">
         <span aria-hidden="true">{flag(phone.country)}</span>
         <span>+{phone.dial}</span>
         <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true" className="text-text-muted"><path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor" strokeWidth="1.4" /></svg>
