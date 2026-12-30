@@ -158,3 +158,19 @@ def test_live_refuses_an_unverified_email(live_db, client, enabled, monkeypatch)
     response = signed.get(f"/auth/expert-google/callback?state={state}&code=c", follow_redirects=False)
     assert _result(response) == "failed"
     assert signed.get("/api/me/expert").json()["identity"] is None
+
+
+@requires_db
+def test_connecting_google_keeps_a_photo_the_expert_uploaded(live_db, client, enabled, monkeypatch):
+    monkeypatch.setattr(enabled, "expert_google_mode", "live")
+    monkeypatch.setattr(enabled, "expert_onboarding_return_url", "https://experts.example/onboarding?step=google")
+    monkeypatch.setattr(common_settings().google, "client_id", "test-client.apps.googleusercontent.com")
+    monkeypatch.setattr(oauth.oauth_manager, "exchange_identity_code", lambda *a: GoogleProfile(
+        subject_id="g-9", email="asha@example.com", email_verified=True, name="Asha",
+        picture="https://lh3.googleusercontent.com/a/y"))
+    signed, _, expert_id = _expert(live_db, client)
+    uploaded = f"/api/public/experts/{expert_id}/photo?v=1"
+    live_db.sql("UPDATE experts SET avatar_url = :u WHERE id = :id", u=uploaded, id=expert_id)
+    state = parse_qs(urlsplit(signed.get(CONNECT, follow_redirects=False).headers["location"]).query)["state"][0]
+    assert _result(signed.get(f"/auth/expert-google/callback?state={state}&code=c", follow_redirects=False)) == "connected"
+    assert signed.get("/api/me/expert").json()["identity"]["avatar_url"] == uploaded

@@ -358,10 +358,15 @@ def test_a_photo_that_is_not_an_image_or_too_big_is_refused(live_db, client, ena
     from wi_expert.config import get_settings
     monkeypatch.setattr(get_settings().app, "expert_chats_enabled", True)
     signed, expert_id = _registered(live_db, client)
-    # The Google picture is never the page's photo: initials until one is uploaded.
-    live_db.sql("UPDATE experts SET avatar_url = 'https://lh3.googleusercontent.com/a/x' WHERE id = :id", id=expert_id)
+    # A picture with no Google account connected on the profile is never shown: initials.
+    live_db.sql("UPDATE experts SET avatar_url = 'https://lh3.googleusercontent.com/a/x', google_sub = NULL "
+                "WHERE id = :id", id=expert_id)
     avatar = client.get(f"/api/public/experts/{expert_id}").json()["profile"]["avatar"]
     assert avatar["url"] is None and avatar["initials"]
+    # Connected (owner, 2026-12-31): the Google account's picture shows.
+    live_db.sql("UPDATE experts SET google_sub = 'g-photo' WHERE id = :id", id=expert_id)
+    assert client.get(f"/api/public/experts/{expert_id}").json()["profile"]["avatar"]["url"] == \
+        "https://lh3.googleusercontent.com/a/x"
     assert signed.post("/api/me/expert/photo", files={"file": ("x.pdf", b"%PDF-1.7" + b"x" * 64)}).status_code == 415
     big = JPEG + b"\x00" * (5 * 1024 * 1024)
     assert signed.post("/api/me/expert/photo", files={"file": ("big.jpg", big)}).status_code == 413

@@ -136,6 +136,13 @@ async def _profile(request: Request, mode: str, claims: dict[str, Any], code: st
         return None
 
 
+def _picture(expert: Expert, picture: str | None) -> str | None:
+    """The Google picture, unless the expert uploaded a photo: that one stays."""
+    if (expert.avatar_url or "").startswith(f"/api/public/experts/{expert.id}/photo"):
+        return expert.avatar_url
+    return _cut(picture, 500)
+
+
 @callback_router.get("/auth/expert-google/callback")
 async def google_callback(request: Request, state: str | None = None, code: str | None = None,
                           error: str | None = None) -> RedirectResponse:
@@ -169,7 +176,7 @@ async def google_callback(request: Request, state: str | None = None, code: str 
         if expert.verified_name is None:   # once verified, the name is locked (§5.2)
             expert.first_name, expert.last_name = first, last
         expert.email, expert.google_sub = profile.email[:320], profile.subject_id
-        expert.avatar_url = _cut(profile.picture, 500)
+        expert.avatar_url = _picture(expert, profile.picture)
         expert.updated_at = datetime.now(UTC)
         logger.info("expert google connected", extra={"expert_id": str(expert.id), "mode": mode})
     return _back("connected")
