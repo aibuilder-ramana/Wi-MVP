@@ -18,7 +18,7 @@ export function SectionLabel({ children }: { children: ReactNode }) {
 
 // `highlight` is kept for callers; the design keeps every card neutral and lets the status pill speak.
 export function Card({ children, className }: { children: ReactNode; className?: string; highlight?: boolean }) {
-  return <div className={cn("flex flex-col gap-2.5 rounded-xl border border-border-subtle bg-surface-card p-4", className)}>{children}</div>;
+  return <div className={cn("wi-card flex flex-col gap-2.5 p-4", className)}>{children}</div>;
 }
 
 export function IconBox({ children }: { children: ReactNode }) {
@@ -30,9 +30,9 @@ export function IconBox({ children }: { children: ReactNode }) {
 /** A settings row: label | value | action, on a hairline. */
 export function Row({ label, children, action }: { label: ReactNode; children?: ReactNode; action?: ReactNode }) {
   return (
-    <div className="flex min-h-14 flex-wrap items-center gap-x-4 gap-y-1.5 border-b border-border-subtle py-2.5">
+    <div className="flex min-h-14 flex-col items-start gap-x-4 gap-y-1.5 border-b border-border-subtle py-2.5 sm:flex-row sm:flex-wrap sm:items-center">
       <span className="caption w-[150px] shrink-0 text-text-secondary">{label}</span>
-      <span className="caption flex min-w-0 flex-1 flex-col text-ink">{children}</span>
+      <span className="caption flex w-full min-w-0 flex-col text-ink sm:w-auto sm:flex-1">{children}</span>
       {action}
     </div>
   );

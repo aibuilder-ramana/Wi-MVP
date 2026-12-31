@@ -110,6 +110,10 @@
 .wi-nav-item:focus-visible { outline: 2px solid var(--brand-blue); outline-offset: -2px; }
 .wi-nav-item[aria-disabled="true"] { background: none; color: var(--text-muted); }
 
+/* ---- Card ----------------------------------------------------------------- */
+/* A neutral box that groups related content. Screens set padding and layout. */
+.wi-card { border: 1px solid var(--border-subtle); border-radius: var(--radius-xl); background: var(--surface-card); }
+
 /* ---- Chat (user side) ----------------------------------------------------- */
 /* What the user wrote: on the right, on Warm Stone. The other side has no box. */
 .wi-msg-own { border-radius: var(--radius-xl); background: var(--surface-sunk); color: var(--ink); }

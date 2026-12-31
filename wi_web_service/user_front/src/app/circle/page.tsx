@@ -136,7 +136,7 @@ export default function Circle() {
         <Card>
           <div className="flex items-center gap-3">
             <UsersIcon className="text-brand-blue" />
-            <p className="body m-0 text-text-secondary">
+            <p className="caption m-0 text-text-secondary">
               Your circle is empty for now. As Wi reads your conversations, the people you know and what they know show up here.
             </p>
           </div>
