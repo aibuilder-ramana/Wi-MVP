@@ -26,8 +26,14 @@ def mode() -> str:
     return value
 
 
+def preview_users() -> frozenset[str]:
+    """Who sees shadow mode's estimates: CREDITS_PREVIEW_USER_ID, one account id or
+    several separated by commas (owner, 2026-12-31: the owner and Gourav)."""
+    return frozenset(part.strip().lower() for part in os.getenv("CREDITS_PREVIEW_USER_ID", "").split(",") if part.strip())
+
+
 def visible(user_id: UUID) -> bool:
-    return mode() == "on" or (mode() == "shadow" and str(user_id) == os.getenv("CREDITS_PREVIEW_USER_ID"))
+    return mode() == "on" or (mode() == "shadow" and str(user_id) in preview_users())
 
 
 @dataclass

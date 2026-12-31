@@ -62,6 +62,17 @@ def record(request, amount="0.01"):
         assert not request.blocked
 
 
+def test_shadow_preview_for_several_accounts(monkeypatch):
+    first, second, other = uuid4(), uuid4(), uuid4()
+    monkeypatch.setenv("CREDITS_MODE", "shadow")
+    monkeypatch.setenv("CREDITS_PREVIEW_USER_ID", f"{first}, {str(second).upper()} ,")
+    assert billing.visible(first) and billing.visible(second) and not billing.visible(other)
+    monkeypatch.setenv("CREDITS_PREVIEW_USER_ID", "")
+    assert not billing.visible(first)
+    monkeypatch.setenv("CREDITS_MODE", "on")
+    assert billing.visible(other)
+
+
 def test_grants_concurrent_and_expert_upgrade(live_db):  # noqa: F811
     user = live_db.user()
 
