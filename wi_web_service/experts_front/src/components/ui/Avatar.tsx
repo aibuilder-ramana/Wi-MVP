@@ -49,7 +49,7 @@ export function Avatar({
       <span
         aria-hidden="true"
         className={cn(
-          "inline-flex shrink-0 items-center justify-center rounded-full border border-border-subtle bg-surface-card",
+          "inline-flex shrink-0 items-center justify-center wi-avatar border border-border-subtle bg-surface-card",
           box,
         )}
       >
@@ -59,12 +59,12 @@ export function Avatar({
   }
   if (src) {
     // eslint-disable-next-line @next/next/no-img-element -- external profile photos
-    return <img src={src} alt="" className={cn("shrink-0 rounded-full object-cover", box)} />;
+    return <img src={src} alt="" className={cn("shrink-0 wi-avatar object-cover", box)} />;
   }
   return (
     <span
       aria-hidden="true"
-      className={cn("inline-flex shrink-0 items-center justify-center rounded-full bg-tint-blue text-brand-blue", box)}
+      className={cn("inline-flex shrink-0 items-center justify-center wi-avatar bg-tint-blue text-brand-blue", box)}
     >
       {initials(name)}
     </span>

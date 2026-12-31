@@ -44,7 +44,7 @@ export function Sheet({
     >
       <div className="flex max-h-full flex-col">
         <div className="flex items-center gap-2 border-b border-border-subtle py-1 pr-2 pl-5">
-          <h2 id={titleId} className="h3 m-0 flex-1 text-ink">
+          <h2 id={titleId} className="h3 m-0 flex-1">
             {title}
           </h2>
           <button

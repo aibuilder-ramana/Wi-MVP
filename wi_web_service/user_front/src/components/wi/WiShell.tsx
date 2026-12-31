@@ -247,7 +247,7 @@ function Menu({
                     onClick={onNavigate}
                     className="caption flex h-10 items-center gap-2.5 rounded-md px-2 text-text-secondary no-underline hover:bg-surface-sunk hover:text-ink lg:h-8"
                   >
-                    <span className="tag flex size-5 shrink-0 items-center justify-center rounded-pill bg-surface-sunk text-text-secondary">
+                    <span className="tag flex size-5 shrink-0 items-center justify-center wi-avatar bg-surface-sunk text-text-secondary">
                       {e.avatar.initials}
                     </span>
                     <span className="min-w-0 flex-1 truncate">{e.title}</span>
@@ -391,17 +391,22 @@ function Frame({ children }: { children: ReactNode }) {
           </button>
           {custom ? (
             <div className="flex min-w-0 flex-1 items-center gap-2.5">
-              {custom.initials && (
-                <span className="tag flex size-[26px] shrink-0 items-center justify-center rounded-pill bg-surface-sunk text-text-secondary">
+              {custom.photo ? (
+                // eslint-disable-next-line @next/next/no-img-element -- a Google photo URL
+                <img src={custom.photo} alt="" referrerPolicy="no-referrer" className="wi-avatar size-[26px] shrink-0 object-cover" />
+              ) : custom.initials && (
+                <span className="tag wi-avatar flex size-[26px] shrink-0 items-center justify-center bg-surface-sunk text-text-secondary">
                   {custom.initials}
                 </span>
               )}
-              <h1 className="header-title m-0 min-w-0 truncate text-ink">
-                {custom.href ? (
-                  <a href={custom.href} title="View profile" className="text-ink no-underline hover:underline">{custom.title}</a>
-                ) : custom.title}
-              </h1>
-              {custom.subtitle && <span className="caption hidden truncate text-text-muted sm:inline">{custom.subtitle}</span>}
+              <div className="flex min-w-0 flex-col">
+                <h1 className="header-title wi-name m-0 min-w-0 truncate">
+                  {custom.href ? (
+                    <a href={custom.href} title="View profile" className="text-inherit no-underline hover:underline">{custom.title}</a>
+                  ) : custom.title}
+                </h1>
+                {custom.subtitle && <span className="fine truncate text-text-muted">{custom.subtitle}</span>}
+              </div>
               {custom.pill && (
                 <span className="tag inline-flex h-[22px] shrink-0 items-center rounded-pill bg-surface-subtle px-2 text-text-secondary">{custom.pill}</span>
               )}

@@ -185,7 +185,7 @@ export default function Twin() {
 
       {toTeach && toTeach.items.length > 0 && (
         <section className="flex flex-col gap-2">
-          <h2 className="h2 m-0 text-ink">To teach</h2>
+          <h2 className="h2 m-0">To teach</h2>
           {toTeach.items.map((item) => {
             if (item.kind === "question" && item.question) {
               return (
@@ -273,7 +273,7 @@ export default function Twin() {
           ))}
 
           <section className="flex flex-col gap-3">
-            <h2 className="h2 m-0 text-ink">Pick and confirm</h2>
+            <h2 className="h2 m-0">Pick and confirm</h2>
             {!training.selected ? (
               <>
                 <p className="body m-0 text-text-secondary">
@@ -291,7 +291,7 @@ export default function Twin() {
             ) : (
               <div className="flex flex-col gap-3">
                 <div className="flex items-start justify-between gap-3">
-                  <h3 className="h3 m-0 text-ink">{training.selected.text}</h3>
+                  <h3 className="h3 m-0">{training.selected.text}</h3>
                   <TextAction onClick={() => void training.load()}>Change</TextAction>
                 </div>
                 <p className="body m-0 text-text-secondary">

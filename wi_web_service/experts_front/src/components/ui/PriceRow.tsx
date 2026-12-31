@@ -65,7 +65,7 @@ export function PriceRow({
               error ? "border-danger-text" : "border-border-control",
             )}
           >
-            <span className="h3 text-ink">{currency}</span>
+            <span className="h3">{currency}</span>
             <input
               id={priceId}
               inputMode="numeric"
@@ -76,7 +76,7 @@ export function PriceRow({
               value={amount ? format(amount) : ""}
               placeholder="0"
               onChange={(e) => onAmountChange(Number(e.target.value.replace(/\D/g, "").slice(0, maxDigits)) || 0)}
-              className="h3 w-full min-w-0 bg-transparent text-ink tabular-nums outline-none placeholder:text-text-muted"
+              className="h3 w-full min-w-0 bg-transparent tabular-nums outline-none placeholder:text-text-muted"
             />
             <PencilIcon size={16} className="shrink-0 text-brand-blue" />
           </label>

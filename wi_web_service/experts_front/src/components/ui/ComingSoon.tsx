@@ -12,7 +12,7 @@ export function ComingSoon({ icon, title }: { icon: ReactNode; title: string }) 
       >
         {icon}
       </span>
-      <h1 className="h1 m-0 text-ink">{title}</h1>
+      <h1 className="h1 m-0">{title}</h1>
       <p className="body-lg m-0 text-text-secondary">Coming soon.</p>
       <p className="caption m-0 text-text-muted">We&apos;ll let you know when it&apos;s ready.</p>
     </div>

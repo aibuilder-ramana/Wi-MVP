@@ -203,7 +203,7 @@ function SourceView({ id }: { id: string }) {
 
           {source.status === "review" && (
             <div className="flex flex-col gap-3">
-              <h2 className="h2 m-0 text-ink">What Wi learned</h2>
+              <h2 className="h2 m-0">What Wi learned</h2>
               <p className="caption m-0 text-text-secondary">
                 Cross out anything that isn&apos;t right. Nothing enters your twin until you confirm.
               </p>
@@ -229,7 +229,7 @@ function SourceView({ id }: { id: string }) {
           {source.status === "active" && (
             <div className="flex flex-col gap-3">
               <Callout variant="info">This source is active. Your twin uses it in the chats.</Callout>
-              <h2 className="h2 m-0 text-ink">What Wi knows from it</h2>
+              <h2 className="h2 m-0">What Wi knows from it</h2>
               <div className="flex flex-col gap-0.5">
                 {source.learned.map((point) => (
                   <LearnedItem key={point.id} text={point.text} state={point.status} />

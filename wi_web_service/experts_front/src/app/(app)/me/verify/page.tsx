@@ -106,7 +106,7 @@ export default function Verify() {
           <span className="inline-flex size-14 items-center justify-center rounded-full bg-success text-white">
             <CheckIcon size={30} />
           </span>
-          <h2 className="display m-0 text-ink">You&apos;re verified</h2>
+          <h2 className="display m-0">You&apos;re verified</h2>
           <p className="body-lg m-0 text-text-secondary">
             Wi knows you&apos;re a real person, and people can book you now.
           </p>
@@ -170,7 +170,7 @@ function IdentitySection({ expert, verified, pending }: { expert: ExpertOut; ver
 
   return (
     <section className="flex flex-col gap-3">
-      <h2 className="h3 m-0 text-ink">1. It&apos;s really you</h2>
+      <h2 className="h3 m-0">1. It&apos;s really you</h2>
       {expert.identity_check.status === "failed" && (
         <Callout variant="consent">
           {failureText(expert.identity_check.failure)} You have {expert.identity_check.attempts_left} attempt
@@ -261,7 +261,7 @@ function CredentialSection({ expert, todo }: { expert: ExpertOut; todo: Expertis
 
   return (
     <section className="flex flex-col gap-3">
-      <h2 className="h3 m-0 text-ink">2. Your registrations</h2>
+      <h2 className="h3 m-0">2. Your registrations</h2>
       {expert.expertises.length === 0 && <p className="caption m-0 text-text-muted">No expertises yet.</p>}
       {expert.expertises
         .filter((item) => item.status !== "not_me")

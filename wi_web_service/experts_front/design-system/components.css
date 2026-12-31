@@ -34,8 +34,8 @@
 
 .wi-btn--primary, .wi-btn--primary:hover { background: var(--brand-blue); border-color: var(--brand-blue); color: var(--on-fill); }
 .wi-btn--primary:hover { background: var(--brand-blue-hover); border-color: var(--brand-blue-hover); }
-.wi-btn--secondary, .wi-btn--secondary:hover { background: var(--surface-card); border-color: var(--border-control); color: var(--ink); }
-.wi-btn--secondary:hover { background: var(--surface-subtle); }
+.wi-btn--secondary, .wi-btn--secondary:hover { background: transparent; border-color: var(--brand-blue); color: var(--brand-blue); }
+.wi-btn--secondary:hover { background: var(--brand-blue); color: var(--on-fill); }
 .wi-btn--ghost, .wi-btn--ghost:hover { background: transparent; color: var(--text-secondary); }
 .wi-btn--ghost:hover { background: var(--surface-subtle); color: var(--ink); }
 /* The destructive confirmation itself. */
@@ -51,6 +51,12 @@
   color: var(--disabled-ink);
   cursor: not-allowed;
 }
+
+/* ---- Avatar -------------------------------------------------------------- */
+/* A person or Wi: a rounded square with the side's radius, never more than a quarter of its size. */
+.wi-avatar { border-radius: min(var(--radius-md), 25%); }
+/* A person's name heading a conversation. */
+.wi-name { color: var(--heading); }
 
 /* ---- Field --------------------------------------------------------------- */
 /* The box of an input, a select, or a wrapper around an input with a prefix or an icon. */
@@ -68,6 +74,12 @@
 .wi-field input { font: inherit; outline: none; }
 /* A multi-line field: as tall as its rows. */
 .wi-field--area { height: auto; padding-block: var(--space-3); }
+
+/* ---- Chat (user side) ----------------------------------------------------- */
+/* What the user wrote: on the right, on Warm Stone. The other side has no box. */
+.wi-msg-own { border-radius: var(--radius-xl); background: var(--surface-sunk); color: var(--ink); }
+/* A surface that shows up in the chat only when it helps: an offer, times to pick. */
+.wi-offer { border-radius: var(--radius-xl); background: var(--tint-blue); }
 
 /* ---- Composer ------------------------------------------------------------ */
 /* The box a message is written in (both apps). The text area inside draws no border of its own. */

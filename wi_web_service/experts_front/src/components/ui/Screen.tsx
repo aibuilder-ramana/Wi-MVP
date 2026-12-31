@@ -100,7 +100,7 @@ export function Screen({
 export function ScreenTitle({ title, intro }: { title: string; intro?: ReactNode }) {
   return (
     <div className="flex flex-col gap-2 animate-[wiPop_0.4s_ease-out]">
-      <h1 className="h1 m-0 text-ink">{title}</h1>
+      <h1 className="h1 m-0">{title}</h1>
       {intro && <p className="body-lg m-0 text-text-secondary">{intro}</p>}
     </div>
   );

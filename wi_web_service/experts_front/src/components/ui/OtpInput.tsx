@@ -42,7 +42,7 @@ export function OtpInput({
                   : "border border-border-control",
               )}
             >
-              {filled && <span className="h2 text-ink tabular-nums animate-[wiShow_0.2s_ease-out]">{value[i]}</span>}
+              {filled && <span className="h2 tabular-nums animate-[wiShow_0.2s_ease-out]">{value[i]}</span>}
             </span>
           );
         })}

@@ -19,6 +19,7 @@
 }
 
 .landing h1 {
+  color: var(--heading);
   font: var(--text-landing-title);
   letter-spacing: -0.045em;
 }

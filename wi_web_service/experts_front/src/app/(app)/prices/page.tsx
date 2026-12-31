@@ -113,7 +113,7 @@ function PricesForm({ expert }: { expert: ExpertOut }) {
       </>}
     >
       <div className="flex flex-col gap-1.5">
-        <h1 className="h1 m-0 text-ink">Set your prices</h1>
+        <h1 className="h1 m-0">Set your prices</h1>
         <p className="body m-0 text-text-secondary">
           People see these before they book. Wi suggests {formatMoney(expert.pricing.hourly_minor / 100, currency)} an hour to start; change it any time.
         </p>

@@ -132,6 +132,7 @@ function ExpertChat({ chatId, expert = "", book }: {
   const bookNow = useCallback(() => setView("length"), []);
   useShellTitle(profile?.name ?? "", profile?.headline ?? undefined, profile?.avatar.initials, undefined, {
     href: profile?.slug ? expertProfileHref(profile.slug) : undefined,
+    photo: profile?.avatar.url ?? undefined,
     actionLabel: canBookNow && view === "chat" ? "Book a consultation" : undefined,
     onAction: bookNow,
   });
@@ -358,6 +359,7 @@ function ExpertChat({ chatId, expert = "", book }: {
                     key={m.client_id ?? m.id}
                     message={m}
                     first={first}
+                    profile={profile}
                     asking={m === asking}
                     onBook={canBook && !hasBooking && !closed ? () => setView("length") : undefined}
                     onPick={(option) => {
@@ -530,10 +532,10 @@ function ExpertChat({ chatId, expert = "", book }: {
 function ExpertAvatar({ profile, size }: { profile: ExpertProfile; size: string }) {
   if (profile.avatar.url) {
     // eslint-disable-next-line @next/next/no-img-element -- a Google photo URL
-    return <img src={profile.avatar.url} alt="" referrerPolicy="no-referrer" className={cn("shrink-0 rounded-pill object-cover", size)} />;
+    return <img src={profile.avatar.url} alt="" referrerPolicy="no-referrer" className={cn("shrink-0 wi-avatar object-cover", size)} />;
   }
   return (
-    <span className={cn("flex shrink-0 items-center justify-center rounded-pill bg-surface-sunk font-semibold text-text-secondary", size)}>
+    <span className={cn("flex shrink-0 items-center justify-center wi-avatar bg-surface-sunk font-semibold text-text-secondary", size)}>
       {profile.avatar.initials}
     </span>
   );
@@ -568,12 +570,12 @@ function NewChatIntro({ profile, href, canBook, onBook }: { profile: ExpertProfi
   );
 }
 
-function MessageRow({ message: m, first, asking, onBook, onPick }: {
-  message: ChatMessage; first: string; asking: boolean; onBook?: () => void; onPick: (o: SlotOption) => void;
+function MessageRow({ message: m, first, profile, asking, onBook, onPick }: {
+  message: ChatMessage; first: string; profile: ExpertProfile | null; asking: boolean; onBook?: () => void; onPick: (o: SlotOption) => void;
 }) {
   if (m.sender === "user") {
     return (
-      <div className={cn("body max-w-[80%] self-end whitespace-pre-wrap break-words rounded-xl bg-surface-subtle px-3.5 py-2.5", m.status === "pending" && "opacity-70")}>
+      <div className={cn("body max-w-[80%] self-end whitespace-pre-wrap break-words wi-msg-own px-3.5 py-2.5", m.status === "pending" && "opacity-70")}>
         {m.body}
       </div>
     );
@@ -590,7 +592,11 @@ function MessageRow({ message: m, first, asking, onBook, onPick }: {
   if (m.status === "pending" && !m.body) return null;   // the "is replying" line stands for it
   return (
     <div className="flex flex-col gap-1.5">
-      <span className="fine text-text-muted">{first}</span>
+      {/* The twin and the expert read the same to the user: a name and a face (D23). */}
+      <span className="fine flex items-center gap-2 text-text-muted">
+        {profile && <ExpertAvatar profile={profile} size="tag size-6" />}
+        {first}
+      </span>
       {m.kind === "slots" ? (
         m.body && <p className="answer m-0 whitespace-pre-wrap">{m.body}</p>
       ) : m.meta.questions?.length ? (
@@ -602,9 +608,13 @@ function MessageRow({ message: m, first, asking, onBook, onPick }: {
         m.body && <ChatMarkdown text={m.body} className="answer text-ink" />
       )}
       {m.sender === "twin" && m.meta.offer_one_to_one && onBook && (
-        <button type="button" onClick={onBook} className={cn(buttonPrimary, "mt-1 self-start")}>
-          Book a consultation
-        </button>
+        <div className="wi-offer mt-1 flex max-w-[460px] flex-col items-start gap-2 p-4">
+          <p className="h3 m-0">Explore this with {first}.</p>
+          <p className="caption m-0 text-ink">One-to-one consultation</p>
+          <button type="button" onClick={onBook} className={cn(buttonPrimary, "mt-2")}>
+            Book a consultation
+          </button>
+        </div>
       )}
       {m.kind === "slots" && !!m.meta.options?.length && (
         <SlotsCard options={m.meta.options} picked={m.meta.picked ?? null} onPick={onPick} />
@@ -621,7 +631,7 @@ function SlotsCard({ options, picked, onPick }: { options: SlotOption[]; picked:
     return <span className="caption text-text-secondary">Picked: {done?.label ?? "a time"}</span>;
   }
   return (
-    <div className="mt-1 flex max-w-[460px] flex-col gap-2.5 rounded-xl border border-border-subtle bg-surface-card p-3">
+    <div className="wi-offer mt-1 flex max-w-[460px] flex-col gap-2.5 p-4">
       <div className="flex flex-wrap gap-1.5">
         {options.map((o) => (
           <button
@@ -629,7 +639,7 @@ function SlotsCard({ options, picked, onPick }: { options: SlotOption[]; picked:
             type="button"
             aria-pressed={o.id === chosen.id}
             onClick={() => setChosen(o)}
-            className={cn("label inline-flex min-h-9 items-center rounded-pill px-3 sm:min-h-8", o.id === chosen.id ? selectedChip : "bg-surface-subtle text-ink hover:bg-surface-sunk")}
+            className={cn("label inline-flex min-h-9 items-center rounded-pill px-3 sm:min-h-8", o.id === chosen.id ? selectedChip : "bg-surface-card text-ink hover:bg-surface-sunk")}
           >
             {o.label}
           </button>

@@ -36,7 +36,7 @@ Every visual change is made here, so it is reused everywhere.
 
 ## Visual foundations
 
-**Color.** `surface-page` behind everything, `surface-card` for cards, inputs and bars. `ink` for headings and main text, `text-secondary` for supporting text, `text-muted` for fine print. `brand-blue` is the only action color: filled buttons, links, selected states and focus. Green means done or verified (`success`, `success-tint`). Yellow (`warning-tint`) is for consent and placeholder notes only. `brand-green` and `brand-blue-logo` are logo colors, decorative only.
+**Color.** `surface-page` behind everything, `surface-card` for cards, inputs and bars. `heading` (petrol) for screen titles and people's names, `ink` for main text, `text-secondary` for supporting text, `text-muted` for fine print. `brand-blue` is the only action color: filled buttons, links, selected states and focus. Green means done or verified (`success`, `success-tint`). Yellow (`warning-tint`) is for consent and placeholder notes only. `brand-green` and `brand-blue-logo` are logo colors, decorative only.
 
 **Type.** Space Grotesk (`display`) for screen titles and big moments; Inter (`sans`) for everything else. One `h1` per screen. Body is `body-lg` for intros and `body` inside cards. Labels are `label` (14/600). Both fonts load from Google Fonts:
 

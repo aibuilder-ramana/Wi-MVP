@@ -438,7 +438,7 @@ function Expertises({ expert, error, onRetry }: { expert: ExpertOut; error: stri
 
   return (
     <section className="flex flex-col gap-3">
-      <h2 className="h3 m-0 text-ink">Your areas of expertise</h2>
+      <h2 className="h3 m-0">Your areas of expertise</h2>
       <p className="caption m-0 text-text-secondary">
         {v2 ? "How Wi describes what you do." : "How Wi describes what you do. Some kinds of work need a registration Wi checks later."}
       </p>

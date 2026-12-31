@@ -38,7 +38,7 @@ export function ProfileMatchCard({
       <div className="flex items-center gap-3.5">
         <Avatar name={name} src={photo} size="lg" />
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <p className="h3 m-0 text-ink">{name}</p>
+          <p className="h3 m-0">{name}</p>
           {headline && <p className="body m-0 text-ink-strong-blue">{headline}</p>}
           {place && <p className="caption m-0 text-text-muted">{place}</p>}
         </div>

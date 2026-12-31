@@ -20,7 +20,7 @@ export function Wordmark({ size = 20, className }: { size?: number; className?: 
 export function WiAvatar({ size = 28, className }: { size?: number; className?: string }) {
   return (
     <span aria-hidden="true"
-          className={`inline-flex shrink-0 items-center justify-center overflow-hidden rounded-pill bg-surface-card ring-1 ring-border-subtle ${className ?? ""}`}
+          className={`inline-flex shrink-0 items-center justify-center overflow-hidden wi-avatar bg-surface-card ring-1 ring-border-subtle ${className ?? ""}`}
           style={{ width: size, height: size }}>
       <Logo size={Math.round(size * 0.62)} alt="" />
     </span>

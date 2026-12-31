@@ -22,7 +22,7 @@ import {
 function Initial({ letter, color }: { letter: string; color?: string }) {
   return (
     <span
-      className="label flex size-9 shrink-0 items-center justify-center rounded-pill bg-tint-blue font-bold text-text-chip"
+      className="label flex size-9 shrink-0 items-center justify-center wi-avatar bg-tint-blue font-bold text-text-chip"
       style={color ? { boxShadow: `inset 0 0 0 2px ${color}` } : undefined}
     >
       {letter}

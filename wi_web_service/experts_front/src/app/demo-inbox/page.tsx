@@ -55,7 +55,7 @@ export default function DemoInboxPage() {
               return (
                 <li key={e.id} className={i > 0 ? "border-t border-border-subtle" : undefined}>
                   <div className="flex items-center gap-3 px-4 py-3.5">
-                    <span className="label flex size-10 shrink-0 items-center justify-center rounded-full bg-surface-sunk text-text-secondary">
+                    <span className="label flex size-10 shrink-0 items-center justify-center wi-avatar bg-surface-sunk text-text-secondary">
                       {e.name.split(/\s+/).map((w) => w[0]).slice(0, 2).join("")}
                     </span>
                     <span className="flex min-w-0 flex-1 flex-col">

@@ -14,6 +14,7 @@
   --avatar-7: #8A4B62;
   --avatar-8: #343238;
   --ink: #343238;
+  --heading: var(--brand-blue); /* Screen titles and people's names (site/). */
   --ink-strong-blue: #343238;
   --text-secondary: #68636A;
   --text-muted: #68636A;
@@ -106,6 +107,10 @@
   --text-fine: 400 12px/1.5 var(--font-sans); /* Fine print under a control or a name. */
   --text-meta: 500 12px/1.4 var(--font-sans); /* Time and delivery ticks inside a chat bubble, last-message time in the chat list. */
   --text-tag: 500 12px/1.4 var(--font-sans); /* Small pill tags ('Required', 'Optional', 'Fastest'). */
+}
+/* Headings are petrol; a text-* utility on the element still wins. */
+.display, .h1, .h2, .h3, .hero {
+  color: var(--heading);
 }
 .display {
   font: var(--text-display);

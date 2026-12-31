@@ -50,12 +50,12 @@ export function ExpertDashboard({ expert, verified }: {
               {expert.identity?.avatar_url ? (
                 // eslint-disable-next-line @next/next/no-img-element -- a Google photo URL
                 <img src={expert.identity.avatar_url} alt="" width={64} height={64} referrerPolicy="no-referrer"
-                     className="size-16 shrink-0 rounded-full object-cover ring-4 ring-surface-subtle" />
+                     className="size-16 shrink-0 wi-avatar object-cover ring-4 ring-surface-subtle" />
               ) : (
-                <span className="h2 flex size-16 shrink-0 items-center justify-center rounded-full bg-ink text-surface-card ring-4 ring-surface-subtle">{initials}</span>
+                <span className="h2 flex size-16 shrink-0 items-center justify-center wi-avatar bg-ink text-surface-card ring-4 ring-surface-subtle">{initials}</span>
               )}
               <div className="flex min-w-0 flex-col gap-1">
-                <h1 className="h2 m-0 truncate text-ink">{name}</h1>
+                <h1 className="h2 m-0 truncate">{name}</h1>
                 {expert.profile?.headline && <p className="caption m-0 line-clamp-2 text-text-secondary">{expert.profile.headline}</p>}
                 <div className="mt-1 flex flex-wrap gap-1.5">
                   {verified && <Pill tone="success"><CheckIcon size={12} />Verified by Wi</Pill>}

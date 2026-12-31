@@ -356,7 +356,7 @@ export default function WiChat() {
       <div
         key={m.key}
         ref={pin ? pinRef : undefined}
-        className="body max-w-[80%] self-end whitespace-pre-wrap break-words rounded-xl bg-surface-subtle px-3.5 py-2.5 text-ink"
+        className="body max-w-[80%] self-end whitespace-pre-wrap break-words wi-msg-own px-3.5 py-2.5"
       >
         {m.text}
       </div>
@@ -451,13 +451,13 @@ export default function WiChat() {
             <div className="flex max-w-[640px] flex-col items-center gap-3.5 text-center">
               {guest ? (
                 <>
-                  <h1 className="hero m-0 text-ink">Better decisions, together.</h1>
+                  <h1 className="hero m-0">Better decisions, together.</h1>
                   <p className="body m-0 text-text-secondary">
                     Get the best of AI and human expertise, from people you know to trusted experts.
                   </p>
                 </>
               ) : (
-                <h1 className="display m-0 text-ink">
+                <h1 className="display m-0">
                   What&apos;s on your mind{name ? `, ${name.split(" ")[0]}` : ""}?
                 </h1>
               )}
@@ -715,7 +715,7 @@ function ExpertMatch({ card, member, question }: { card: ExpertCard; member: boo
     <div className="flex max-w-[560px] flex-col gap-3 rounded-xl border border-border-subtle bg-surface-card px-4 pb-3.5 pt-4">
       <span className="tag font-semibold text-brand-blue">Best match</span>
       <div className="flex items-center gap-3">
-        <span className="label flex size-10 shrink-0 items-center justify-center rounded-pill bg-surface-sunk text-text-secondary">
+        <span className="label flex size-10 shrink-0 items-center justify-center wi-avatar bg-surface-sunk text-text-secondary">
           {card.initials}
         </span>
         <div className="flex min-w-0 flex-col">

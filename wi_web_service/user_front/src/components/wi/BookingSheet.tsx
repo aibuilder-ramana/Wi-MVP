@@ -127,7 +127,7 @@ export function BookingSheet({ expertId, suggestionId, firstName, headline, ques
             <span className="flex size-11 items-center justify-center rounded-full bg-success-tint text-success">
               <CheckIcon size={22} />
             </span>
-            <h2 id="wi-book-title" className="h2 m-0 text-ink">Booked with {first}</h2>
+            <h2 id="wi-book-title" className="h2 m-0">Booked with {first}</h2>
             <p className="body m-0 text-ink">{timeLabel(booked.starts_at)} · {booked.duration_minutes} min, on video</p>
             <p className="caption m-0 text-text-secondary">{first} has your note. The invite and a reminder come to you on WhatsApp.</p>
             <div className="mt-2 flex w-full gap-2">
@@ -144,7 +144,7 @@ export function BookingSheet({ expertId, suggestionId, firstName, headline, ques
         ) : (
           <>
             <div className="flex flex-col gap-1 pr-8">
-              <h2 id="wi-book-title" className="h2 m-0 text-ink">Book a consultation with {first}</h2>
+              <h2 id="wi-book-title" className="h2 m-0">Book a consultation with {first}</h2>
               {headline && <p className="caption m-0 text-text-secondary">{headline}</p>}
             </div>
 

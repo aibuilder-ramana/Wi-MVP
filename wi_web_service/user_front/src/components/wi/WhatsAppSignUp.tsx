@@ -253,7 +253,7 @@ export function SignUpDialog() {
         <div className="flex flex-col items-center gap-3 text-center">
           <Logo size={36} />
           <div className="flex flex-col gap-1">
-            <h2 id="wi-signup-title" className="h2 m-0 text-ink">
+            <h2 id="wi-signup-title" className="h2 m-0">
               {asking ? `Send your question to ${asking.name}` : "Continue to Wi"}
             </h2>
             <p className="caption m-0 text-text-secondary">

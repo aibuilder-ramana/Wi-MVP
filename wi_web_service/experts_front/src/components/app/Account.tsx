@@ -16,13 +16,13 @@ export function PersonAvatar({ person, size = 28, className }: { person: Account
   if (person?.avatar_url) {
     // eslint-disable-next-line @next/next/no-img-element -- a Google photo URL, not a local asset
     return <img src={person.avatar_url} alt="" width={size} height={size} referrerPolicy="no-referrer"
-                className={cn("shrink-0 rounded-pill object-cover", className)} style={{ width: size, height: size }} />;
+                className={cn("shrink-0 wi-avatar object-cover", className)} style={{ width: size, height: size }} />;
   }
   const seed = person?.avatar_seed ?? "0";
   const colour = AVATAR_COLOURS[[...seed].reduce((n, c) => n + c.charCodeAt(0), 0) % AVATAR_COLOURS.length];
   const initials = (person?.name ?? "").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase()).join("");
   return (
-    <span aria-hidden="true" className={cn("inline-flex shrink-0 items-center justify-center rounded-pill font-semibold text-white", className)}
+    <span aria-hidden="true" className={cn("inline-flex shrink-0 items-center justify-center wi-avatar font-semibold text-white", className)}
           style={{ width: size, height: size, background: colour, fontSize: Math.round(size * 0.4) }}>
       {initials || <UserIcon size={Math.round(size / 2)} />}
     </span>

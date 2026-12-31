@@ -106,7 +106,7 @@ function ExpertArea({ chats }: { chats: boolean }) {
       footer={footerFor(expert, verified, todo.length > 0, v2)}
     >
       <div className="flex flex-col items-start gap-2">
-        <h1 className="h1 m-0 text-ink">{name}</h1>
+        <h1 className="h1 m-0">{name}</h1>
         {expert.profile && <p className="body m-0 text-text-secondary">{expert.profile.headline}</p>}
         {verified && (
           <div className="flex flex-wrap items-center gap-2">
@@ -123,13 +123,13 @@ function ExpertArea({ chats }: { chats: boolean }) {
 
       {!v2 && (
         <section className="flex flex-col gap-3">
-          <h2 className="h3 m-0 text-ink">Your setup</h2>
+          <h2 className="h3 m-0">Your setup</h2>
           <SetupSteps label="Your setup" steps={ladder(expert, verified, pending)} />
         </section>
       )}
 
       <section className="flex flex-col gap-3">
-        <h2 className="h3 m-0 text-ink">Your work</h2>
+        <h2 className="h3 m-0">Your work</h2>
         <p className="caption m-0 text-text-secondary">
           {v2 ? "How Wi describes what you do." : "How Wi describes what you do. Some kinds of work need a registration Wi checks."}
         </p>

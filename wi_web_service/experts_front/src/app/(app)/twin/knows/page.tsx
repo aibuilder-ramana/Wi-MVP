@@ -133,7 +133,7 @@ export default function WhatItKnows() {
           </p>
 
           <section className="flex flex-col gap-3">
-            <h2 className="h2 m-0 text-ink">Your teaching</h2>
+            <h2 className="h2 m-0">Your teaching</h2>
             {knowledge.rules.length === 0 && knowledge.examples.length === 0 ? (
               <p className="caption m-0 text-text-muted">Nothing yet. Pick and confirm teaches it.</p>
             ) : (
@@ -160,7 +160,7 @@ export default function WhatItKnows() {
           </section>
 
           <section className="flex flex-col gap-3">
-            <h2 className="h2 m-0 text-ink">Your sources</h2>
+            <h2 className="h2 m-0">Your sources</h2>
             {sources.length === 0 && (
               <p className="caption m-0 text-text-muted">No sources yet. Add one to teach your twin more.</p>
             )}
@@ -193,7 +193,7 @@ export default function WhatItKnows() {
           </section>
 
           <section className="flex flex-col gap-3">
-            <h2 className="h2 m-0 text-ink">Your profile</h2>
+            <h2 className="h2 m-0">Your profile</h2>
             <div className="flex flex-col gap-1 rounded-xl border border-border-subtle bg-surface-card p-3.5">
               <p className="label m-0 text-ink">{headline || "Your expert profile"}</p>
               {about && <p className="body m-0 text-text-secondary">{about}</p>}

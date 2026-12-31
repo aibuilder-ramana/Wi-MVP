@@ -166,7 +166,7 @@ export function StepFrame({ step, icon, title, lead, children, footer }: {
               {icon}
             </span>
           )}
-          <h1 className="h1 m-0 text-ink">{title}</h1>
+          <h1 className="h1 m-0">{title}</h1>
           {lead && <p className="body m-0 text-text-secondary">{lead}</p>}
         </div>
         {children && <div className="flex flex-col gap-4">{children}</div>}
@@ -218,7 +218,7 @@ function StepRail({ at }: { at: number }) {
     <aside className="hidden lg:sticky lg:top-10 lg:flex lg:flex-col lg:gap-6">
       <div className="flex flex-col gap-1">
         <p className="label m-0 text-text-muted">Become an expert</p>
-        <p className="h2 m-0 text-ink">
+        <p className="h2 m-0">
           Step {at + 1} of {STEPS.length}
         </p>
       </div>
@@ -383,7 +383,7 @@ function LinkedInStep({ expert, onDone }: { expert: Expert; onDone: (e: Expert) 
                    : "We look for your name and city on LinkedIn's public profiles. You confirm before anything is used."}>
         <Card>
           <div className="flex items-center gap-3">
-            <span className="size-11 animate-pulse rounded-full bg-surface-subtle" />
+            <span className="size-11 animate-pulse wi-avatar bg-surface-subtle" />
             <span className="flex flex-1 flex-col gap-1.5">
               <span className="h-3 w-32 animate-pulse rounded bg-surface-subtle" />
               <span className="h-2.5 w-48 animate-pulse rounded bg-surface-subtle" />
@@ -588,7 +588,7 @@ function IdentityStep({ expert, onDone }: { expert: Expert; onDone: (e: Expert) 
             <Avatar url={expert.identity?.avatar_url ?? null} initials={initials} />
             <div className="flex min-w-0 flex-col gap-1">
               <span className="caption text-text-secondary">Nice to meet you,</span>
-              <span className="h2 truncate text-ink">{name || "there"}</span>
+              <span className="h2 truncate">{name || "there"}</span>
               <span className="caption flex items-center gap-1.5 text-text-secondary">
                 <MapPinIcon size={14} />
                 {city ? <>{city}{detected && <span className="tag rounded-pill bg-surface-subtle px-2 py-0.5">Auto-detected</span>}</>
@@ -1071,10 +1071,10 @@ function Area({ label, value, onChange, rows }: { label: string; value: string; 
 function Avatar({ url, initials }: { url: string | null; initials: string }) {
   if (url) {
     // eslint-disable-next-line @next/next/no-img-element -- a Google photo URL
-    return <img src={url} alt="" width={72} height={72} referrerPolicy="no-referrer" className="size-[72px] shrink-0 rounded-full object-cover ring-4 ring-surface-subtle" />;
+    return <img src={url} alt="" width={72} height={72} referrerPolicy="no-referrer" className="size-[72px] shrink-0 wi-avatar object-cover ring-4 ring-surface-subtle" />;
   }
   return (
-    <span aria-hidden="true" className="h1 flex size-[72px] shrink-0 items-center justify-center rounded-full bg-ink text-surface-card ring-4 ring-surface-subtle">
+    <span aria-hidden="true" className="h1 flex size-[72px] shrink-0 items-center justify-center wi-avatar bg-ink text-surface-card ring-4 ring-surface-subtle">
       {initials}
     </span>
   );

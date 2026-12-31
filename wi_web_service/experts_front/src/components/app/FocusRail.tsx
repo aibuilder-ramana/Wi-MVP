@@ -14,7 +14,7 @@ export function FocusRail() {
         <span className="tag rounded-pill bg-surface-card px-2 py-0.5 text-text-secondary ring-1 ring-border-subtle">Experts</span>
       </div>
       <div className="flex flex-1 flex-col justify-center gap-8 py-10">
-        <h2 className="h1 m-0 max-w-[360px] text-ink">
+        <h2 className="h1 m-0 max-w-[360px]">
           Share what you know with people who need it.
         </h2>
         <ul className="m-0 flex list-none flex-col gap-5 p-0">

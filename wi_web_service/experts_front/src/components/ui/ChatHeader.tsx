@@ -72,7 +72,7 @@ export function ChatHeader(props: ChatHeaderProps) {
       </button>
       <Avatar name={name} src={avatarSrc} logo={variant === "wi"} size="md" />
       <div className="ml-2 flex min-w-0 flex-1 flex-col">
-        <h1 className="header-title m-0 truncate text-ink">{name}</h1>
+        <h1 className="header-title wi-name m-0 truncate">{name}</h1>
         <p aria-live="polite" className={typing ? "caption m-0 truncate text-brand-blue" : "caption m-0 truncate text-text-secondary"}>
           {line}
         </p>
@@ -94,7 +94,7 @@ export function ChatHeaderSkeleton({ onBack, backLabel = "Back to chats" }: { on
       >
         <ArrowLeftIcon size={24} />
       </button>
-      <span aria-hidden="true" className="size-11 shrink-0 animate-pulse rounded-full bg-border-subtle" />
+      <span aria-hidden="true" className="size-11 shrink-0 animate-pulse wi-avatar bg-border-subtle" />
       <span aria-hidden="true" className="ml-2 flex flex-1 flex-col gap-2">
         <span className="h-3.5 w-2/5 animate-pulse rounded-pill bg-border-subtle" />
         <span className="h-3 w-3/5 animate-pulse rounded-pill bg-border-subtle" />

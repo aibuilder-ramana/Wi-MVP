@@ -27,7 +27,7 @@ export function NudgeCard({
         <IconTile>{icon}</IconTile>
         <p className="label m-0 flex-1 text-ink">{title}</p>
       </div>
-      {amount && <p className="h1 m-0 text-ink">{amount}</p>}
+      {amount && <p className="h1 m-0">{amount}</p>}
       <p className="body m-0 text-text-secondary">{children}</p>
       {note && <p className="caption m-0 text-text-muted">{note}</p>}
     </section>

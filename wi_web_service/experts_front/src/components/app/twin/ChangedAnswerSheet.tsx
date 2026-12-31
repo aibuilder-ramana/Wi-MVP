@@ -24,7 +24,7 @@ export function ChangedAnswerSheet({
   return (
     <Sheet open onClose={onClose} title="Did your twin change its answer?">
       <div className="flex flex-col gap-4">
-        <h3 className="h3 m-0 text-ink">{run.question}</h3>
+        <h3 className="h3 m-0">{run.question}</h3>
         <InfoCard title="Before, you approved">{run.approved_answer}</InfoCard>
         <InfoCard title="Now it answers">{run.answer}</InfoCard>
         <p className="caption m-0 text-text-secondary">

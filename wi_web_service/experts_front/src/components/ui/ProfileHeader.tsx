@@ -23,7 +23,7 @@ export function ProfileHeader({
     <div className="flex items-center gap-4">
       <Avatar name={name} src={avatarSrc} size="lg" />
       <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <h1 className="h2 m-0 text-ink">{name}</h1>
+        <h1 className="h2 m-0">{name}</h1>
         {verified && (
           <div>
             <Badge variant="verified">Verified by Wi</Badge>
@@ -40,7 +40,7 @@ export function ProfileHeader({
 export function ProfileSection({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section className="flex flex-col gap-3">
-      <h2 className="h3 m-0 text-ink">{title}</h2>
+      <h2 className="h3 m-0">{title}</h2>
       {children}
     </section>
   );

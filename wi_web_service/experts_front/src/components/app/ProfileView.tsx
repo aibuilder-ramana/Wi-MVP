@@ -51,7 +51,7 @@ export function ProfileView({ data }: { data: PublicExpert }) {
           <Avatar url={profile.avatar.url} initials={profile.avatar.initials} />
         </div>
         <div className="flex min-w-0 flex-1 flex-col gap-2">
-          <h1 className="h1 m-0 text-ink">{profile.name}</h1>
+          <h1 className="h1 m-0">{profile.name}</h1>
           {profile.headline && <p className="body m-0 text-text-secondary">{profile.headline}</p>}
           <ul className="caption m-0 mt-1 flex list-none flex-wrap items-center gap-x-4 gap-y-1.5 p-0 text-text-secondary">
             {profile.verified && (
@@ -205,9 +205,9 @@ export function ProfileView({ data }: { data: PublicExpert }) {
 function Avatar({ url, initials }: { url: string | null; initials: string }) {
   return url ? (
     // eslint-disable-next-line @next/next/no-img-element -- the expert's photo URL
-    <img src={url} alt="" width={88} height={88} referrerPolicy="no-referrer" className="size-[88px] shrink-0 rounded-full object-cover" />
+    <img src={url} alt="" width={88} height={88} referrerPolicy="no-referrer" className="size-[88px] shrink-0 wi-avatar object-cover" />
   ) : (
-    <span aria-hidden="true" className="h1 flex size-[88px] shrink-0 items-center justify-center rounded-full bg-surface-sunk text-text-secondary">
+    <span aria-hidden="true" className="h1 flex size-[88px] shrink-0 items-center justify-center wi-avatar bg-surface-sunk text-text-secondary">
       {initials}
     </span>
   );
