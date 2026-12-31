@@ -418,7 +418,7 @@ export default function WiChat() {
             ))}
           </div>
         )}
-        {m.creditError && <a className="text-sm underline" href="/usage">View usage</a>}
+        {m.creditError && <a className="text-sm underline" href="/settings/usage">View usage</a>}
         <CreditLine receipt={m.credits} />
         {m.expert && <ExpertMatch card={m.expert} member={member} question={questionBefore(m.key)} />}
         {m.noExpert && !m.expert && (

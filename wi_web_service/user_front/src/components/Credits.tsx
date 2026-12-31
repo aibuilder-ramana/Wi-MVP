@@ -62,14 +62,14 @@ export function CreditBalance() {
   return (
     <>
       {balance && (
-        <a href="/usage" aria-label={balance + " Wi Credits left. View usage"}
+        <a href="/settings/usage" aria-label={balance + " Wi Credits left. View usage"}
            className="shrink-0 whitespace-nowrap rounded-full bg-surface-subtle px-2 py-1.5 text-xs font-medium tabular-nums text-ink no-underline hover:underline">
           ◈ {balance}<span className="hidden sm:inline"> credits</span>
         </a>
       )}
       {notice && (
         <div role="status" className="fixed inset-x-3 top-16 z-50 mx-auto flex max-w-md items-start gap-3 rounded-xl border border-border-subtle bg-surface-card p-4 text-sm font-normal text-ink shadow-lg">
-          <div className="flex-1">{notice} <a href="/usage" className="underline">View usage</a></div>
+          <div className="flex-1">{notice} <a href="/settings/usage" className="underline">View usage</a></div>
           <button type="button" aria-label="Dismiss" onClick={() => setNotice("")}>✕</button>
         </div>
       )}

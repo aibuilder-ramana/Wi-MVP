@@ -15,7 +15,7 @@ from wi_web_service import main
 from wi_web_service.fronts import user_app as user_front
 
 PAGES = {"/": "HOME", "/circle": "CIRCLE", "/connectors": "CONNECTORS", "/channels": "CHANNELS", "/settings": "SETTINGS",
-         "/expert-chat": "EXPERTCHAT"}
+         "/settings/usage": "USAGE", "/expert-chat": "EXPERTCHAT"}
 
 
 def _page(text: str) -> str:
@@ -27,6 +27,8 @@ def build(tmp_path: Path, monkeypatch):
     for name, text in {"index": "HOME", "circle": "CIRCLE", "connectors": "CONNECTORS", "channels": "CHANNELS",
                        "settings": "SETTINGS", "expert-chat": "EXPERTCHAT", "404": "NOTFOUND"}.items():
         (tmp_path / f"{name}.html").write_text(_page(text))
+    (tmp_path / "settings").mkdir()
+    (tmp_path / "settings" / "usage.html").write_text(_page("USAGE"))
     (tmp_path / "circle.txt").write_text("rsc payload")
     (tmp_path / "circle").mkdir()
     (tmp_path / "circle" / "__next._tree.txt").write_text("tree")
@@ -64,11 +66,19 @@ def test_a_signed_in_user_gets_the_new_app_pages(user, path, text):
     assert "nonce=" in response.text           # the strict CSP still hardens the page
 
 
+@pytest.mark.parametrize("who", ["user", "visitor"])
+def test_the_old_usage_page_moved_into_settings(who, request):
+    # Owner, 2026-12-31: usage lives under Settings now; old links still arrive.
+    response = request.getfixturevalue(who).get("/usage", follow_redirects=False)
+    assert response.status_code in (302, 303, 307) and response.headers["location"] == "/settings/usage"
+
+
 def test_the_old_workspace_sends_a_signed_in_user_home(user):
     assert user.get("/workspace", follow_redirects=False).headers["location"] == "/"
 
 
-@pytest.mark.parametrize("path", ["/circle", "/connectors", "/channels", "/settings", "/expert-chat", "/workspace"])
+@pytest.mark.parametrize("path", ["/circle", "/connectors", "/channels", "/settings", "/settings/usage", "/expert-chat",
+                                  "/workspace"])
 def test_a_visitor_is_sent_to_login(visitor, path):
     response = visitor.get(path, follow_redirects=False)
     assert response.status_code in (302, 303, 307) and response.headers["location"] == "/login"
