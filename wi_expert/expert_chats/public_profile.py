@@ -13,6 +13,7 @@ email, phone, documents, consents or the calendar itself. The open times come
 from the expert's availability and Wi's bookings (not Google's busy times, which
 need a live call); the booking in the chat confirms the real time.
 """
+import asyncio
 import logging
 import uuid
 from datetime import UTC, datetime
@@ -225,6 +226,8 @@ async def _qr(address: str, kind: str, download: bool) -> Response:
     }
     if download:
         headers["Content-Disposition"] = f'attachment; filename="{qr_code.file_name(handle, kind)}"'
+    # Drawing is plain CPU work (a PNG takes ~6-9 ms): off the event loop, after the
+    # session is closed. A failure is the app's generic 500, logged without details.
     if kind == "png":
-        return Response(content=qr_code.png(url), media_type="image/png", headers=headers)
-    return Response(content=qr_code.svg(url), media_type="image/svg+xml", headers=headers)
+        return Response(content=await asyncio.to_thread(qr_code.png, url), media_type="image/png", headers=headers)
+    return Response(content=await asyncio.to_thread(qr_code.svg, url), media_type="image/svg+xml", headers=headers)
