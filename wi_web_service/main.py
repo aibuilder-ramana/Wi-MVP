@@ -12,6 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from llm_gateway.api_docs import api_docs_kwargs
 from llm_gateway.build_info import build_commit
 from llm_gateway.observability import init_error_tracking
+from llm_gateway.pricing import validate as validate_credit_settings
 from llm_gateway.telemetry import init_telemetry, instrument_app
 from wi_common.db.schema_guard import ensure_code_matches_database
 from wi_common.security.service_auth import install_http_hardening
@@ -59,6 +60,7 @@ if get_settings().mcp.enabled:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    validate_credit_settings()
     await ensure_code_matches_database("wi-web-service")
     try:
         async with AsyncExitStack() as stack:

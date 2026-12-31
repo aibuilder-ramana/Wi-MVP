@@ -4,7 +4,7 @@ string ainvoke_agent used to return, so a tool (manage_reminders) can control
 the exact text AND the buttons - a message with buttons is sent whole,
 never split into chunks like long text is.
 """
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import List
 
 from wi_meta import ReplyButton
@@ -27,6 +27,7 @@ class AgentReply:
     # The complete question get_answer answered (what they asked plus their
     # clarifying answers): what an expert is matched on and first told.
     question: str = ""
+    billable: bool = True
 
     @classmethod
     def from_text(cls, text: str) -> "AgentReply":
@@ -45,8 +46,8 @@ class AgentReply:
         *earlier, last = self.messages
         joined = f"{last.text}\n\n{note}"
         if last.buttons or len(joined) > _MAX_TEXT_CHARS:
-            return AgentReply([*self.messages, OutboundMessage(note)])
-        return AgentReply([*earlier, OutboundMessage(joined)])
+            return replace(self, messages=[*self.messages, OutboundMessage(note)])
+        return replace(self, messages=[*earlier, OutboundMessage(joined)])
 
     @property
     def text(self) -> str:

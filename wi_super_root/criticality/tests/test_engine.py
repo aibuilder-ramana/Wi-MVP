@@ -102,3 +102,18 @@ async def test_logs_never_hold_the_prompt_only_a_keyed_hash(caplog):
     assert logged and not any(secret in line or "quokka" in line for line in logged)
     hashes = [record.prompt_hash for record in caplog.records if hasattr(record, "prompt_hash")]
     assert len(hashes) == 2 and hashes[0] != hashes[1]
+
+
+async def test_budget_refusal_does_not_trip_breaker(monkeypatch):
+    from llm_gateway import budget
+
+    breaker = CircuitBreaker(1, 60)
+    engine = _engine(FakeProvider(0.2), breaker)
+
+    def refuse():
+        raise budget.TaskLimitReached("limited")
+
+    monkeypatch.setattr(budget, "ensure_within_budget", refuse)
+    with pytest.raises(budget.TaskLimitReached):
+        await engine.classify(_request())
+    assert not breaker.is_open

@@ -7,6 +7,9 @@ import logging
 import time
 from dataclasses import dataclass, field
 
+from llm_gateway import budget, credits
+from llm_gateway.usage import Feature, LLMUsage
+
 from . import telemetry
 from .breaker import CircuitBreaker
 from .bundle import Bundle
@@ -41,6 +44,8 @@ class Engine:
         started = time.monotonic()
         try:
             result = await self._ask(request)
+        except budget.LLMBudgetExceeded:
+            raise
         except Exception:
             logger.error("classification failed", exc_info=True, extra={"request_id": str(request.request_id)})
             result = _Result("provider_error")
@@ -85,10 +90,16 @@ class Engine:
 
     async def _call(self, state: dict[str, object], questions: dict[str, object]) -> _Result:
         try:
+            await asyncio.to_thread(budget.ensure_within_budget)
             async with asyncio.timeout(self._timeout):
                 answer = await self._provider.ask(self.bundle.model, state, questions)
+            payer = credits.current()
+            await asyncio.to_thread(budget.record_usage, answer.model or self.bundle.model, answer.input_tokens,
+                                    usage=LLMUsage(Feature.CRITICALITY, payer.payer if payer else None))
             telemetry.input_tokens.add(answer.input_tokens, {"model": self.bundle.model})
             score = combine(self.bundle.scoring, answer.signals)
+        except budget.LLMBudgetExceeded:
+            raise
         except (TimeoutError, ProviderTimeout):
             return _Result("timeout")
         except (InvalidOutput, KeyError):

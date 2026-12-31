@@ -13,6 +13,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel
 
 from llm_gateway.observability import init_error_tracking
+from llm_gateway.pricing import validate as validate_credit_settings
 from llm_gateway.telemetry import init_telemetry, instrument_app
 
 from .api_docs import api_docs_kwargs
@@ -34,6 +35,7 @@ logger = logging.getLogger("llm_gateway")
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    validate_credit_settings()
     yield
 
 

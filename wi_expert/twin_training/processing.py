@@ -15,7 +15,9 @@ from pydantic import BaseModel
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from llm_gateway.credits import charged_to
 from llm_gateway.usage import Feature
+from wi_common import credits
 from wi_common.db.models import Expert, TwinChunk, TwinLearned, TwinSource
 from wi_common.db.session import db_manager
 from wi_expert.config import get_settings
@@ -103,6 +105,7 @@ async def _read(source: TwinSource, *, text: str | None, title: str | None) -> t
 
 
 async def process(source_id: uuid.UUID, *, text: str | None = None, title: str | None = None) -> None:
+    request = None
     try:
         async with db_manager.session() as session:
             source = await session.get(TwinSource, source_id)
@@ -117,12 +120,15 @@ async def process(source_id: uuid.UUID, *, text: str | None = None, title: str |
             if expert is None:
                 return
             expert_user_id = expert.user_id
-        page_title, source_text, _ = await _read(source_snapshot, text=text, title=title)
-        points = await extract.points(source_text, expert_user_id=expert_user_id,
-                                      live=get_settings().app.expert_twin_live(),
-                                      feature=Feature.EXPERT_TWIN_SOURCES)
-        chunks = extract.chunks(source_text)
-        vectors = await llm.embed_many(chunks, expert_user_id, feature=Feature.EXPERT_TWIN_SOURCES)
+        request = await credits.start(expert_user_id, "expert")
+        with charged_to(request):
+            page_title, source_text, _ = await _read(source_snapshot, text=text, title=title)
+            points = await extract.points(source_text, expert_user_id=expert_user_id,
+                                          live=get_settings().app.expert_twin_live(),
+                                          feature=Feature.EXPERT_TWIN_SOURCES)
+            chunks = extract.chunks(source_text)
+            vectors = await llm.embed_many(chunks, expert_user_id, feature=Feature.EXPERT_TWIN_SOURCES)
+        credits.check_refusal(request)
         embedded: list[tuple[int, str, list[float]]] = []
         for position, (chunk, vector) in enumerate(zip(chunks, vectors, strict=True)):
             # A failed batch leaves None for its positions; the other chunks and
@@ -145,12 +151,14 @@ async def process(source_id: uuid.UUID, *, text: str | None = None, title: str |
             source.status, source.error = "review", None
             source.fetched_at = datetime.now(UTC)
             source.content_hash = extract.content_hash(source_text)
+            if request and (points or embedded):
+                await credits.save_charge(session, request)
         await events.safely("twin source ready",
                             events.publish([expert_user_id], "twin_source",
                                            SourceEvent(source_id=str(source_id), status="review")),
                             source_id=str(source_id))
     except Exception as error:  # noqa: BLE001 - the API wants a stable error code, never the content
-        code = _code(error)
+        code = request.refusal if request and request.refusal else _code(error)
         logger.warning("twin training: source failed",
                        extra={"source_id": str(source_id), "code": code, "error": type(error).__name__})
         await _fail(source_id, code)

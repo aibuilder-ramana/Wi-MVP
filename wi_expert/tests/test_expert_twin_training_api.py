@@ -293,3 +293,29 @@ def test_delete_everything_leaves_only_the_profile(live_db, client, training_on)
     assert knowledge["rules"] == [] and knowledge["examples"] == [] and knowledge["sources"] == []
     assert knowledge["count"] == 0 and knowledge["profile"]["profile"]
     assert live_db.get(Expert, expert.id).profile
+
+
+@requires_db
+def test_training_checks_expert_credits_before_generation(live_db, client, training_on, monkeypatch):
+    from llm_gateway import credits
+    from wi_common.db.models import CreditTransaction, CreditWallet
+
+    monkeypatch.setenv("CREDITS_MODE", "on")
+    monkeypatch.setenv("CREDITS_WELCOME", "1")
+    monkeypatch.setenv("CREDITS_EXPERT_TOTAL", "2")
+    expert = _expert(live_db)
+    me = _sign(client, live_db.get(User, expert.user_id))
+    calls = []
+
+    async def generate(session, trained):
+        req = credits.current()
+        calls.append(req.payer)
+        session.add(CreditTransaction(user_id=trained.user_id, request_id=req.request_id, kind="call",
+                                      cost_usd="0.03", activity="ai"))
+        return [{"id": "1", "text": "Example question?"}]
+
+    monkeypatch.setattr(questions, "get_or_create", generate)
+    assert len(_questions(me)) == 1
+    assert live_db.get(CreditWallet, expert.user_id).balance == 0
+    assert me.get("/api/me/expert/twin/train/questions").status_code == 402
+    assert calls == [expert.user_id]

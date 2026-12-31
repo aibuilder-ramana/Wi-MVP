@@ -37,6 +37,7 @@ from langchain_core.messages import BaseMessage
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
+from wi_common import credits
 from wi_common.db.models import User
 from wi_common.db.session import db_manager
 from wi_super_root.agent.graph import append_to_thread
@@ -136,7 +137,12 @@ async def _move_rows(from_id: uuid.UUID, into_id: uuid.UUID) -> dict[str, int]:
     moved: dict[str, int] = {}
     async with db_manager.session() as session:
         keys = (await session.execute(_USER_FOREIGN_KEYS)).all()
+        credit_tables = {"credit_wallets", "credit_transactions"}
+        if any(table == "credit_wallets" for table, _ in keys):
+            await credits.merge_credit(session, from_id, into_id)
         for table, column in keys:
+            if table in credit_tables:
+                continue
             if table == "users":
                 # invited_by_id: people `from` invited now count as `into`'s (never `into` itself).
                 await session.execute(

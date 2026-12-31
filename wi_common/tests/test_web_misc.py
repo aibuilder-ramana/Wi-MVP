@@ -84,7 +84,7 @@ def test_usage_needs_a_session(client):  # noqa: F811
 @requires_db
 def test_usage_is_returned_when_signed_in(client, live_db):  # noqa: F811
     body = sign_in(client, live_db.user(phone_number="+918000000001").id).get("/api/usage").json()
-    assert {"month_total", "daily_spend", "today_activity"} <= set(body)
+    assert body == {"enabled": False, "can_buy": False}
 
 
 # --- sessions ---------------------------------------------------------------------------

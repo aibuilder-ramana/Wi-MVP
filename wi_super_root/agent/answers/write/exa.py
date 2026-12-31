@@ -13,6 +13,7 @@ nothing that identifies the user.
 import asyncio
 import logging
 from dataclasses import dataclass
+from decimal import Decimal
 from typing import Any
 
 import httpx
@@ -91,13 +92,13 @@ async def search(  # noqa: PLR0913 - keyword-only options
             async with httpx.AsyncClient() as own:
                 response = await own.post(EXA_SEARCH_URL, json=body, headers=headers, timeout=timeout)
         response.raise_for_status()
-        payload = response.json()
+        payload = response.json(parse_float=Decimal)
     except (httpx.HTTPError, ValueError) as exc:
         # The status code only: the response body could echo the query.
         status = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else None
         logger.warning("Exa search failed", extra={"status": status, "error": type(exc).__name__})
         raise ExaUnavailable("Exa search failed") from exc
     cost = (payload.get("costDollars") or {}).get("total")
-    if isinstance(cost, (int, float)):
-        await asyncio.to_thread(record_service_cost, "exa-search", float(cost), usage=usage)
+    if isinstance(cost, (int, float, Decimal)):
+        await asyncio.to_thread(record_service_cost, "exa-search", cost, usage=usage)
     return parse_results(payload)

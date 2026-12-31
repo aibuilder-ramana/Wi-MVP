@@ -10,6 +10,7 @@
 // (pick a length, pick one of the offered times, pay, booked). Payment is a
 // demo step until payments exist: the booking itself is the real (simulated)
 // consultation, so nothing is charged.
+import { CreditLine } from "@/components/Credits";
 import { clearDraft, readDraft } from "@/lib/expertDraft";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -192,6 +193,7 @@ function ExpertChat({ chatId, expert = "", book }: {
   const refresh = useCallback(async (id: string) => {
     const detail = await getChat(id);
     setMessages(detail.messages);
+    if (detail.messages.at(-1)?.meta.credits) window.dispatchEvent(new Event("wi:credits"));
     setAnswering(detail.twin);
     const last = detail.messages[detail.messages.length - 1];
     if (last && last.seq > readSeq.current && document.visibilityState === "visible") {
@@ -601,6 +603,7 @@ function MessageRow({ message: m, first, asking, onBook, onPick }: {
       ) : (
         m.body && <ChatMarkdown text={m.body} className="answer text-ink" />
       )}
+      <CreditLine receipt={m.meta.credits} />
       {m.sender === "twin" && m.meta.offer_one_to_one && onBook && (
         <button type="button" onClick={onBook} className={cn(buttonPrimary, "mt-1 self-start rounded-pill")}>
           Book a consultation

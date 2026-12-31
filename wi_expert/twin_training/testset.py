@@ -26,6 +26,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from llm_gateway.clients import acomplete
+from llm_gateway.credits import platform_paid
 from wi_common.db.models import Expert, TwinExample, TwinTestRun
 from wi_common.db.session import db_manager
 from wi_expert.config import get_settings
@@ -67,7 +68,9 @@ def spawn(expert_id: uuid.UUID) -> None:
     """Run the test set in the background; the request never waits for it."""
     if not get_settings().app.expert_twin_training_enabled:
         return
-    task = asyncio.create_task(run(expert_id))
+    # Regression checks after an edit are internal background work.
+    with platform_paid():
+        task = asyncio.create_task(run(expert_id))
     TASKS.add(task)
     task.add_done_callback(_finished)
 

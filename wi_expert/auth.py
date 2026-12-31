@@ -8,10 +8,12 @@ account is refused as it is on the web. Revoked sessions are the gate's check:
 it never forwards a request for one.
 """
 import uuid
+from collections.abc import AsyncIterator
 
 from fastapi import Depends, HTTPException, Request
 from sqlalchemy import select
 
+from wi_common import credits
 from wi_common.db.models import User
 from wi_common.db.session import db_manager
 from wi_common.security.gate import USER_ID_HEADER
@@ -55,3 +57,12 @@ async def get_current_user(request: Request) -> User:
 CurrentUser = Depends(get_current_user)
 
 __all__ = ["CurrentUser", "get_current_user", "get_signed_in_user_or_none"]
+
+
+async def training_user(user: User = CurrentUser) -> AsyncIterator[User]:
+    """Only explicit AI actions opt in. Exceptions skip the debit."""
+    async with credits.action(user.id):
+        yield user
+
+
+TrainingUser = Depends(training_user, scope="function")

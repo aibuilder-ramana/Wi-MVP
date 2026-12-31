@@ -4,6 +4,7 @@
 // same height as the user app's. On a tab screen the screen's name and ⋮ are put in
 // it (TopBarSlot, from ScreenHeader / ChatListHeader); the User | Expert switch is at
 // the right. Other pages (an editor, a sub-page with Back) keep their own header below.
+import { CreditBalance } from "@/components/Credits";
 import { Logo } from "@/components/ui/Logo";
 import { ViewSwitch } from "./ViewSwitch";
 
@@ -13,6 +14,7 @@ export function AppTopBar({ slotRef }: { slotRef: (el: HTMLElement | null) => vo
       {/* A wide screen has the Wi mark in the menu; a phone shows it here. */}
       <Logo size={26} alt="" className="shrink-0 lg:hidden" />
       <div ref={slotRef} className="flex min-w-0 flex-1 items-center gap-1" />
+      <CreditBalance />
       <ViewSwitch />
     </header>
   );

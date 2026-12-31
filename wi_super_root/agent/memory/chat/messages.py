@@ -21,6 +21,8 @@ from datetime import UTC, datetime
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
 
+from llm_gateway.credits import current
+
 SUMMARY_MESSAGE_ID = "wi-chat-summary"
 SUMMARY_PREFIX = "Summary of this conversation before the last {days} days (older messages are no longer kept):\n"
 _STAMP = re.compile(r"^wi(\d{13})-")
@@ -38,7 +40,9 @@ def stamped_time(message: BaseMessage) -> datetime | None:
 
 
 def user_message(content: str) -> HumanMessage:
-    return HumanMessage(content=content, id=stamped_id())
+    req = current()
+    metadata = {"wi_request": str(req.request_id)} if req and req.channel == "web" else {}
+    return HumanMessage(content=content, id=stamped_id(), response_metadata=metadata)
 
 
 def assistant_message(content: str) -> AIMessage:

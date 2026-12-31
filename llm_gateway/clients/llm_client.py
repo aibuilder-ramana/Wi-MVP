@@ -195,9 +195,8 @@ class AnthropicLLMClient(LLMClient):
                 messages=[{"role": "user", "content": user_prompt}],
                 **kwargs,
             )
-            usage = getattr(response, "usage", None)
-            if usage is not None:
-                budget.record_usage(self._model, usage.input_tokens, usage.output_tokens, usage=self._usage)
+            estimate = (len(system) + len(user_prompt)) // 4 + max_tokens
+            budget.record_provider(self._model, getattr(response, "usage", None), self._usage, estimate)
         return "".join(block.text for block in response.content if block.type == "text")
 
     async def acomplete(
@@ -220,11 +219,8 @@ class AnthropicLLMClient(LLMClient):
                 messages=[{"role": "user", "content": user_prompt}],
                 **kwargs,
             )
-            usage = getattr(response, "usage", None)
-            if usage is not None:
-                await asyncio.to_thread(
-                    budget.record_usage, self._model, usage.input_tokens, usage.output_tokens, usage=self._usage,
-                )
+            estimate = (len(system) + len(user_prompt)) // 4 + max_tokens
+            await asyncio.to_thread(budget.record_provider, self._model, getattr(response, "usage", None), self._usage, estimate)
         return "".join(block.text for block in response.content if block.type == "text")
 
 
@@ -299,12 +295,8 @@ class OpenAIChatLLMClient(LLMClient):
                 ],
                 **kwargs,
             )
-            usage = getattr(response, "usage", None)
-            if usage is not None:
-                budget.record_usage(
-                    getattr(response, "model", "") or self._model, usage.prompt_tokens, usage.completion_tokens,
-                    usage=self._usage,
-                )
+            estimate = (len(system) + len(user_prompt)) // 4 + max_tokens
+            budget.record_provider(getattr(response, "model", "") or self._model, getattr(response, "usage", None), self._usage, estimate)
         return response.choices[0].message.content or ""
 
     async def acomplete(
@@ -333,12 +325,8 @@ class OpenAIChatLLMClient(LLMClient):
                     ],
                     **kwargs,
                 )
-                usage = getattr(response, "usage", None)
-                if usage is not None:
-                    await asyncio.to_thread(
-                        budget.record_usage, getattr(response, "model", "") or self._model,
-                        usage.prompt_tokens, usage.completion_tokens, usage=self._usage,
-                    )
+                estimate = (len(system) + len(user_prompt)) // 4 + max_tokens
+                await asyncio.to_thread(budget.record_provider, getattr(response, "model", "") or self._model, getattr(response, "usage", None), self._usage, estimate)
         return response.choices[0].message.content or ""
 
 
@@ -455,11 +443,7 @@ async def atranscribe(  # noqa: PLR0913 - the audio, its name and type, and the 
             response = await _sdk("openai", api_key, base_url or None, sync=False).audio.transcriptions.create(
                 model=model, file=(filename, audio, content_type),
             )
-            tokens = getattr(response, "usage", None)
-            if tokens is not None and getattr(tokens, "input_tokens", None) is not None:
-                await asyncio.to_thread(
-                    budget.record_usage, model, tokens.input_tokens, tokens.output_tokens or 0, usage=usage,
-                )
+            await asyncio.to_thread(budget.record_provider, model, getattr(response, "usage", None), usage, len(audio) // 100)
     return str(getattr(response, "text", "") or "").strip()
 
 # --- Zero data retention (ZDR) policy -------------------------------------

@@ -21,7 +21,7 @@ export type ExpertCard = {
 };
 /** no_expert: an important question no listed expert fits yet ("stay tuned"). */
 export type WiReplyMessage = { text: string; buttons: WiButton[]; expert?: ExpertCard; no_expert?: string };
-export type WiHistoryMessage = { role: "user" | "wi"; text: string; at: string | null; expert?: ExpertCard; no_expert?: string };
+export type WiHistoryMessage = { credits?: import("@/components/Credits").Receipt; role: "user" | "wi"; text: string; at: string | null; expert?: ExpertCard; no_expert?: string };
 export type WiWaitingItem = { ref: string; kind: string; title: string; text: string; buttons: WiButton[] };
 
 export type WiMe = {
@@ -91,12 +91,12 @@ export type WebChat = {
 export function sendToWi(
   text: string,
   conversation?: string | null,
-): Promise<{ messages: WiReplyMessage[]; free_left?: number; chat?: WebChat }> {
+): Promise<{ credits?: import("@/components/Credits").Receipt; messages: WiReplyMessage[]; free_left?: number; chat?: WebChat }> {
   return apiJson("/api/chat/messages", "POST", { text, conversation: conversation ?? null });
 }
 
 /** Back from connecting Google: the request that was waiting for it, run again (api/chat.py /replay). */
-export function replayAfterConnect(): Promise<{ messages: WiReplyMessage[]; replayed: boolean; question?: string; chat?: WebChat }> {
+export function replayAfterConnect(): Promise<{ credits?: import("@/components/Credits").Receipt; messages: WiReplyMessage[]; replayed: boolean; question?: string; chat?: WebChat }> {
   return apiJson("/api/chat/replay", "POST");
 }
 

@@ -5,6 +5,7 @@
 // tap on WhatsApp. Nothing written here goes out on WhatsApp. Text only for now (no photos or audio).
 // States: loading, empty (no messages yet: write the first one), no WhatsApp number (409: no conversation, the box
 // is off), error.
+import { CreditLine } from "@/components/Credits";
 import { useRouter } from "next/navigation";
 import { useCallback, useContext, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
@@ -31,6 +32,7 @@ const NOT_ANSWERED = "Wi couldn't answer just now. Please try again in a moment.
 const NO_WHATSAPP = "Wi talks with you through your WhatsApp number, and this account has none.";
 
 type Line = {
+  credits?: import("@/components/Credits").Receipt;
   key: number;
   role: "user" | "wi" | "error";
   text: string;
@@ -97,7 +99,7 @@ export function WiChat() {
 function WiConversation({ header, initial }: { header: ReactNode; initial: WiHistoryMessage[] }) {
   const router = useRouter();
   const [lines, setLines] = useState<Line[]>(() =>
-    initial.map((m) => ({ key: nextKey(), role: m.role, text: m.text, at: m.at })),
+    initial.map((m) => ({ key: nextKey(), role: m.role, text: m.text, credits: m.credits, at: m.at })),
   );
   const [sending, setSending] = useState(false);
   const sendingRef = useRef(false);
@@ -117,8 +119,12 @@ function WiConversation({ header, initial }: { header: ReactNode; initial: WiHis
     try {
       const reply = await sendToWi(text);
       const at = new Date().toISOString();
-      setLines((l) => [...l, ...reply.map((r) => ({ key: nextKey(), role: "wi" as const, text: r.text, at, buttons: r.buttons }))]);
+      setLines((l) => [...l, ...reply.map((r) => ({ key: nextKey(), role: "wi" as const, text: r.text, at, credits: r.credits, buttons: r.buttons }))]);
     } catch (error) {
+      if (error instanceof ApiError && (error.code === "credits_exhausted" || error.code === "credits_unavailable" || error.code === "task_limit" || error.code === "daily_budget")) {
+        setLines((l) => l.slice(0, -1));
+        return false;
+      }
       const message = error instanceof ApiError && error.status !== 409 ? error.message : NOT_ANSWERED;
       setLines((l) => [...l, { key: nextKey(), role: "error", text: message || NOT_ANSWERED, at: null }]);
     } finally {
@@ -137,7 +143,7 @@ function WiConversation({ header, initial }: { header: ReactNode; initial: WiHis
   return (
     <ChatScreen
       header={header}
-      composer={<Composer onSend={(text) => void send(text)} placeholder="Message Wi" disabled={sending} />}
+      composer={<Composer onSend={(text) => send(text)} placeholder="Message Wi" disabled={sending} />}
     >
       {empty ? (
         <Centered>
@@ -152,7 +158,8 @@ function WiConversation({ header, initial }: { header: ReactNode; initial: WiHis
               return (
                 <ChatBubble key={line.key} from="me" time={time}>
                   <span className="min-w-0 break-words whitespace-pre-wrap">{line.text}</span>
-                </ChatBubble>
+                  <CreditLine receipt={line.credits} />
+              </ChatBubble>
               );
             }
             const buttons = !line.used && line.buttons?.length ? line.buttons : null;

@@ -40,14 +40,16 @@ import logging
 import uuid
 from collections.abc import Sequence
 from datetime import UTC, datetime
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException
 from langchain_core.messages import BaseMessage, HumanMessage, ToolMessage
 from pydantic import BaseModel, Field
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from llm_gateway import credits as billing
+from wi_common import credits
 from wi_common.db.models import GoogleConnectionStatus, Problem, User
 from wi_common.db.session import db_manager
 from wi_common.google.permissions import confirmation
@@ -376,8 +378,11 @@ def _web_messages(reply: AgentReply) -> list[dict[str, object]]:
     return [{"text": m.text, "buttons": [dict(b) for b in m.buttons]} for m in reply.messages]
 
 
+CreditHeader = Annotated[uuid.UUID | None, Header(alias=billing.HEADER)]
+
+
 @router.post("/web/messages", response_model=dict)
-async def web_message(body: WebMessageRequest) -> dict[str, object]:
+async def web_message(body: WebMessageRequest, credit_id: CreditHeader = None) -> dict[str, object]:
     """A message typed (or a button tapped) on the website, in the user's one
     web chat (created with their first message; owner, 2026-12-29: one
     conversation that continues, no new chats). Answered by the agent in that
@@ -396,7 +401,9 @@ async def web_message(body: WebMessageRequest) -> dict[str, object]:
     else:
         chat_id = (await _own_web_chat(user.id, existing)).id
     logger.info("web message", extra={"user_id": str(user.id), "tap": open_items.parse_tap(text_) is not None})
-    reply = await answer_on_web(user, text_, chat_id)
+    req = billing.CreditRequest(user.id, "web", credit_id) if credit_id else None
+    with billing.charged_to(req):
+        reply = await answer_on_web(user, text_, chat_id)
     chat_info: dict[str, object] = {"id": str(chat_id)}
     async with db_manager.session() as session:
         found = await session.get(Problem, chat_id)
@@ -406,7 +413,8 @@ async def web_message(body: WebMessageRequest) -> dict[str, object]:
     # recommend_expert: get_answer decided "research" (after clarification): the web asks for an expert.
     # answer: Wi's words exactly as the history will show them (no test note): the expert
     # card is kept under that text, so it is still there after a reload.
-    return {"messages": _web_messages(reply), "chat": chat_info, "recommend_expert": reply.researched,
+    return {**({"credits_ok": reply.billable and not req.blocked} if req else {}),
+            "messages": _web_messages(reply), "chat": chat_info, "recommend_expert": reply.researched,
             "question": reply.question if reply.researched else "",
             "answer": await _last_answer(chat_id) if reply.researched else ""}
 
@@ -469,7 +477,7 @@ class WebReplayRequest(BaseModel):
 
 
 @router.post("/web/replay", response_model=dict)
-async def web_replay(body: WebReplayRequest) -> dict[str, object]:
+async def web_replay(body: WebReplayRequest, credit_id: CreditHeader = None) -> dict[str, object]:
     """Google just connected from the website: the request in this web chat
     that was waiting for it ("send gmail to ...") runs again, answered here
     like a typed message (owner, 2026-12-16: it was only replayed on
@@ -485,14 +493,17 @@ async def web_replay(body: WebReplayRequest) -> dict[str, object]:
     if not question:
         return {"messages": [], "replayed": False}
     logger.info("web replay after google connected", extra={"user_id": str(user.id)})
-    reply = await answer_on_web(user, replay_text(question), chat_id)
+    req = billing.CreditRequest(user.id, "web", credit_id) if credit_id else None
+    with billing.charged_to(req):
+        reply = await answer_on_web(user, replay_text(question), chat_id)
     chat_info: dict[str, object] = {"id": str(chat_id)}
     async with db_manager.session() as session:
         found = await session.get(Problem, chat_id)
         if found is not None:
             found.last_message_at = datetime.now(UTC)
             chat_info = _chat_out(found)
-    return {"messages": _web_messages(reply), "chat": chat_info, "replayed": True,
+    return {**({"credits_ok": reply.billable and not req.blocked} if req else {}),
+            "messages": _web_messages(reply), "chat": chat_info, "replayed": True,
             "question": question.removeprefix(REPLAY_NOTE).strip()}
 
 
@@ -552,10 +563,14 @@ async def web_history(user_id: uuid.UUID, chat: uuid.UUID | None = None) -> dict
     problem = await _own_web_chat(user_id, chat)
     found = memory_context.exchanges(await memory_context.load_thread(get_agent_graph(), threads.web_thread(chat)))
     shown = [e for e in found if not (e.role == "user" and open_items.parse_tap(e.text))]
+    shown = shown[-WEB_HISTORY_LIMIT:]
+    ids = {e.request_id: i for i, e in enumerate(shown) if e.request_id}
+    receipts = await credits.history(user_id, ids)
     # chat: which one this is (the page opened on "/" learns its id and name here).
     return {"chat": _chat_out(problem),
-            "messages": [{"role": e.role, "text": e.text, "at": e.at.isoformat() if e.at else None}
-                         for e in shown[-WEB_HISTORY_LIMIT:]]}
+            "messages": [{"role": e.role, "text": e.text, "at": e.at.isoformat() if e.at else None,
+                          **({"credits": receipts[i]} if i in receipts else {})}
+                         for i, e in enumerate(shown)]}
 
 
 @router.get("/web/waiting/{user_id}", response_model=dict)

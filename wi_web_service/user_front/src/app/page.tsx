@@ -4,6 +4,7 @@
 // A message is answered by the same agent; Wi's buttons send their id back, so
 // a tap here goes exactly to its item, as on WhatsApp. The history is read
 // once when the chat opens, never on a timer.
+import { CreditLine } from "@/components/Credits";
 import { PersonAvatar } from "@/components/wi/Account";
 import Link from "next/link";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
@@ -61,7 +62,7 @@ function writePending(text: string): void {
 
 type ChatMessage = WiChatMessage;
 
-type ServerMessage = { role: "user" | "wi"; text: string; expert?: ExpertCard; no_expert?: string };
+type ServerMessage = { credits?: ChatMessage["credits"]; role: "user" | "wi"; text: string; expert?: ExpertCard; no_expert?: string };
 
 const squash = (text: string) => text.replace(/\s+/g, " ").trim();
 const userCount = (xs: { role: string }[]) => xs.filter((x) => x.role === "user").length;
@@ -87,7 +88,7 @@ function mergeHistory(server: ServerMessage[], local: ChatMessage[]): ChatMessag
   const merged = older.map((m): ChatMessage => {
     const same = kept.get(`${m.role}:${squash(m.text)}`)?.shift();   // each shown message is used once
     return { key: same?.key ?? nextKey(), role: m.role, text: m.text, buttons: same?.buttons, used: same?.used,
-             expert: m.expert ?? same?.expert, noExpert: m.no_expert ?? same?.noExpert };
+             credits: m.credits ?? same?.credits, expert: m.expert ?? same?.expert, noExpert: m.no_expert ?? same?.noExpert };
   });
   return keepTurn ? [...merged, ...local.slice(localCut)] : merged;
 }
@@ -194,7 +195,9 @@ export default function WiChat() {
       setMessages((m) => [...m, { key: nextKey(), role: "user", text: shown }]);
       try {
         const reply = await sendToWi(text);
-        const next = [...messagesRef.current, ...reply.messages.map((r) => ({
+        if (reply.credits) window.dispatchEvent(new Event("wi:credits"));
+        const next = [...messagesRef.current, ...reply.messages.map((r, i) => ({
+          credits: i === reply.messages.length - 1 ? reply.credits : undefined,
           key: nextKey(), role: "wi" as const, text: r.text, buttons: r.buttons, expert: r.expert, noExpert: r.no_expert,
           // A clarification is one interactive form. Revealing its raw text
           // first made the choices appear to load later, even though the API
@@ -206,6 +209,12 @@ export default function WiChat() {
         if (reply.messages.some((r) => r.expert?.chat_id)) window.dispatchEvent(new Event(EXPERT_CHATS_CHANGED));
         if (typeof reply.free_left === "number") setFreeLeft(reply.free_left);
       } catch (error) {
+        if (error instanceof ApiError && (error.code === "credits_exhausted" || error.code === "credits_unavailable")) {
+          setDraft(shown);
+          setMessages((m) => [...m.slice(0, -1), { key: nextKey(), role: "wi", text: error.message, error: true, creditError: true }]);
+          window.dispatchEvent(new Event("wi:credits"));
+          return;
+        }
         if (error instanceof ApiError && error.code === "sign_in_required") {
           setMessages((m) => m.slice(0, -1));   // not sent: it stays in the box below
           setDraft(shown);
@@ -244,15 +253,21 @@ export default function WiChat() {
       pinOnNextRender();
       replayAfterConnect()
         .then((reply) => {
+          if (reply.credits) window.dispatchEvent(new Event("wi:credits"));
           if (!reply.replayed || !reply.messages.length) return;
           setMessages((m) => [
             ...m,
-            ...reply.messages.map((r) => ({ key: nextKey(), role: "wi" as const, text: r.text, buttons: r.buttons,
+            ...reply.messages.map((r, i) => ({ credits: i === reply.messages.length - 1 ? reply.credits : undefined, key: nextKey(), role: "wi" as const, text: r.text, buttons: r.buttons,
                                             expert: r.expert, noExpert: r.no_expert,
                                             reveal: !reducedMotion() && !parseQuestions(r.text) })),
           ].filter((x) => x.text));
         })
-        .catch(() => {})
+        .catch((error: unknown) => {
+          if (error instanceof ApiError && error.code === "credits_exhausted") {
+            setMessages((m) => [...m, { key: nextKey(), role: "wi", text: error.message, error: true, creditError: true }]);
+            window.dispatchEvent(new Event("wi:credits"));
+          }
+        })
         .finally(() => {
           sendingRef.current = false;
           setSending(false);
@@ -403,6 +418,8 @@ export default function WiChat() {
             ))}
           </div>
         )}
+        {m.creditError && <a className="text-sm underline" href="/usage">View usage</a>}
+        <CreditLine receipt={m.credits} />
         {m.expert && <ExpertMatch card={m.expert} member={member} question={questionBefore(m.key)} />}
         {m.noExpert && !m.expert && (
           <p className="caption m-0 max-w-[560px] rounded-xl border border-border-subtle bg-surface-card px-4 py-3 text-text-secondary">
