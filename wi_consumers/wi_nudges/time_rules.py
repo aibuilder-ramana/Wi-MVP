@@ -172,8 +172,10 @@ def _clock_time(reading: "Reading", result: Resolved, now_local: datetime | None
             # "raat 9 baje", "5 in the evening": the part of the day says which.
             hour = _hour_in_part(hour, reading.part_of_day)
         elif reading.no_am_pm:
+            # A named weekday is a day even without the model's date ("Friday at 9" is 9 AM, not 9 PM).
+            no_day = reading.day is None and reading.weekday is None
             today = (_next_of_am_pm(hour, minute, now_local)
-                     if now_local is not None and 1 <= hour <= 11 and reading.day is None and reading.repeat is None
+                     if now_local is not None and 1 <= hour <= 11 and no_day and reading.repeat is None
                      else None)
             hour, note = today or _bare_hour(hour)
             if note:
@@ -284,9 +286,10 @@ def resolve(reading: "Reading | None", now_utc: datetime, tz_name: str, month_en
         return result
 
     moment = _Moment(now_local, _clock_time(reading, result, now_local), reading.day)
-    # Midnight-4 AM with no day given is ambiguous: tonight or tomorrow night?
+    # Midnight-4 AM with no day given is ambiguous: tonight or tomorrow night? A named
+    # weekday is a day ("Monday at 2 AM"), even when the model gave no date.
     if reading.clock is not None and moment.clock_time.hour < LATE_NIGHT_END_HOUR and reading.day is None \
-            and reading.repeat is None:
+            and reading.weekday is None and reading.repeat is None:
         return _ask_which_day(moment, result)
 
     if reading.repeat is not None:

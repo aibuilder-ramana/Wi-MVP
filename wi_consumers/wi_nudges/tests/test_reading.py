@@ -345,3 +345,22 @@ def test_every_friday_keeps_its_recurrence():
 
 def test_a_plain_past_date_without_a_weekday_is_still_asked_again():
     assert on(NYE, NY, day=date(2026, 12, 25)).needs == "past"
+
+
+@pytest.mark.parametrize("model_date", [None, date(2027, 1, 1)])
+def test_friday_at_9_is_9am_on_friday_even_without_the_models_date(model_date):
+    """Codex review of #538: with no date, "Friday at 9" became Friday 9 PM, unconfirmed -
+    the today-only "next time the clock reads 9" rule ran as if no day was named."""
+    r = on(NYE, NY, day=model_date, weekday=FRIDAY, clock=time(9, 0), no_am_pm=True)
+    assert r.due_local == datetime(2027, 1, 1, 9, 0) and "assuming AM" in r.assumptions and not r.confirm
+
+
+@pytest.mark.parametrize("model_date", [None, date(2027, 1, 4)])
+def test_monday_at_2am_is_monday_not_tonight_or_tomorrow_night(model_date):
+    """A named weekday is a day: no "which day do you mean?" for a late-night time."""
+    r = on(NYE, NY, day=model_date, weekday=0, clock=time(2, 0))
+    assert r.needs is None and r.due_local == datetime(2027, 1, 4, 2, 0)
+
+
+def test_late_night_with_no_day_at_all_still_asks_which_day():
+    assert on(NYE, NY, clock=time(2, 0)).needs == "which_day"
