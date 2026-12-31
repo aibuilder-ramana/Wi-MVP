@@ -254,3 +254,94 @@ def test_the_part_of_the_day_settles_an_hour_without_am_pm(hour, part, placed):
     """"aaj raat 9 baje" is 9 PM, not the bare-hour rule's 9 AM."""
     r = place(day=date(2026, 10, 31), clock=time(hour, 0), no_am_pm=True, part_of_day=part)
     assert r.due_local.hour == placed and not any("assuming" in a for a in r.assumptions)
+
+
+# --- a named weekday, placed by code when the model's date is missing or past (live 2026-12-30) ---
+
+NYE = datetime(2026, 12, 30, 19, 0, tzinfo=UTC)       # Wed 30 Dec, 2:00 PM in New York
+NY = "America/New_York"
+FRIDAY = 4
+
+
+def on(now, tz, **kw):
+    return time_rules.resolve(Reading(**{"sure": True, **kw}), now, tz)
+
+
+async def test_the_model_is_given_today_and_the_next_7_days_with_their_year():
+    seen = []
+
+    async def llm(system, user, usage):
+        seen.append(user)
+        return fields(date="2027-01-01", weekday=FRIDAY)
+
+    await READ("on Friday", NYE, NY, llm, user_id=USER)
+    assert "Now: 2026-12-30 14:00 (Wednesday)" in seen[0]
+    assert "Wednesday 2026-12-30 (today), Thursday 2026-12-31, Friday 2027-01-01" in seen[0]
+    assert "Wednesday 2027-01-06" in seen[0] and "2027-01-07" not in seen[0]
+
+
+@pytest.mark.parametrize("model_date", [date(2026, 12, 25), date(2026, 1, 1), date(2026, 12, 30), None])
+def test_friday_on_wednesday_30_december_is_friday_1_january_whatever_past_date_the_model_gave(model_date):
+    """The live case: "remind me to call Gourav on Friday" said on Wed 30 Dec
+    got "That time has already passed". Last week's Friday, the wrong year,
+    today at 9 AM (already gone) or no date at all - all are next Friday."""
+    r = on(NYE, NY, day=model_date, weekday=FRIDAY)
+    assert r.needs is None and r.due_local == datetime(2027, 1, 1, 9, 0) and not r.confirm
+    assert "9:00 AM by default" in r.assumptions
+
+
+def test_a_right_date_from_the_model_is_kept():
+    r = on(NYE, NY, day=date(2027, 1, 1), clock=time(15, 0), weekday=FRIDAY)
+    assert r.due_local == datetime(2027, 1, 1, 15, 0) and not r.confirm
+
+
+@pytest.mark.parametrize(("weekday", "model_date", "placed"), [
+    (FRIDAY, date(2026, 10, 23), date(2026, 10, 30)),       # Thu 29 Oct: this Friday
+    (0, date(2026, 10, 26), date(2026, 11, 2)),             # Monday, across the month end
+])
+def test_a_past_weekday_across_a_month_end_is_the_coming_one(weekday, model_date, placed):
+    r = place(day=model_date, weekday=weekday)
+    assert r.needs is None and r.due_local == datetime.combine(placed, time(9, 0))
+
+
+def test_todays_weekday_is_today_while_the_time_is_still_ahead():
+    assert on(NYE, NY, day=date(2026, 12, 30), clock=time(17, 0), weekday=2).due_local == datetime(2026, 12, 30, 17, 0)
+    # A past date from the model for today's weekday: still today, the time is ahead.
+    assert on(NYE, NY, day=date(2026, 12, 23), clock=time(17, 0), weekday=2).due_local == datetime(2026, 12, 30, 17, 0)
+
+
+def test_todays_weekday_once_the_time_has_passed_is_next_week():
+    assert on(NYE, NY, day=date(2026, 12, 30), clock=time(10, 0), weekday=2).due_local == datetime(2027, 1, 6, 10, 0)
+    # "Friday" with no time, said on a Friday after 9 AM: the 9 AM default has passed today.
+    friday_10am = datetime(2027, 1, 1, 15, 0, tzinfo=UTC)
+    assert on(friday_10am, NY, day=date(2027, 1, 1), weekday=FRIDAY).due_local == datetime(2027, 1, 8, 9, 0)
+
+
+def test_next_friday_with_a_past_date_is_placed_and_still_confirmed():
+    r = on(NYE, NY, day=date(2026, 12, 25), weekday=FRIDAY, next_weekday=True)
+    assert r.due_local == datetime(2027, 1, 1, 9, 0) and r.confirm
+
+
+def test_a_future_date_on_another_weekday_is_kept_and_confirmed_not_moved():
+    """"Thursday Jan 8" (a Friday): the user may mean the date - asked, never moved silently."""
+    r = on(NYE, NY, day=date(2027, 1, 8), weekday=3)
+    assert r.due_local == datetime(2027, 1, 8, 9, 0) and r.confirm
+
+
+def test_the_users_own_zone_decides_which_friday():
+    """1:30 AM Fri 1 Jan in India is still Thu 31 Dec in New York: both get Fri 1 Jan, each in their zone."""
+    instant = datetime(2026, 12, 31, 20, 0, tzinfo=UTC)
+    india = on(instant, "Asia/Kolkata", day=date(2026, 12, 25), weekday=FRIDAY)
+    new_york = on(instant, NY, day=date(2026, 12, 25), weekday=FRIDAY)
+    assert india.due_local == new_york.due_local == datetime(2027, 1, 1, 9, 0)
+    assert india.due_utc == datetime(2027, 1, 1, 3, 30, tzinfo=UTC)
+    assert new_york.due_utc == datetime(2027, 1, 1, 14, 0, tzinfo=UTC)
+
+
+def test_every_friday_keeps_its_recurrence():
+    r = on(NYE, NY, repeat={"freq": "weekly", "interval": 1, "byday": [FRIDAY]}, clock=time(17, 0))
+    assert r.recurrence is not None and r.due_local == datetime(2027, 1, 1, 17, 0) and not r.confirm
+
+
+def test_a_plain_past_date_without_a_weekday_is_still_asked_again():
+    assert on(NYE, NY, day=date(2026, 12, 25)).needs == "past"

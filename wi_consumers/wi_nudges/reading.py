@@ -17,7 +17,7 @@ import json
 import logging
 import uuid
 from dataclasses import dataclass
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 from typing import Any, cast, get_args
 from zoneinfo import ZoneInfo
 
@@ -37,7 +37,7 @@ FREQS = ("daily", "weekly", "monthly")
 _SYSTEM = """You read a reminder's time phrase into fields. You get the user's current local date and time, and the phrase in their words. Reply with ONLY this JSON object:
 {"in_minutes": integer or null, "date": "YYYY-MM-DD" or null, "time": "HH:MM" or null, "no_am_pm": true/false, "part_of_day": "morning"|"afternoon"|"evening"|"night" or null, "repeat": null or {"freq": "daily"|"weekly"|"monthly", "interval": integer, "byday": [0-6, Monday=0] or [], "month_day": 1-31 or "last" or null}, "month_end": "last_day"|"skip" or null, "ends_on": "YYYY-MM-DD" or null, "timezone": "IANA name" or null, "weekday": 0-6 or null, "next_weekday": true/false, "sure": true/false}
 - "in_minutes": ONLY for a length of time from now in minutes or hours ("in 5 mins", "another 5 minutes", "after an hour", "2 hours", "half an hour" -> 30). Never also a date or time. A span of days or weeks ("in 3 days") is a "date" instead.
-- "date": the day, ONLY if the phrase names one ("tomorrow", "friday", "next Tuesday", "Dec 3", "in 3 days", "the thursday after next"). A weekday means the next one still ahead (today only if the time is still ahead today). null when no day is named ("at 3pm", "tonight").
+- "date": the day, ONLY if the phrase names one ("tomorrow", "friday", "next Tuesday", "Dec 3", "in 3 days", "the thursday after next"). A weekday means the next one still ahead (today only if the time is still ahead today) - copy its date from "Days", which lists today and the next 7 days with their year. null when no day is named ("at 3pm", "tonight").
 - "time": a clock time the phrase gives, 24-hour ("3pm" -> "15:00", "noon" -> "12:00", "at 5" -> "05:00"). "no_am_pm": true when the hour was said without am/pm and isn't a 24-hour time ("at 5", "at 9:30"). null when no clock time is given.
 - "part_of_day": "this morning", "in the afternoon", "evening", "tonight" -> night. null otherwise.
 - "repeat": for "every ...", "daily", "weekly", "on weekdays" (byday [0,1,2,3,4]), "every other week" (interval 2), "every month on the 15th" (month_day 15), "on the last day of the month" ("last"). null for a one-off.
@@ -70,7 +70,9 @@ class Reading:
 
     @property
     def gives_a_time(self) -> bool:
-        return bool(self.in_minutes or self.day or self.clock or self.part_of_day or self.repeat)
+        # A named weekday alone is a day: code places it when the model gave no date (time_rules).
+        return bool(self.in_minutes or self.day or self.clock or self.part_of_day or self.repeat
+                    or self.weekday is not None)
 
 
 def _day(value: Any) -> tuple[date | None, bool]:
@@ -133,6 +135,14 @@ def parse(raw: str) -> Reading:
     )
 
 
+def _days(today: date) -> str:
+    """Today and the next 7 days with their weekdays, so the model copies a
+    weekday's date instead of counting across a month or year end (live
+    2026-12-30: "Friday" on Wed 30 Dec was read as a day already past)."""
+    return ", ".join(f"{d:%A} {d:%Y-%m-%d}" + (" (today)" if d == today else "")
+                     for d in (today + timedelta(days=i) for i in range(8)))
+
+
 async def read(
     when_text: str, now_utc: datetime, tz_name: str, llm_complete: LlmComplete, *, user_id: uuid.UUID,
 ) -> Reading | None:
@@ -141,7 +151,7 @@ async def read(
     if llm_complete is None or not (when_text or "").strip():
         return None
     now_local = now_utc.astimezone(ZoneInfo(tz_name))
-    prompt = f"Now: {now_local:%Y-%m-%d %H:%M} ({now_local:%A}). Phrase: {when_text[:300]!r}"
+    prompt = f"Now: {now_local:%Y-%m-%d %H:%M} ({now_local:%A}). Days: {_days(now_local.date())}. Phrase: {when_text[:300]!r}"
     try:
         return parse(await llm_complete(_SYSTEM, prompt, LLMUsage(Feature.NUDGES_TIME_PARSING, user_id)))
     except Exception:
