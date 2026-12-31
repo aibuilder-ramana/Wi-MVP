@@ -53,6 +53,8 @@ export type ChatDetail = {
   expert: { first_name: string; name: string; headline: string | null; avatar: Avatar };
   messages: ChatMessage[];
   has_more: boolean;
+  /** Whether the expert's assistant answers here now (`effective`), and this chat's own switch. Never shown by name. */
+  twin?: { effective: boolean; chat_enabled: boolean };
 };
 
 /** One of the user's chats with an expert (the menu's Experts): opened when Wi recommended them. */

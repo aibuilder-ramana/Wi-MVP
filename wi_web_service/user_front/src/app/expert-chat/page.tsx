@@ -32,6 +32,7 @@ import {
   sendChatMessage,
   startConsultation,
   startExpertChat,
+  type ChatDetail,
   type ChatMessage,
   type ExpertProfile,
   type ExpertOffering,
@@ -104,6 +105,8 @@ function ExpertChat({ chatId, expert = "", book }: {
   const cached = chatId ? expertChat(chatId) : undefined;
   const [profile, setProfile] = useState<ExpertProfile | null>(cached?.profile ?? null);
   const [messages, setMessages] = useState<ChatMessage[]>(cached?.messages ?? []);
+  // Read with the chat when it opens: whether the expert replies in person here (owner, 2026-12-31).
+  const [answering, setAnswering] = useState<ChatDetail["twin"]>(undefined);
   const [failed, setFailed] = useState<string | null>(null);
   // The question typed on the expert's public page (lib/expertDraft.ts). The visitor already
   // pressed Ask, so it is sent by itself once the chat is ready (owner, 2026-12-19), once:
@@ -189,6 +192,7 @@ function ExpertChat({ chatId, expert = "", book }: {
   const refresh = useCallback(async (id: string) => {
     const detail = await getChat(id);
     setMessages(detail.messages);
+    setAnswering(detail.twin);
     const last = detail.messages[detail.messages.length - 1];
     if (last && last.seq > readSeq.current && document.visibilityState === "visible") {
       readSeq.current = last.seq;
@@ -330,7 +334,12 @@ function ExpertChat({ chatId, expert = "", book }: {
   const profileHref = profile.slug ? expertProfileHref(profile.slug) : null;
   // The assistant gave its answer (or its 10th message): free text closes and the user
   // books a consultation to continue (owner, 2026-12-30). Booked: they can write again.
-  const closed = messages.some((m) => m.kind === "system" && m.meta.event === "twin_done") && !hasBooking;
+  // The expert writing here themselves opens it again (owner, 2026-12-31).
+  const doneAt = messages.findLastIndex((m) => m.kind === "system" && m.meta.event === "twin_done");
+  const expertWroteAfter = doneAt >= 0 && messages.slice(doneAt + 1).some((m) => m.sender === "expert");
+  const closed = doneAt >= 0 && !hasBooking && !expertWroteAfter && (answering?.chat_enabled ?? true);
+  // The expert turned their assistant off (or took over): they reply themselves; say so above the box.
+  const inPerson = !!answering && !answering.effective && !closed;
   // Its clarifying questions, asked above the message box until answered (the way Wi asks).
   const last = messages[messages.length - 1];
   const asking = !closed && !waiting && last && last.sender === "twin" && last.status === "done"
@@ -386,6 +395,9 @@ function ExpertChat({ chatId, expert = "", book }: {
                       <ClarifyPanel key={asking.id} questions={asking.meta.questions} disabled={sending} who={first}
                                     onSubmit={(text) => void send(text)} />
                     </div>
+                  )}
+                  {inPerson && (
+                    <p className="mx-auto m-0 mb-1.5 max-w-[680px] text-center text-xs text-text-muted">{first} will reply personally.</p>
                   )}
                 <form
                   onSubmit={submit}

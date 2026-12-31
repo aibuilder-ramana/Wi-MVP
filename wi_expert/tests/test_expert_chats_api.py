@@ -598,17 +598,23 @@ def test_the_expert_sends_as_the_expert_and_the_twin_steps_back_p2(live_db, clie
 
 
 @requires_db
-@pytest.mark.parametrize("sql", [
-    "UPDATE expert_chats SET twin_enabled = false",                       # already off by hand
-    "UPDATE expert_chats SET twin_turns = twin_stop_at",                             # the twin already used its messages
-])
-def test_p2_does_nothing_when_the_twin_is_already_out(live_db, client, chats_on, sql):  # noqa: F811
+def test_p2_does_nothing_when_the_twin_is_already_off(live_db, client, chats_on):  # noqa: F811
     world = _world(live_db, client, chats_on)
-    live_db.sql(sql)
-    before = _row(live_db, world.chat_id)
+    live_db.sql("UPDATE expert_chats SET twin_enabled = false")           # already off by hand
     assert _send(_as(client, world.expert_user), world.chat, "Hello", "e-1").status_code == 200
     assert _count(live_db, ExpertChatMessage) == 2                       # no system line
-    assert _row(live_db, world.chat_id).twin_enabled == before.twin_enabled
+    assert _row(live_db, world.chat_id).twin_enabled is False
+
+
+@requires_db
+def test_the_expert_writing_after_the_twins_last_message_opens_the_chat_again(live_db, client, chats_on):  # noqa: F811
+    # Owner, 2026-12-31: the twin used its messages and closed the chat; the expert chose to keep talking.
+    world = _world(live_db, client, chats_on)
+    live_db.sql("UPDATE expert_chats SET twin_turns = twin_stop_at")
+    assert _send(_as(client, world.consumer), world.chat, "Still there?", "u-1").status_code == 409
+    assert _send(_as(client, world.expert_user), world.chat, "Hello", "e-1").status_code == 200
+    assert _row(live_db, world.chat_id).twin_enabled is False
+    assert _send(_as(client, world.consumer), world.chat, "Thanks!", "u-2").status_code == 200
 
 
 @requires_db

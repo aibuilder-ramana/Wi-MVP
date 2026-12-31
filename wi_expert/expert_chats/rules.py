@@ -47,8 +47,10 @@ def plan_twin_message(*, n: int, twin_stop_at: int, asks_questions: bool, cannot
 
 def chat_closed_for_user(chat: ExpertChat) -> bool:
     """The twin said its last message and no call is booked: the user books a
-    call to continue (owner, 2026-12-30), the message box is closed."""
-    return 0 < chat.twin_turns >= chat.twin_stop_at and chat.booked_simulated_at is None
+    call to continue (owner, 2026-12-30), the message box is closed. Not once
+    the expert wrote here themselves (their reply turns this chat's twin off):
+    they chose to keep talking (owner, 2026-12-31)."""
+    return 0 < chat.twin_turns >= chat.twin_stop_at and chat.booked_simulated_at is None and chat.twin_enabled
 
 
 def _reached(mark: datetime | None, created_at: datetime) -> bool:

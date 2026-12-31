@@ -213,8 +213,13 @@ def test_an_answer_without_questions_proposes_the_call_and_closes(live_db, clien
     assert "consultation" not in replies[1].body
     assert (_chat(live_db, world.chat_id).twin_turns, _chat(live_db, world.chat_id).twin_stop_at) == (2, 2)
     assert _send(_as(client, world.consumer), world.chat, "Thanks!").status_code == 409
-    # The expert can still write in the chat.
+    # The expert can still write in the chat, and their reply opens it again (owner, 2026-12-31):
+    # the twin is off here and the user writes to the expert directly.
     assert _send(_as(client, world.expert_user), world.chat, "Happy to help").status_code == 200
+    chat = _chat(live_db, world.chat_id)
+    assert chat.twin_enabled is False and not chat_closed_for_user(chat)
+    assert _send(_as(client, world.consumer), world.chat, "Thanks! One more question").status_code == 200
+    assert len(_twin_messages(live_db, world.chat_id)) == 2                    # the twin stays quiet
 
 
 @requires_db
