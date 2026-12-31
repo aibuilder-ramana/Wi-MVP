@@ -12,6 +12,7 @@ from typing import Optional
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from wi_common import credits
 from wi_common.db.models import User, UserStatus
 from wi_common.utils.timezones import e164, phone_timezone
 
@@ -155,4 +156,5 @@ async def find_or_create_user_by_phone(
     user.set_timezone(phone_timezone(e164(phone)), "phone")
     session.add(user)
     await session.flush()
+    await credits.grant(session, user.id)
     return user

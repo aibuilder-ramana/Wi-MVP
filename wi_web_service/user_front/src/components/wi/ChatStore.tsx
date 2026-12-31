@@ -10,6 +10,8 @@ import { getConversations, type ExpertCard, type WebChat, type WiButton } from "
 
 /** One message in the chat with Wi, as the page shows it. */
 export type WiChatMessage = {
+  credits?: import("@/components/Credits").Receipt;
+  creditError?: boolean;
   key: string;
   role: "user" | "wi";
   text: string;

@@ -387,3 +387,14 @@ def test_a_replayed_request_is_not_shown_again_and_never_marked_twice():
                               _Human(marked), _AI("Here are yesterday's emails")])
     assert [(e.role, e.text) for e in shown] == [("user", "summarize my email from yesterday"),
                                                  ("wi", "Connect Google first."), ("wi", "Here are yesterday's emails")]
+
+
+async def test_budget_refusals_are_not_generic_errors(web):
+    from llm_gateway import budget
+
+    for refusal, expected in ((budget.TaskLimitReached(), budget.TASK_MESSAGE),
+                              (budget.LLMBudgetExceeded(), budget.DAILY_MESSAGE)):
+        web.error = refusal
+        reply = await turns.answer_on_web(_user(), "x")
+        assert reply.text == expected
+        assert not reply.billable

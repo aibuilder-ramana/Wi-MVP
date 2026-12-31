@@ -24,7 +24,7 @@ from wi_common.db.session import db_manager
 from wi_common.expert_handles import public_profile_path
 from wi_common.utils.phone import national_number
 from wi_common.utils.timezones import valid_timezone
-from wi_expert.auth import CurrentUser
+from wi_expert.auth import CurrentUser, TrainingUser
 from wi_expert.config import get_settings
 from wi_expert.expert_chats.expert_profile import format_price
 from wi_expert.expert_onboarding.router import fail
@@ -242,7 +242,7 @@ async def preview(body: PreviewIn, user: User = CurrentUser) -> PreviewOut:
 
 
 @router.post("/availability/interpret", response_model=InterpretOut)
-async def tell_wi(body: InterpretIn, user: User = CurrentUser) -> InterpretOut:
+async def tell_wi(body: InterpretIn, user: User = TrainingUser) -> InterpretOut:
     check_settings(body.settings)
     async with db_manager.session() as session:
         await v2_expert(session, user)

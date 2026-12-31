@@ -26,6 +26,7 @@ from fastapi.responses import JSONResponse
 
 from llm_gateway.api_docs import api_docs_kwargs
 from llm_gateway.observability import init_error_tracking
+from llm_gateway.pricing import validate as validate_credit_settings
 from llm_gateway.telemetry import init_telemetry, instrument_app
 from wi_common.db.schema_guard import ensure_code_matches_database
 from wi_common.db.session import db_manager
@@ -48,6 +49,7 @@ settings = get_settings()
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    validate_credit_settings()
     await ensure_code_matches_database("wi-ingestion")
     # Each task gets log_task_exception's done-callback so a crash is logged
     # immediately instead of silently swallowed until shutdown.

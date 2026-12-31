@@ -28,6 +28,8 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
+from llm_gateway import credits as billing
+from wi_common import credits
 from wi_common.db.models import Expert, User
 from wi_common.db.session import db_manager
 from wi_common.security.gate import NO_EXPERT_YET
@@ -61,8 +63,11 @@ class RenameRequest(BaseModel):
 
 async def _call(method: str, path: str, timeout: float, payload: dict[str, Any] | None = None) -> dict[str, Any]:
     url = f"{get_settings().admin.super_root_url}/internal/web/{path}"
+    headers = service_headers()
+    if (req := billing.current()) is not None:
+        headers[billing.HEADER] = str(req.request_id)
     try:
-        async with httpx.AsyncClient(timeout=timeout, headers=service_headers()) as client:
+        async with httpx.AsyncClient(timeout=timeout, headers=headers) as client:
             response = await client.request(method, url, json=payload)
     except httpx.HTTPError as error:
         logger.warning("chat call failed", extra={"path": path.split("/")[0]}, exc_info=True)
@@ -147,6 +152,21 @@ async def _is_expert(user_id: uuid.UUID) -> bool:
     return lifecycle is not None and lifecycle != "onboarding"
 
 
+async def _answer(path: str, user: User, guest_turn: bool, payload: dict[str, Any]) -> dict[str, Any]:
+    try:
+        req = None if guest_turn else await credits.start(user.id, "web")
+    except credits.CreditError as error:
+        raise HTTPException(error.status, detail=error.detail) from error
+    with billing.charged_to(req):
+        reply = await _call("POST", path, SEND_TIMEOUT_SECONDS, payload)
+    if path == "messages":
+        await _decorate(reply, user, payload["text"])
+    # Only an explicit success from the trusted responder can trigger a debit.
+    if reply.pop("credits_ok", False) and reply.get("messages") and (result := await credits.finish(req)):
+        reply["credits"] = result
+    return reply
+
+
 @router.post("/messages", response_model=dict)
 async def send_message(body: SendRequest, request: Request, response: Response) -> dict[str, Any]:
     user, is_guest = await _chatter(request)
@@ -165,17 +185,21 @@ async def send_message(body: SendRequest, request: Request, response: Response) 
         raise HTTPException(status_code=429, detail="Too many messages. Please wait a minute.")
     if is_guest and not await guest.count_message(user):
         raise HTTPException(status_code=403, detail=SIGN_IN_REQUIRED)
-    reply = await _call("POST", "messages", SEND_TIMEOUT_SECONDS, {
+    reply = await _answer("messages", user, is_guest, {
         "user_id": str(user.id), "text": body.text,
         "chat_id": str(body.conversation) if body.conversation else None,
     })
+    if is_guest:
+        reply["free_left"] = max(guest.free_left(user) - 1, 0)   # `user` was read before this message counted
+    return reply
+
+
+async def _decorate(reply: dict[str, Any], user: User, text: str) -> None:
     # Only after get_answer decided "research" (clarification done, the criticality
     # score at the threshold, a plan or a possible emergency) does an expert follow.
     recommend = bool(reply.pop("recommend_expert", False))
     # The complete question get_answer answered (asked + clarified), else the message itself.
-    question = str(reply.pop("question", "") or "").strip() or body.text
-    if is_guest:
-        reply["free_left"] = max(guest.free_left(user) - 1, 0)   # `user` was read before this message counted
+    question = str(reply.pop("question", "") or "").strip() or text
     # The answer as the history keeps it (no test note under it), else the last message.
     stored = str(reply.pop("answer", "") or "").strip()
     # Visitors too (owner, 2026-12-16: a visitor's researched answer showed
@@ -183,7 +207,7 @@ async def send_message(body: SendRequest, request: Request, response: Response) 
     # sign up first, and the card and its chat move with them into the account.
     if recommend:
         await _attach_card(reply, user, question, stored)
-    return reply
+
 
 
 @router.post("/replay", response_model=dict)
@@ -194,7 +218,7 @@ async def replay(request: Request) -> dict[str, Any]:
     user, is_guest = await _chatter(request)
     if user is None or is_guest:
         raise HTTPException(status_code=401, detail="Not signed in")
-    return await _call("POST", "replay", SEND_TIMEOUT_SECONDS, {"user_id": str(user.id)})
+    return await _answer("replay", user, False, {"user_id": str(user.id)})
 
 
 async def _attach_card(reply: dict[str, Any], user: User, question: str, stored: str = "") -> None:

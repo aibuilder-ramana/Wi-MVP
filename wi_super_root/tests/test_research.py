@@ -4,6 +4,7 @@
 import asyncio
 import json
 import uuid
+from decimal import Decimal
 from types import SimpleNamespace
 
 import httpx
@@ -67,7 +68,7 @@ async def test_exa_search_sends_the_query_and_country_and_charges_the_budget(mon
     assert seen["key"] == "k"
     assert seen["body"]["query"] == "bachelor trip goa december" and seen["body"]["numResults"] == 5
     assert seen["body"]["userLocation"] == "IN"
-    assert charged == [("exa-search", 0.012, _research.Feature.AGENT_RESEARCH)]
+    assert charged == [("exa-search", Decimal("0.012"), _research.Feature.AGENT_RESEARCH)]
     assert [r.url for r in results] == ["https://blog.example/goa", "https://blog.example/text-only"]
     assert results[0].passages == "We stayed in Anjuna.\n...\nBook shacks early." and results[0].published == "2025-12-20"
     assert results[1].passages == "only the page start" and results[1].published is None

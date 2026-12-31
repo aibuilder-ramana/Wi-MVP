@@ -23,6 +23,7 @@ from fastapi.responses import JSONResponse
 from llm_gateway.api_docs import api_docs_kwargs
 from llm_gateway.build_info import build_commit
 from llm_gateway.observability import init_error_tracking
+from llm_gateway.pricing import validate as validate_credit_settings
 from llm_gateway.telemetry import init_telemetry, instrument_app
 from wi_common.db.schema_guard import ensure_code_matches_database
 from wi_common.db.session import db_manager
@@ -92,6 +93,7 @@ async def _when_graph_ready(
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    validate_credit_settings()
     await ensure_code_matches_database("wi-super-root")
     graph_ready = asyncio.Event()
     stop_graph_connect = asyncio.Event()

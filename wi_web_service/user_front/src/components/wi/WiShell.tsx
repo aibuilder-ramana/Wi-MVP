@@ -3,6 +3,7 @@
 // rail of icons, remembered in this browser); on a phone a top bar whose
 // button opens the same menu over the page.
 import Link from "next/link";
+import { CreditBalance } from "@/components/Credits";
 import { usePathname } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import {
@@ -416,6 +417,7 @@ function Frame({ children }: { children: ReactNode }) {
               {custom.action.label}
             </button>
           )}
+          {me && isMember(me) && <CreditBalance />}
           {me && isMember(me) && (me.is_expert ? <ViewSwitch /> : !custom?.action && (
             <a href="/expert" className="hidden h-9 items-center rounded-pill border border-border-control px-3.5 text-[13px] font-medium text-ink no-underline hover:bg-surface-subtle hover:text-ink sm:inline-flex">
               Become an expert

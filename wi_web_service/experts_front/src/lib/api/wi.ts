@@ -7,24 +7,24 @@
 import { apiFetch, apiJson } from "./client";
 
 export type WiButton = { id: string; title: string };
-export type WiReplyMessage = { text: string; buttons: WiButton[] };
+export type WiReplyMessage = { credits?: import("@/components/Credits").Receipt; text: string; buttons: WiButton[] };
 
 /** Sends a typed message (or a tapped button's id) and returns Wi's answer: one or more messages. */
 export async function sendToWi(text: string): Promise<WiReplyMessage[]> {
-  const data = await apiJson<{ messages?: unknown }>("/api/chat/messages", "POST", { text });
+  const data = await apiJson<{ credits?: import("@/components/Credits").Receipt; messages?: unknown }>("/api/chat/messages", "POST", { text });
   const messages = Array.isArray(data.messages) ? data.messages : [];
-  return messages.flatMap((raw): WiReplyMessage[] => {
+  return messages.flatMap((raw, index): WiReplyMessage[] => {
     const m = raw as { text?: unknown; buttons?: unknown };
     if (typeof m.text !== "string") return [];
     const buttons = (Array.isArray(m.buttons) ? m.buttons : []).flatMap((b): WiButton[] => {
       const button = b as { id?: unknown; title?: unknown };
       return typeof button.id === "string" && typeof button.title === "string" ? [{ id: button.id, title: button.title }] : [];
     });
-    return [{ text: m.text, buttons }];
+    return [{ text: m.text, buttons, credits: index === messages.length - 1 ? data.credits : undefined }];
   });
 }
 
-export type WiHistoryMessage = { role: "user" | "wi"; text: string; at: string | null };
+export type WiHistoryMessage = { credits?: import("@/components/Credits").Receipt; role: "user" | "wi"; text: string; at: string | null };
 
 export async function getWiHistory(): Promise<WiHistoryMessage[]> {
   const data = await apiFetch<{ messages: WiHistoryMessage[] }>("/api/chat/messages");

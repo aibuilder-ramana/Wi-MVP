@@ -13,6 +13,8 @@ const ERRORS: Record<string, string> = {
   timeout: "That page took too long to answer. Try another link.",
   too_large: "That page is too large to read.",
   robots: "That site asks not to be read automatically.",
+  task_limit: "This one needed more work than I can do in a single message, so I stopped before finishing. You haven't been charged. Try asking it in smaller parts, one question at a time.",
+  daily_budget: "Wi is very busy right now and has paused new answers for a little while. Please try again later. You haven't been charged.",
   no_text: "We couldn't find readable text in that source.",
   interrupted: "Reading was interrupted. Try again.",
   unsupported: "That type of page isn't supported.",

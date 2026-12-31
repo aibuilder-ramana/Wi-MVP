@@ -43,6 +43,9 @@ from typing import Any, List, Optional
 
 from langchain_core.messages import HumanMessage, ToolMessage
 
+from llm_gateway import budget
+from llm_gateway import credits as billing
+from wi_common import credits
 from wi_common.config import FeatureFlags
 from wi_common.config import get_settings as get_data_access_settings
 from wi_common.db.models import QueryEvent, User
@@ -212,6 +215,7 @@ class _Outcome:
     """What answering a turn produced: the status recorded for monitoring,
     the answer (and the agent's full reply, when it ran), and, for a demo
     number, what to recommend against once the answer has been sent."""
+    credit_request: billing.CreditRequest | None = None
     status: str = "SUCCESS"
     answer: str = ""
     user_id: uuid.UUID | None = None
@@ -370,7 +374,18 @@ async def _answer_signed_in(turn: _Turn, user: User, flags: FeatureFlags, outcom
     if flags.nudges_plumbing_enabled:
         await touch_nudge_window(user.id)
         await send_pending_nudge_disclosures(user.id, turn.from_number, turn.send_fn)
-    await _run_agent(turn, user, flags, outcome)
+    key = uuid.uuid5(uuid.NAMESPACE_URL, f"wi:whatsapp:{turn.message_id}") if turn.message_id else None
+    try:
+        outcome.credit_request = await credits.start(user.id, "whatsapp", key=key)
+    except credits.DuplicateRequest:
+        outcome.status = "DUPLICATE"
+        return
+    except credits.CreditError as error:
+        outcome.status = "FAILED"
+        outcome.answer = error.detail["message"]
+        return
+    with billing.charged_to(outcome.credit_request):
+        await _run_agent(turn, user, flags, outcome)
     if flags.is_demo_phone(user.phone_number):
         # Before sending: a LinkedIn replay replaces the answer.
         query = outcome.recommendation_query = await _recommendation_query(turn, user, outcome)
@@ -435,7 +450,8 @@ async def _sign_up_and_answer(turn: _Turn, flags: FeatureFlags, outcome: _Outcom
     await _answer_signed_in(turn, user, flags, outcome)
     if signup.welcome and outcome.agent_reply is not None:
         # The template didn't go out: its plain-text stand-in comes first.
-        outcome.agent_reply = AgentReply([OutboundMessage(signup.welcome), *outcome.agent_reply.messages])
+        outcome.agent_reply = AgentReply([OutboundMessage(signup.welcome), *outcome.agent_reply.messages],
+                                         billable=outcome.agent_reply.billable)
         outcome.answer = outcome.agent_reply.text
 
 
@@ -618,6 +634,9 @@ async def _answer_and_send(
     notice = _StillWorkingNotice(turn.send_fn, from_number, settings.still_working_seconds)
     try:
         await asyncio.wait_for(_produce_answer(turn, outcome), timeout=settings.turn_timeout_seconds)
+    except budget.LLMBudgetExceeded as exc:
+        outcome.status = "FAILED"
+        outcome.answer = budget.TASK_MESSAGE if isinstance(exc, budget.TaskLimitReached) else budget.DAILY_MESSAGE
     except TimeoutError:
         outcome.status = "TIMEOUT"
         outcome.error_message = f"no answer after {settings.turn_timeout_seconds:.0f}s"
@@ -631,6 +650,9 @@ async def _answer_and_send(
     finally:
         await notice.stop()
 
+    if outcome.status == "DUPLICATE":
+        return
+    _apply_refusal(outcome, outcome.credit_request)
     elapsed = time.monotonic() - start
     duration_ms = int(elapsed * 1000)
     agent_telemetry.replies.add(1, {"status": outcome.status})
@@ -642,11 +664,64 @@ async def _answer_and_send(
     if agent_reply is None or outcome.status != "SUCCESS":
         agent_reply = AgentReply.from_text(outcome.answer)
     agent_reply = await _with_criticality_note(agent_reply, outcome)
-    await send_agent_reply(turn.send_fn, send_buttons_fn, from_number, agent_reply, confirm_fn=confirm_fn)
+    await _deliver(turn, outcome, agent_reply, send_buttons_fn, confirm_fn)
     _INBOX.replied(from_number, turn.body)
     await _offer_expert(turn, outcome, confirm_fn)
     for message_id in turn.message_ids or (turn.message_id,):
         await _mark_replied(message_id)
+
+
+def _apply_refusal(outcome: _Outcome, req: billing.CreditRequest | None) -> None:
+    if req and req.refusal:
+        outcome.status = "FAILED"
+        outcome.answer = budget.refusal_message(req.refusal)
+        outcome.researched = False
+
+
+async def _deliver(turn: _Turn, outcome: _Outcome, reply: AgentReply,
+                   buttons: SendButtons | None, confirm: ConfirmDelivery | None) -> None:
+    """Charge only once Meta has accepted every part of the reply, including its cost line."""
+    req = outcome.credit_request
+    if not req or req.blocked or outcome.status != "SUCCESS" or not reply.messages or not reply.billable:
+        await send_agent_reply(turn.send_fn, buttons, turn.from_number, reply, confirm_fn=confirm)
+        return
+
+    # Sent exactly as an unpaid reply would be (a refused part never stops the turn); only
+    # a reply Meta accepted in full is charged.
+    accepted = True
+
+    def tracked_send(number: str, body: str) -> str | None:
+        nonlocal accepted
+        sent = turn.send_fn(number, body)
+        accepted = accepted and bool(sent)
+        return sent
+
+    original = reply
+    welcome = None
+    try:
+        async with db_manager.session() as session:
+            receipt = await credits.charge(session, req, preview=True)
+            if billing.visible(req.payer):
+                welcome = await credits.take_welcome(session, req.payer, preview=True)
+            if welcome:
+                reply = reply.with_note(welcome)
+            if receipt:
+                reply = reply.with_note(credits.line(receipt))
+    except Exception:
+        logger.exception("Wallet unavailable at delivery, sending the answer free")
+        await send_agent_reply(turn.send_fn, buttons, turn.from_number, original, confirm_fn=confirm)
+        return
+    await send_agent_reply(tracked_send, buttons, turn.from_number, reply, confirm_fn=confirm)
+    if not accepted:
+        logger.warning("WhatsApp did not accept the whole reply, not charged", extra={"request_id": str(req.request_id)})
+        return
+    try:
+        async with db_manager.session() as session:
+            await credits.charge(session, req)
+            if welcome:
+                await credits.take_welcome(session, req.payer)
+    except Exception:
+        logger.exception("Delivered WhatsApp answer could not settle", extra={"request_id": str(req.request_id)})
 
 
 async def _offer_expert(turn: _Turn, outcome: _Outcome, confirm_fn: ConfirmDelivery | None) -> None:
@@ -755,6 +830,9 @@ async def _answer_on_web(user: User, body: str) -> AgentReply:
         start = time.monotonic()
         try:
             await asyncio.wait_for(_run_agent(turn, user, flags, outcome), timeout=settings.turn_timeout_seconds)
+        except budget.LLMBudgetExceeded as exc:
+            outcome.status = "FAILED"
+            outcome.answer = budget.TASK_MESSAGE if isinstance(exc, budget.TaskLimitReached) else budget.DAILY_MESSAGE
         except TimeoutError:
             outcome.status, outcome.error_message = "TIMEOUT", f"no answer after {settings.turn_timeout_seconds:.0f}s"
             logger.error("web turn timed out", extra={"user_id": str(user.id)})
@@ -763,6 +841,7 @@ async def _answer_on_web(user: User, body: str) -> AgentReply:
             outcome.status, outcome.error_message = "FAILED", f"{type(error).__name__}: {error}"
             logger.error("web turn failed", exc_info=True, extra={"user_id": str(user.id)})
             outcome.answer = SOMETHING_WENT_WRONG
+        _apply_refusal(outcome, billing.current())
         elapsed = time.monotonic() - start
         agent_telemetry.replies.add(1, {"status": outcome.status, "channel": "web"})
         agent_telemetry.reply_duration.record(elapsed, {"status": outcome.status, "channel": "web"})
@@ -774,6 +853,7 @@ async def _answer_on_web(user: User, body: str) -> AgentReply:
             noted = await _with_criticality_note(reply, outcome)
             noted.researched = outcome.researched and outcome.status == "SUCCESS"
             noted.question = outcome.question
+            noted.billable = outcome.status == "SUCCESS" and reply.billable
             return noted
         finally:
             if outcome.classification is not None:

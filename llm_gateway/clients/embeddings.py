@@ -50,7 +50,6 @@ async def _openai_embeddings(texts: list[str], model: str, api_key: str, usage: 
     with llm_span("embeddings", "openai", model, usage):
         response = await client.embeddings.create(model=model, input=texts)
         token_usage = getattr(response, "usage", None)
-        if token_usage is not None:
-            await asyncio.to_thread(budget.record_usage, model, token_usage.prompt_tokens, 0, usage=usage)
+        await asyncio.to_thread(budget.record_provider, model, token_usage, usage, sum(map(len, texts)) // 4)
     by_index = sorted(response.data, key=lambda item: item.index)
     return [item.embedding for item in by_index]

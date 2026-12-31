@@ -276,7 +276,7 @@ def reply_from_result(result: dict[str, Any]) -> AgentReply:
         agent_telemetry.out_of_steps.add(1)
         logger.warning("agent turn ran out of tool rounds",
                        extra={"max_tool_rounds": get_agent_settings().agent.max_tool_rounds})
-        return AgentReply.from_text(OUT_OF_STEPS_MESSAGE)
+        return AgentReply([OutboundMessage(OUT_OF_STEPS_MESSAGE)], billable=False)
     start = max((i for i, m in enumerate(messages) if isinstance(m, HumanMessage)), default=-1) + 1
     outbound: list[OutboundMessage] = []
     found_verbatim_artifact = False

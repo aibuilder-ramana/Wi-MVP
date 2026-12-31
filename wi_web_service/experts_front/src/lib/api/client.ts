@@ -133,6 +133,10 @@ function normalizeError(status: number, body: unknown): ApiError {
   if (detail && typeof detail === "object") {
     const record = detail as Record<string, unknown>;
     const code = typeof record.code === "string" ? record.code : undefined;
+    if ((code === "credits_exhausted" || code === "credits_unavailable" || code === "task_limit" || code === "daily_budget") && typeof record.message === "string") {
+      window.dispatchEvent(new CustomEvent("wi:credits", { detail: record.message }));
+      return new ApiError(status, record.message, code, record);
+    }
     return new ApiError(status, messageForCode(code, status), code, record);
   }
   return new ApiError(status, messageForCode(undefined, status));
@@ -160,6 +164,10 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
   }
   if (!response.ok) {
     throw normalizeError(response.status, await readBody(response));
+  }
+  if (path.includes("/twin/train/") || path.endsWith("/availability/interpret") ||
+      (init.method === "POST" && path === "/api/chat/messages")) {
+    window.dispatchEvent(new Event("wi:credits"));
   }
   if (response.status === 204) return undefined as T;
   const body = await readBody(response);

@@ -23,8 +23,10 @@ from fastapi.responses import JSONResponse
 from llm_gateway.api_docs import api_docs_kwargs
 from llm_gateway.build_info import build_commit
 from llm_gateway.observability import init_error_tracking
+from llm_gateway.pricing import validate as validate_credit_settings
 from llm_gateway.telemetry import init_telemetry, instrument_app
 from wi_common.config import get_settings as get_data_access_settings
+from wi_common.credits import CreditError
 from wi_common.db.schema_guard import ensure_code_matches_database
 from wi_common.db.session import db_manager
 from wi_common.security.gate import REQUEST_ID_HEADER
@@ -74,6 +76,7 @@ OPEN_PATHS = frozenset({"/health"})
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    validate_credit_settings()
     await ensure_code_matches_database("wi-expert")
     app_settings = get_settings().app
     loops = []
@@ -136,6 +139,11 @@ app.include_router(expert_public_router)  # /api/public/experts/{id}: the expert
 app.include_router(expert_calendar_google_router)
 app.include_router(expert_google_router)
 app.include_router(expert_google_callback_router)
+
+
+@app.exception_handler(CreditError)
+async def credit_error(request: Request, exc: CreditError) -> JSONResponse:
+    return JSONResponse(status_code=exc.status, content={"detail": exc.detail})
 
 
 @app.exception_handler(Exception)

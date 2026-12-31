@@ -62,6 +62,7 @@ class Exchange:
     role: str      # "user" or "wi"
     text: str
     at: datetime | None = None
+    request_id: str | None = None
 
 
 def user_text(content: Any) -> str:
@@ -91,12 +92,14 @@ def exchanges(messages: Sequence[BaseMessage]) -> list[Exchange]:
     """The user's and Wi's words, oldest first. Tool calls, tool results and
     the summary are left out."""
     found: list[Exchange] = []
+    request_id = None
     for message in messages:
         if isinstance(message, HumanMessage):
+            request_id = message.response_metadata.get("wi_request")
             if text := user_text(message.content):
                 found.append(Exchange("user", text, thread_messages.stamped_time(message)))
         elif isinstance(message, AIMessage) and (text := _wi_text(message)):
-            found.append(Exchange("wi", text, thread_messages.stamped_time(message)))
+            found.append(Exchange("wi", text, thread_messages.stamped_time(message), request_id))
     return found
 
 

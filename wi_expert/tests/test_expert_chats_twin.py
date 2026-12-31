@@ -578,3 +578,53 @@ def test_the_user_never_gets_the_twins_own_judgement():
     assert views.message_out_meta(message, "expert") == {
         "cannot_answer": True, "grounding": "general", "offer_one_to_one": True}
     assert message.meta["cannot_answer"] is True                            # the stored row is untouched
+
+
+@requires_db
+def test_credits_for_a_twin_belong_only_to_the_asking_user(live_db, client, chats_on, twin_jobs, monkeypatch):  # noqa: F811
+    from llm_gateway import credits
+    from wi_common.db.models import CreditTransaction, CreditWallet
+    from wi_expert.expert_chats.views import message_out_meta
+
+    monkeypatch.setenv("CREDITS_MODE", "on")
+    original = twin._generate
+
+    async def metered(turn):
+        request = credits.current()
+        assert request.payer == turn.user_id
+        async with live_db.factory() as session:
+            session.add(CreditTransaction(user_id=turn.user_id, request_id=request.request_id, kind="call",
+                                          cost_usd="0.02", activity="ai"))
+            await session.commit()
+        return await original(turn)
+
+    monkeypatch.setattr(twin, "_generate", metered)
+    world = _start(live_db, client, chats_on, twin_jobs)
+    [reply] = _twin_messages(live_db, world.chat_id)
+    assert message_out_meta(reply, "user")["credits"]["used"] == "2.00"
+    assert "credits" not in message_out_meta(reply, "expert")
+    assert live_db.get(CreditWallet, world.consumer.id).balance == 198
+    assert not live_db.scalars(select(CreditTransaction).where(
+        CreditTransaction.user_id == world.expert_user.id, CreditTransaction.kind == "charge"))
+
+
+@requires_db
+def test_exhausted_twin_is_private_and_costs_no_provider_call(live_db, client, chats_on, twin_jobs, monkeypatch):  # noqa: F811
+    from wi_common import credits
+    from wi_expert.expert_chats.views import message_out
+
+    monkeypatch.setenv("CREDITS_MODE", "on")
+    monkeypatch.setenv("CREDITS_SUPPORT_CONTACT", "help@example.com")
+    world = _world(live_db, client, chats_on)
+
+    run(credits.start(world.consumer.id, "expert"))
+    live_db.sql("UPDATE credit_wallets SET balance=0 WHERE user_id=:uid", uid=world.consumer.id)
+    calls = []
+    monkeypatch.setattr(twin, "_generate", lambda turn: calls.append(turn))
+    assert _arrive(client, world).json()["started"] is True
+    _run_jobs(twin_jobs)
+    [reply] = _twin_messages(live_db, world.chat_id)
+    chat = _chat(live_db, world.chat_id)
+    assert "help@example.com" in message_out(chat, reply, "user").body
+    assert message_out(chat, reply, "expert").body == twin.FAILED_BODY
+    assert not calls

@@ -40,6 +40,10 @@ function normalizeError(status: number, body: unknown): ApiError {
   }
   if (detail && typeof detail === "object") {
     const code = typeof (detail as { code?: unknown }).code === "string" ? (detail as { code: string }).code : undefined;
+    const message = (detail as { message?: unknown }).message;
+    if ((code === "credits_exhausted" || code === "credits_unavailable") && typeof message === "string") {
+      return new ApiError(status, message, code);
+    }
     return new ApiError(status, messageForCode(code, status), code);
   }
   return new ApiError(status, messageForCode(undefined, status));
