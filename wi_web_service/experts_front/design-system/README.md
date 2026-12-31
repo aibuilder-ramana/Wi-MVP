@@ -11,7 +11,7 @@ Built from the Wi Experts Experience design canvas (expert onboarding v1–v3 an
 Every visual change is made here, so it is reused everywhere.
 
 - **Values** (color, size, radius, shadow, type): `tokens.css`. Type roles are defined only there.
-- **Controls and shared pieces**: `components.css` (`.wi-btn`, `.wi-field`, `.wi-composer`, `.wi-avatar`, `.wi-name`, `.wi-nav-item`, `.wi-msg-own`, `.wi-offer`), imported by both apps. The React components use the same classes.
+- **Controls and shared pieces**: `components.css` (`.wi-btn`, `.wi-field`, `.wi-composer`, `.wi-send`, `.wi-avatar`, `.wi-name`, `.wi-nav-item`, `.wi-msg-own`, `.wi-offer`), imported by both apps. The React components use the same classes.
 - **Screens** add layout only (width, margin, flex, responsive visibility). No hand-written colors, sizes, radii or font sizes.
 - Missing something? Add a token or a variant here first, then use it.
 - `check.mjs` enforces this in `npm run lint` of both apps (so in CI): it fails on hand-written

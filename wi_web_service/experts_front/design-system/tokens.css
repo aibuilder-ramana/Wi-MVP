@@ -101,8 +101,8 @@
   --text-field: 400 16px/1.5 var(--font-sans); /* Text typed in a field (16px stops the iPhone zoom). */
   --text-hero: 500 42px/1.2 var(--font-display); /* The visitor landing headline. */
   --text-answer: 400 16px/1.6 var(--font-sans); /* Wi's answers, read like a short document. */
-  --text-landing-title: 700 clamp(36px, 5vw, 54px)/1.08 var(--font-display); /* The visitor's home headline. */
-  --text-landing-lead: 400 clamp(16px, 1.7vw, 20px)/1.5 var(--font-sans); /* The line under it. */
+  --text-landing-title: 500 clamp(40px, 5vw, 56px)/1.1 var(--font-display); /* The visitor's home headline. */
+  --text-landing-lead: 400 clamp(18px, 1.7vw, 20px)/1.5 var(--font-sans); /* The line under it. */
   --text-composer-lg: 400 19px/26px var(--font-sans); /* The big message box of the visitor's home. */
   --text-fine: 400 12px/1.5 var(--font-sans); /* Fine print under a control or a name. */
   --text-meta: 500 12px/1.4 var(--font-sans); /* Time and delivery ticks inside a chat bubble, last-message time in the chat list. */

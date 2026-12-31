@@ -422,7 +422,7 @@ function ExpertChat({ chatId, expert = "", book }: {
                     type="submit"
                     aria-label="Send"
                     disabled={!draft.trim() || sending}
-                    className="flex size-[34px] shrink-0 items-center justify-center rounded-pill bg-brand-blue text-white hover:bg-brand-blue-hover disabled:bg-surface-sunk disabled:text-text-muted"
+                    className="wi-send"
                   >
                     <ArrowUpIcon size={16} />
                   </button>

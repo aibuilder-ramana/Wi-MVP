@@ -83,10 +83,7 @@ export function Composer({
           aria-label={sendLabel}
           disabled={!canSend}
           onClick={send}
-          className={cn(
-            "inline-flex size-11 shrink-0 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue",
-            canSend ? "bg-brand-blue text-white" : "cursor-not-allowed bg-disabled-fill text-disabled-ink",
-          )}
+          className="wi-send size-11"
         >
           <SendIcon />
         </button>

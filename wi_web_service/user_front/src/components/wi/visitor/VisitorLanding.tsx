@@ -80,9 +80,9 @@ export function VisitorLanding({ children, hasDraft, onPick, whatsappNumber }: {
   return (
     <div className={styles.viewport}>
       <div className={styles.landing}>
-        <h1>Better decisions, together.</h1>
+        <h1>Real problems.<br />Real solutions.</h1>
         <p className={styles.tagline}>
-          Get the best of AI and human expertise, from people you know to trusted experts.
+          Talk it through with someone who has been there.
         </p>
         <div className={styles.promptArea}>
           {children}

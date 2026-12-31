@@ -75,6 +75,23 @@
 /* A multi-line field: as tall as its rows. */
 .wi-field--area { height: auto; padding-block: var(--space-3); }
 
+/* The send button of a message box: a petrol square. Screens set only its size. */
+.wi-send {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: var(--size-button);
+  height: var(--size-button);
+  border-radius: var(--radius-lg);
+  background: var(--brand-blue);
+  color: var(--on-fill);
+  cursor: pointer;
+}
+.wi-send:hover { background: var(--brand-blue-hover); }
+.wi-send:focus-visible { outline: 2px solid var(--brand-blue); outline-offset: 2px; }
+.wi-send:disabled { background: var(--disabled-fill); color: var(--disabled-ink); cursor: not-allowed; }
+
 /* ---- Side menu ------------------------------------------------------------ */
 /* One entry of the desktop menu / drawer, in both apps. aria-current marks where you are. */
 .wi-nav-item {

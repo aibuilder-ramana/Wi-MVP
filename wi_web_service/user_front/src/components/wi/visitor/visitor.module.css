@@ -8,6 +8,7 @@
   min-height: 0;
   overflow-y: auto;
   padding: 36px clamp(16px, 2.5vw, 32px);
+  background: var(--surface-page);
 }
 
 .landing {
@@ -21,12 +22,12 @@
 .landing h1 {
   color: var(--heading);
   font: var(--text-landing-title);
-  letter-spacing: -0.045em;
+  letter-spacing: 0.02em;
 }
 
 .tagline {
   margin: 20px auto 36px;
-  color: var(--text-secondary);
+  color: var(--ink);
   font: var(--text-landing-lead);
 }
 
@@ -53,14 +54,6 @@
 .promptArea > form button[type="submit"] {
   width: 46px;
   height: 46px;
-}
-
-.promptArea > form button[type="submit"]:enabled {
-  color: var(--surface-card);
-}
-
-.promptArea > form button[type="submit"]:disabled {
-  background: var(--surface-subtle);
 }
 
 .promptArea > form button[type="submit"] svg {
@@ -90,7 +83,7 @@
 
 .chip, .more, .indicator {
   min-height: 44px;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-lg);
   padding: 4px 15px;
   font: var(--text-caption);
   text-align: center;
@@ -101,6 +94,7 @@
 .chip {
   border: 1px solid var(--border-control);
   background: var(--surface-card);
+  color: var(--brand-blue);
 }
 
 .more {

@@ -429,7 +429,7 @@ export default function WiChat() {
       onKeyDown={onKeyDown}
       disabled={sending}
       big={empty}
-      placeholder={quickPromptSelected ? "" : empty ? (guest ? "What's on your mind?" : "Ask Wi anything...") : "Reply to Wi"}
+      placeholder={quickPromptSelected ? "" : empty ? (guest ? "How can Wi help?" : "Ask Wi anything...") : "Reply to Wi"}
       hint={quickPromptSelected ? null : (
         guest ? (
           signInNeeded ? "Sign up to keep chatting with Wi" : null
@@ -451,9 +451,9 @@ export default function WiChat() {
             <div className="flex max-w-[640px] flex-col items-center gap-3.5 text-center">
               {guest ? (
                 <>
-                  <h1 className="hero m-0">Better decisions, together.</h1>
+                  <h1 className="hero m-0">Real problems.<br />Real solutions.</h1>
                   <p className="body m-0 text-text-secondary">
-                    Get the best of AI and human expertise, from people you know to trusted experts.
+                    Talk it through with someone who has been there.
                   </p>
                 </>
               ) : (
@@ -620,7 +620,7 @@ function SendButton({ disabled }: { disabled: boolean }) {
       type="submit"
       aria-label="Send"
       disabled={disabled}
-      className="flex size-9 shrink-0 items-center justify-center rounded-pill bg-ink text-white hover:opacity-85 disabled:bg-surface-sunk disabled:text-text-muted"
+      className="wi-send"
     >
       <ArrowUpIcon size={16} />
     </button>
