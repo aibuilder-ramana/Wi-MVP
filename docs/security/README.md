@@ -84,6 +84,29 @@ Do these in this order.
   again in the collector.
 - **Placeholder encryption key:** refused outside development.
 
+## Sign-in by WhatsApp link (2026-12-31, off until enabled)
+
+The owner asked to replace the 6-digit code with a link sent on WhatsApp
+(`wi_web_service/auth/link_signin.py`). It stays off (`SIGNIN_LINK_ENABLED`
+unset) until the owner's Meta template `wi_signin_link_v1` is approved. Until
+then the code is the way in, and both rest on the same sign-up rules.
+
+- The link is `https://<site>/l/<token>`. The token is Fernet-encrypted
+  (`ENCRYPTION_KEY`), so the number inside can't be read. It works once
+  (`auth_used_tokens`) for 10 minutes. Up to 5 links per number per hour,
+  plus the per-IP limit on `/l/` and `/auth/`.
+- A GET never signs in. Link scanners and previews fetch links, so `/l/<token>`
+  only redirects to `/signin/link#<token>`. The page then sends the token in a
+  POST. The `#fragment` never reaches a server or a Referer, and `/l/<token>`
+  is masked in logs and traces (`llm_gateway.pii`). Responses are `no-store`
+  and `no-referrer`.
+- The device that opens the link is signed in. The browser where the number
+  was typed is signed in too: it holds a 10-minute httpOnly "waiting" cookie
+  (also Fernet, and not usable as a link). While "Check WhatsApp" is on screen,
+  it asks `/auth/link/status` every 4 seconds. The link being opened is a
+  single-use mark in `auth_login_codes` under `link:<number>`.
+- Tests: `wi_common/tests/test_web_link_signin.py`.
+
 ## Deleting a user's data
 
 `make delete-account PHONE=<number>` (country code optional). Same steps

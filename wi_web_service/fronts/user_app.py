@@ -29,7 +29,7 @@ router = APIRouter(tags=["user-front"])
 
 PAGES = {"": "index.html", "circle": "circle.html", "connectors": "connectors.html",
          "channels": "channels.html", "settings": "settings.html", "expert-chat": "expert-chat.html",
-         "expert": "expert.html"}
+         "expert": "expert.html", "signin-link": "signin/link.html"}
 _NEVER = ("api/", "auth/", "internal/", "experts/", "experts", "webhooks/", "mcp")
 
 
@@ -65,6 +65,15 @@ async def become_an_expert_page(request: Request) -> Response:
     if not available():
         return RedirectResponse("/")
     return expert_front._serve(PAGES["expert"], _root())
+
+
+@router.api_route("/signin/link", methods=["GET", "HEAD"], include_in_schema=False)
+async def signin_link_page(request: Request) -> Response:
+    """Where a WhatsApp sign-in link lands (auth/link_signin.py): open to anyone, since it
+    signs them in. The token is in the #fragment, which the browser never sends here."""
+    if not available():
+        return RedirectResponse("/")
+    return expert_front._serve(PAGES["signin-link"], _root())
 
 
 @router.api_route("/expert-signup", methods=["GET", "HEAD"], include_in_schema=False)

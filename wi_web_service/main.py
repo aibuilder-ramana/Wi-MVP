@@ -93,6 +93,8 @@ app.add_middleware(RequestHostMiddleware)
 _PUBLIC_PREFIXES = ("/auth/", "/api/waitlist", "/waitlist", "/connect/", "/expert/",
                     # the short chat links (expert_gate/links.py): they sign a user in
                     "/c/",
+                    # the WhatsApp sign-in link (auth/link_signin.py)
+                    "/l/",
                     # the experts' public pages' data (expert_chats/public_profile.py): each
                     # call runs the open-times queries (owner, 2026-12-19)
                     "/api/public/",
@@ -173,6 +175,7 @@ async def health_check() -> dict[str, str]:
 
 
 # The site's own routes: sign-in by code, connecting Google, the home and the old pages.
+from wi_web_service.auth.link_signin import router as link_signin_router  # noqa: E402
 from wi_web_service.auth.routes import router as code_signin_router  # noqa: E402
 from wi_web_service.connectors.google_routes import router as google_connect_router  # noqa: E402
 from wi_web_service.legacy.routes import router as legacy_pages_router  # noqa: E402
@@ -180,6 +183,7 @@ from wi_web_service.legacy.routes import router as legacy_pages_router  # noqa: 
 app.include_router(legacy_pages_router)
 app.include_router(google_connect_router)
 app.include_router(code_signin_router)
+app.include_router(link_signin_router)
 
 
 # Last: the user app's static files (/_next/..., page data). After every
