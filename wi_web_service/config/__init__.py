@@ -28,6 +28,12 @@ class AppConfig(BaseSettings):
     # config value rather than hardcoded like the initial cohort, since
     # this is the number you'll actually want to tune without a redeploy.
     max_users: int = Field(default=200, alias="MAX_USERS")
+    # Sign-in by a link sent on WhatsApp instead of the 6-digit code (owner,
+    # 2026-12-31; auth/link_signin.py). Off until the owner's Meta template
+    # SIGNIN_LINK_TEMPLATE is approved: its button URL ends in {{1}}, the token.
+    signin_link_enabled: bool = Field(default=False, alias="SIGNIN_LINK_ENABLED")
+    signin_link_template: str = Field(default="wi_signin_link_v1", alias="SIGNIN_LINK_TEMPLATE")
+    signin_link_language: str = Field(default="en", alias="SIGNIN_LINK_LANGUAGE")
     # Wi's listing in ChatGPT's app directory: the welcome page's ChatGPT
     # choice opens it. Empty until listed - the page then shows the
     # connector address to add by hand.
