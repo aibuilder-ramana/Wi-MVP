@@ -13,12 +13,16 @@ zone.
     midnight-4 AM       with no day: which day? (tonight or tomorrow night)
     monthly 29th-31st   use the last day of shorter months, or skip them?
     the past            asked again, never saved
+    weekday, past date  the next such weekday, placed by code (the model's date
+                        arithmetic slips at month and year ends - live
+                        2026-12-30: "Friday" read as a day already past)
     weekday != date     confirmed first (and "next Friday": which one?)
 
-Everything here is pure (no I/O, no clock) so each rule is directly
-testable. Anything that can't be placed comes back with `needs` set - the
+Everything here is pure (no clock; one log line counts corrections) so each
+rule is directly testable. Anything that can't be placed comes back with `needs` set - the
 caller asks the user, it never guesses silently.
 """
+import logging
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta
 from typing import TYPE_CHECKING
@@ -35,6 +39,8 @@ from .recurrence import RecurrenceRule, first_on_or_after, rule_needs_month_end_
 
 if TYPE_CHECKING:
     from .reading import Reading
+
+logger = logging.getLogger("wi_nudges.time_rules")
 
 DEFAULT_HOUR = 9
 QUIET_START_HOUR = 22   # 10 PM
@@ -166,8 +172,10 @@ def _clock_time(reading: "Reading", result: Resolved, now_local: datetime | None
             # "raat 9 baje", "5 in the evening": the part of the day says which.
             hour = _hour_in_part(hour, reading.part_of_day)
         elif reading.no_am_pm:
+            # A named weekday is a day even without the model's date ("Friday at 9" is 9 AM, not 9 PM).
+            no_day = reading.day is None and reading.weekday is None
             today = (_next_of_am_pm(hour, minute, now_local)
-                     if now_local is not None and 1 <= hour <= 11 and reading.day is None and reading.repeat is None
+                     if now_local is not None and 1 <= hour <= 11 and no_day and reading.repeat is None
                      else None)
             hour, note = today or _bare_hour(hour)
             if note:
@@ -218,6 +226,31 @@ def _first_recurring(rule: RecurrenceRule, ends_on: date | None, moment: _Moment
     return first_due
 
 
+def _next_weekday(weekday: int, clock_time: time, now_local: datetime) -> date:
+    """The next day that is `weekday` (Monday 0) in the user's own zone:
+    today when the time is still ahead today, else the coming one."""
+    today = now_local.date()
+    day = today + timedelta(days=(weekday - today.weekday()) % 7)
+    if datetime.combine(day, clock_time) <= now_local:
+        day += timedelta(days=7)
+    return day
+
+
+def _weekday_day(reading: "Reading", moment: _Moment) -> date | None:
+    """The day of a one-off reminder whose phrase names a weekday. The model
+    gives both the date and the weekday; when its date is missing or already
+    past, code places the weekday (owner, 2026-12-30: "Friday" said on Wed
+    30 Dec was read as a past day). A future date on another weekday is
+    kept and confirmed first - the user may have named that date."""
+    if reading.weekday is None or reading.repeat is not None:
+        return moment.date_value
+    if moment.date_value is not None and datetime.combine(moment.date_value, moment.clock_time) > moment.now_local:
+        return moment.date_value
+    logger.info("reminder weekday placed by code",
+                extra={"reason": "no_date" if moment.date_value is None else "past_date"})
+    return _next_weekday(reading.weekday, moment.clock_time, moment.now_local)
+
+
 def _first_one_off(moment: _Moment, result: Resolved) -> datetime | None:
     """When a one-off reminder fires; None when `result` now says it is already past."""
     now_local, clock_time, date_value = moment.now_local, moment.clock_time, moment.date_value
@@ -253,9 +286,10 @@ def resolve(reading: "Reading | None", now_utc: datetime, tz_name: str, month_en
         return result
 
     moment = _Moment(now_local, _clock_time(reading, result, now_local), reading.day)
-    # Midnight-4 AM with no day given is ambiguous: tonight or tomorrow night?
+    # Midnight-4 AM with no day given is ambiguous: tonight or tomorrow night? A named
+    # weekday is a day ("Monday at 2 AM"), even when the model gave no date.
     if reading.clock is not None and moment.clock_time.hour < LATE_NIGHT_END_HOUR and reading.day is None \
-            and reading.repeat is None:
+            and reading.weekday is None and reading.repeat is None:
         return _ask_which_day(moment, result)
 
     if reading.repeat is not None:
@@ -264,6 +298,7 @@ def resolve(reading: "Reading | None", now_utc: datetime, tz_name: str, month_en
             rule["month_end"] = month_end or reading.month_end
         first_due = _first_recurring(rule, reading.ends_on, moment, result)
     else:
+        moment = _Moment(moment.now_local, moment.clock_time, _weekday_day(reading, moment))
         first_due = _first_one_off(moment, result)
     if first_due is None:
         return result
