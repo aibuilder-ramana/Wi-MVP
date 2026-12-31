@@ -399,7 +399,7 @@ function ExpertChat({ chatId, expert = "", book }: {
                     </div>
                   )}
                   {inPerson && (
-                    <p className="mx-auto m-0 mb-1.5 max-w-[680px] text-center text-xs text-text-muted">{first} will reply personally.</p>
+                    <p className="mx-auto m-0 mb-1.5 max-w-[680px] text-center fine text-text-muted">{first} will reply personally.</p>
                   )}
                 <form
                   onSubmit={submit}

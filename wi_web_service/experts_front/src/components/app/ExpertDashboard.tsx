@@ -326,8 +326,8 @@ function TwinRow() {
     <div className="flex items-center gap-3 border-t border-border-subtle pt-3">
       <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-surface-subtle text-ink [&_svg]:size-[17px]"><MessageCircleIcon /></span>
       <span className="flex min-w-0 flex-1 flex-col">
-        <span className="text-[14.5px] font-medium text-ink">Twin replies in your chats</span>
-        <span className="text-[12.5px] text-text-muted">
+        <span className="label text-ink">Twin replies in your chats</span>
+        <span className="caption text-text-muted">
           {error || (shown ? "On: it answers people in your chats, in your words" : "Off: you reply to every chat yourself")}
         </span>
       </span>
