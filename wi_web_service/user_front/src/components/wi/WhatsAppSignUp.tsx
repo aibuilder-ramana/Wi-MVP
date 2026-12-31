@@ -1,7 +1,8 @@
 "use client";
 // Sign up or sign in with WhatsApp: the only way into Wi (owner, 2026-12-16).
-// The number, then the 6-digit code Wi sends on WhatsApp (wi_web_service
-// main.py /auth/otp/request and /auth/otp/verify). A visitor's free chat
+// The number, then either a sign-in link Wi sends on WhatsApp (owner, 2026-12-31;
+// auth/link_signin.py, when /auth/methods says so) or the 6-digit code
+// (/auth/otp/request and /auth/otp/verify). A visitor's free chat
 // carries over into the account. Used inline in the chat, and as a dialog
 // opened by the header buttons, the menu, or Wi's "Sign up with WhatsApp"
 // button (openSignUp).
@@ -45,6 +46,22 @@ async function post(path: string, body: unknown): Promise<{ ok: boolean; message
 
 const RESEND_SECONDS = 30;
 const CODE_LENGTH = 6;
+// While "Check WhatsApp" is on screen: has the link been opened (here or on the phone)?
+const LINK_CHECK_MS = 4000;
+const LINK_MINUTES = 10;
+
+type Method = "link" | "code";
+
+/** Which way in the server offers; the code if it can't say. */
+async function signInMethod(): Promise<Method> {
+  try {
+    const response = await fetch("/auth/methods", { credentials: "same-origin" });
+    const data = (await response.json()) as { link?: boolean };
+    return response.ok && data.link ? "link" : "code";
+  } catch {
+    return "code";
+  }
+}
 
 /** The number, then the code. Signed in: the page reloads on the chat, with the free chat kept -
  *  or, with `onSignedIn` (expert sign-up), the page carries on in place with the new session. */
@@ -56,11 +73,16 @@ export function WhatsAppSignUp({ autoFocus = false, onSignedIn }: {
   const phoneField = usePhone();
   const { dial, phone, number } = phoneField;
   const [code, setCode] = useState("");
-  const [step, setStep] = useState<"number" | "code">("number");
+  const [step, setStep] = useState<"number" | "code" | "link">("number");
+  const [method, setMethod] = useState<Method>("code");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [wait, setWait] = useState(0);      // seconds until a new code may be asked for
   const codeRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    void signInMethod().then(setMethod);
+  }, []);
 
   useEffect(() => {
     if (step === "code") codeRef.current?.focus();
@@ -81,13 +103,61 @@ export function WhatsAppSignUp({ autoFocus = false, onSignedIn }: {
     }
     setBusy(true);
     setError("");
-    const sent = await post("/auth/otp/request", { phone_number: phone });
+    const sent = await post(method === "link" ? "/auth/link/request" : "/auth/otp/request", { phone_number: phone });
     setBusy(false);
     if (!sent.ok) return setError(sent.message);
     setCode("");
     setWait(RESEND_SECONDS);
-    setStep("code");
+    setStep(method === "link" ? "link" : "code");
   };
+
+  /** Signed in (by the code, or the link opened here or on another device). */
+  const finish = () => {
+    if (onSignedIn) {
+      setBusy(false);
+      // No page load here, so the menu and header learn they are signed in now (owner, 2026-12-20:
+      // the "free messages left - Sign up" box stayed after an expert verified their number).
+      refresh();
+      onSignedIn(readable(phone, dial));
+      return;
+    }
+    // Signed in: the chat opens again as the account (read once, with the free chat in it),
+    // or the expert's public page they came from (?next=/@...).
+    window.location.assign(nextAfterSignUp());   // a full load: the new session cookie
+  };
+
+  // "Check WhatsApp": every few seconds while the page is in view, until the link is opened or expires.
+  useEffect(() => {
+    if (step !== "link") return;
+    const until = Date.now() + LINK_MINUTES * 60_000;
+    let live = true;
+    const timer = window.setInterval(async () => {
+      if (document.visibilityState !== "visible") return;
+      if (Date.now() > until) {
+        window.clearInterval(timer);
+        if (live) setError("The link expired. Send a new one.");
+        return;
+      }
+      try {
+        const response = await fetch("/auth/link/status", { method: "POST", credentials: "same-origin" });
+        const data = (await response.json()) as { status?: string };
+        if (!live) return;
+        if (data.status === "signed_in") {
+          window.clearInterval(timer);
+          finish();
+        } else if (data.status === "expired") {
+          window.clearInterval(timer);
+          setError("The link expired. Send a new one.");
+        }
+      } catch { /* no connection for a moment: the next check tries again */ }
+    }, LINK_CHECK_MS);
+    return () => {
+      live = false;
+      window.clearInterval(timer);
+    };
+    // finish reads the latest props; re-running on them would restart the wait.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step]);
 
   const verify = async (value: string) => {
     if (busy || value.length !== CODE_LENGTH) return;
@@ -100,17 +170,7 @@ export function WhatsAppSignUp({ autoFocus = false, onSignedIn }: {
       codeRef.current?.focus();
       return setError(done.message);
     }
-    if (onSignedIn) {
-      setBusy(false);
-      // No page load here, so the menu and header learn they are signed in now (owner, 2026-12-20:
-      // the "free messages left - Sign up" box stayed after an expert verified their number).
-      refresh();
-      onSignedIn(readable(phone, dial));
-      return;
-    }
-    // Signed in: the chat opens again as the account (read once, with the free chat in it),
-    // or the expert's public page they came from (?next=/@...).
-    window.location.assign(nextAfterSignUp());   // a full load: the new session cookie
+    finish();
   };
 
   const typeCode = (raw: string) => {
@@ -131,9 +191,38 @@ export function WhatsAppSignUp({ autoFocus = false, onSignedIn }: {
           {busy ? <Spinner size={16} /> : <><WhatsAppGlyph size={17} />Continue with WhatsApp</>}
         </button>
         <p className="m-0 text-center text-xs leading-[18px] text-text-muted">
-          We&apos;ll send a 6-digit code to this number on WhatsApp.
+          {method === "link" ? "We'll send a sign-in link to this number on WhatsApp."
+            : "We'll send a 6-digit code to this number on WhatsApp."}
         </p>
       </form>
+    );
+  }
+
+  if (step === "link") {
+    return (
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-col items-center gap-2 rounded-2xl bg-surface-subtle px-4 py-5 text-center">
+          <WhatsAppGlyph size={26} />
+          <p className="m-0 text-[15px] font-medium text-ink">Check WhatsApp</p>
+          <p className="m-0 text-[13px] leading-5 text-text-secondary">
+            We sent a sign-in link to <span className="font-medium text-ink">{readable(phone, dial)}</span>.
+            Tap it to continue, here or on your phone.
+          </p>
+          {!error && <p className="m-0 flex items-center gap-1.5 text-xs text-text-muted"><Spinner size={12} />Waiting for you to tap it</p>}
+        </div>
+        {error && <p role="alert" className="m-0 text-[13px] text-danger-text">{error}</p>}
+        <p className="m-0 text-center text-xs text-text-muted">
+          {wait > 0 && !error ? (
+            <>Didn&apos;t get it? Send again in 0:{String(wait).padStart(2, "0")}</>
+          ) : (
+            <>Didn&apos;t get it? <button type="button" disabled={busy} onClick={() => { setError(""); void sendCode(); }} className="font-medium text-ink underline underline-offset-2">Send a new link</button></>
+          )}
+          {" · "}
+          <button type="button" onClick={() => { setStep("number"); setError(""); }} className="font-medium text-ink underline underline-offset-2">
+            Change number
+          </button>
+        </p>
+      </div>
     );
   }
 
