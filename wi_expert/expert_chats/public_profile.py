@@ -1,8 +1,10 @@
 """The expert's public page: beta.getwi.app/@<handle>,
 open to anyone with the link, no sign-in.
 
-    GET /api/public/experts/{expert_id}   the public profile, the links the expert
-                                          kept at sign-up, and the next open times
+    GET /api/public/experts/{expert_id}          the public profile, the links the expert
+                                                 kept at sign-up, and the next open times
+    GET /api/public/experts/{expert_id}/qr.png   the page's QR code (qr_code.py), and
+    GET /api/public/experts/{expert_id}/qr.svg   ?download=1 to save it as a file
 
 Only an expert who finished sign-up and isn't blocked has a page; anything else
 is a 404, the same as an unknown id. Only what the chat's profile already shows
@@ -30,6 +32,7 @@ from wi_expert.config import get_settings
 from wi_expert.expert_chats.starters import for_page as starters_for_page
 from wi_expert.expert_onboarding.router import fail
 
+from . import qr_code
 from .consultation import _free_slots, slot_label
 from .deps import require_chats_enabled
 from .expert_profile import profile_of
@@ -188,3 +191,40 @@ async def public_photo(expert_id: str) -> Response:
             "Cache-Control": "public, max-age=31536000, immutable",
             "X-Content-Type-Options": "nosniff",
         })
+
+
+@router.get("/api/public/experts/{expert_id}/qr.png")
+async def public_qr_png(expert_id: str, download: bool = False) -> Response:
+    """The page's QR code as a 1024 x 1024 PNG; ?download=1 saves it as a file."""
+    return await _qr(expert_id, "png", download)
+
+
+@router.get("/api/public/experts/{expert_id}/qr.svg")
+async def public_qr_svg(expert_id: str, download: bool = False) -> Response:
+    """The page's QR code as an SVG (the Profile and the Wi card show this one)."""
+    return await _qr(expert_id, "svg", download)
+
+
+async def _qr(address: str, kind: str, download: bool) -> Response:
+    """Drawn from the page's address on every request, nothing stored (qr_code.py):
+    for anyone who can see the page, by id or by handle."""
+    async with db_manager.session() as session:
+        expert = await expert_at(session, address)
+        if not _public(expert):
+            fail(404, "expert_not_found")
+        assert expert is not None  # noqa: S101 - narrowed by _public  # nosec B101
+        url = _public_url(expert)
+        if url is None or expert.public_slug is None:   # logged by _public_url
+            fail(404, "expert_not_found")
+        handle = expert.public_slug
+    headers = {
+        # The same address always gives the same image. A day, not a year, so a
+        # change to how codes are drawn reaches every browser quickly.
+        "Cache-Control": "public, max-age=86400",
+        "X-Content-Type-Options": "nosniff",
+    }
+    if download:
+        headers["Content-Disposition"] = f'attachment; filename="{qr_code.file_name(handle, kind)}"'
+    if kind == "png":
+        return Response(content=qr_code.png(url), media_type="image/png", headers=headers)
+    return Response(content=qr_code.svg(url), media_type="image/svg+xml", headers=headers)

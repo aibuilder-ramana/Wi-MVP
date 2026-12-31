@@ -13,14 +13,12 @@
     "@fontsource/space-grotesk": "^5.3.1",
     "lucide-react": "^1.94.0",
     "next": "16.5.3",
-    "qrcode": "^1.5.4",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
   "devDependencies": {
     "@tailwindcss/turbopack": "4.3.5",
     "@types/node": "^22.20.8",
-    "@types/qrcode": "^1.5.6",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^10",
