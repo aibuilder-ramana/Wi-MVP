@@ -13,6 +13,13 @@
   --avatar-6: #4A6670;
   --avatar-7: #8A4B62;
   --avatar-8: #343238;
+  /* Circle Intelligence: one per group, picked by the app (the server's own colors are not used). */
+  --circle-family: #A4553F;
+  --circle-friends: #6E6079;
+  --circle-work: #286568;
+  --circle-hood: #3D6B47;
+  --circle-community: #855A12;
+  --circle-unsorted: #5F5B63;
   --ink: #343238;
   --heading: var(--brand-blue); /* Screen titles and people's names (site/). */
   --ink-strong-blue: #343238;

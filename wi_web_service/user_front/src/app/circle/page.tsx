@@ -19,6 +19,9 @@ import {
   type CirclePersonDetail,
 } from "@/lib/api/circle";
 
+// The groups' colors are the design system's (tokens.css), by the server's circle key.
+const colorOf = (key: string) => `var(--circle-${key}, var(--circle-unsorted))`;
+
 function Initial({ letter, color }: { letter: string; color?: string }) {
   return (
     <span
@@ -79,7 +82,6 @@ export default function Circle() {
     }
   };
 
-  const colorOf = (key: string) => overview?.circles.find((c) => c.key === key)?.color;
 
   return (
     <WiPage intro="Who in your network knows what. Wi works it out from your conversations, and you can correct it.">
@@ -166,7 +168,7 @@ export default function Circle() {
                       )}
                     >
                       <span className="flex items-center gap-2">
-                        <span className="size-2.5 rounded-pill" style={{ background: c.color }} aria-hidden="true" />
+                        <span className="size-2.5 rounded-pill" style={{ background: colorOf(c.key) }} aria-hidden="true" />
                         <span className="label text-ink">{c.label}</span>
                         <span className="caption ml-auto text-text-muted">{c.count}</span>
                       </span>

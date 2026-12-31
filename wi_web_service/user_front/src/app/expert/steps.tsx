@@ -254,7 +254,7 @@ function StepRail({ at }: { at: number }) {
 
 // Google's sign-in button style (white, a thin border, the colour "G"; Google's branding guidelines),
 // padded so it never touches its edges when it shrinks to fit on a wide screen.
-const googleButton = "wi-btn wi-btn--secondary w-full";
+const googleButton = "wi-btn wi-btn--provider w-full";
 
 export const textButton = "link-text self-center text-text-secondary underline-offset-4 hover:text-ink hover:underline";
 
@@ -976,7 +976,7 @@ export function Row({ icon, title, detail, end }: { icon: ReactNode; title: Reac
       <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-surface-subtle text-ink">{icon}</span>
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="label truncate text-ink">{title}</span>
-        {detail && <span className="caption min-w-0 truncate text-text-secondary">{detail}</span>}
+        {detail && <span className="caption min-w-0 break-words text-text-secondary">{detail}</span>}
       </span>
       {end}
     </div>

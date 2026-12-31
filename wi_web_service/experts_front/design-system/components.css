@@ -38,6 +38,9 @@
 .wi-btn--secondary:hover { background: var(--brand-blue); color: var(--on-fill); }
 .wi-btn--ghost, .wi-btn--ghost:hover { background: transparent; color: var(--text-secondary); }
 .wi-btn--ghost:hover { background: var(--surface-subtle); color: var(--ink); }
+/* Another company's sign-in ("Continue with Google"): neutral, so their mark keeps their rules. */
+.wi-btn--provider, .wi-btn--provider:hover { background: var(--surface-card); border-color: var(--border-control); color: var(--ink); }
+.wi-btn--provider:hover { background: var(--surface-subtle); }
 /* The destructive confirmation itself. */
 .wi-btn--danger, .wi-btn--danger:hover { background: var(--danger); border-color: var(--danger); color: var(--on-fill); }
 /* An action that leads to a destructive confirmation. */
