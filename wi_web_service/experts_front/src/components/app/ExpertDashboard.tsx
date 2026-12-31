@@ -15,7 +15,9 @@ import { CalendarAlerts } from "@/components/availability/CalendarAlerts";
 import Link from "next/link";
 import { useEffect, useState, type ReactNode } from "react";
 import { AwardIcon, BotIcon, CalendarIcon, CheckIcon, ChevronRightIcon, CloseIcon, GlobeIcon, LinkIcon, Logo,
-         MessageCircleIcon, WalletIcon, cn } from "@/components/ui";
+         MessageCircleIcon, Switch, WalletIcon, cn } from "@/components/ui";
+import { setGlobalTwin } from "@/lib/api/chats";
+import { setSessionTwin, useSession } from "@/lib/chats/session";
 import type { ExpertOut } from "@/lib/api/types";
 import type { MeTwin } from "@/lib/chats/types";
 import { formatDuration, formatMoney } from "@/lib/onboarding/pricing";
@@ -229,7 +231,7 @@ function Pill({ tone, children }: { tone: "success" | "muted"; children: ReactNo
 }
 
 
-/** "Finish your setup" (shown in Settings): prices, availability, and the twin as coming soon. */
+/** "Finish your setup" (shown in Settings): prices, availability, the twin switch, and twin training as coming soon. */
 export function SetupPanel({ expert }: { expert: ExpertOut }) {
   const prices = expert.offerings.map((o) => `${formatDuration(o.duration_minutes)} · ${formatMoney(o.price_minor / 100, o.currency)}`);
   // Saved hours (either availability screen writes the same row) tick the step.
@@ -269,7 +271,9 @@ export function SetupPanel({ expert }: { expert: ExpertOut }) {
           </li>
         ))}
       </ul>
-      {/* "Set up your chat" was unclear (owner, 2026-12-18): it is the twin, shown as coming soon. */}
+      <TwinRow />
+      {/* "Set up your chat" was unclear (owner, 2026-12-18): it is the twin, shown as coming soon.
+          Training it stays coming soon (owner, 2026-12-31); only the on/off switch above is live. */}
       <div className="flex items-center gap-3 border-t border-border-subtle pt-3" aria-disabled="true">
         <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-surface-subtle text-text-muted [&_svg]:size-[17px]"><BotIcon /></span>
         <span className="flex min-w-0 flex-1 flex-col">
@@ -295,5 +299,40 @@ export function NotificationsPanel() {
         <Pill tone="success">On</Pill>
       </div>
     </Panel>
+  );
+}
+
+
+/** The twin in all chats, on or off (owner, 2026-12-31: the expert decides; on by default).
+ *  On: it answers people in the expert's 1-1 chats. Off: the expert replies to every chat themselves. */
+function TwinRow() {
+  const session = useSession();
+  const on = session.status === "ready" ? (session.me.twin?.enabled ?? true) : true;
+  const [pending, setPending] = useState<boolean | null>(null);
+  const [error, setError] = useState("");
+  const change = async (next: boolean) => {
+    setPending(next);
+    setError("");
+    try {
+      setSessionTwin((await setGlobalTwin(next)).twin);
+    } catch {
+      setError("Couldn't change it. Please try again.");
+    } finally {
+      setPending(null);
+    }
+  };
+  const shown = pending ?? on;
+  return (
+    <div className="flex items-center gap-3 border-t border-border-subtle pt-3">
+      <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-surface-subtle text-ink [&_svg]:size-[17px]"><MessageCircleIcon /></span>
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="text-[14.5px] font-medium text-ink">Twin replies in your chats</span>
+        <span className="text-[12.5px] text-text-muted">
+          {error || (shown ? "On: it answers people in your chats, in your words" : "Off: you reply to every chat yourself")}
+        </span>
+      </span>
+      <Switch checked={shown} onChange={(next) => void change(next)} label="Your twin answers in all my chats" hideLabel
+              disabled={session.status !== "ready" || pending !== null} />
+    </div>
   );
 }

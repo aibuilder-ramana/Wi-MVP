@@ -98,6 +98,10 @@ def test_whole_conversation_of_the_twin(answer_at, offers, total):
 def test_chat_closed_for_user(turns, stop_at, booked, closed):
     chat = _chat(twin_turns=turns, twin_stop_at=stop_at, booked_simulated_at=booked)
     assert chat_closed_for_user(chat) is closed
+    chat.twin_enabled = False                # the expert wrote here: open again (owner, 2026-12-31)
+    assert chat_closed_for_user(chat) is False
+    chat.twin_enabled = True
+    assert chat_closed_for_user(chat) is closed
 
 
 # --- ticks_for ------------------------------------------------------------------------------------------------

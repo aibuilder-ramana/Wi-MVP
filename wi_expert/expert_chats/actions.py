@@ -122,7 +122,8 @@ async def send_message(session: AsyncSession, access: ChatAccess, body: str, cli
     message = new_message(chat.id, sender=sender, kind="text", body=text, client_id=client_id)
     saved = [message]
     # "On" is this chat's own switch; a twin that already ran out of messages here has nothing to hand over.
-    if access.role == "expert" and chat.twin_enabled and _twin_can_still_answer(chat):
+    # The expert writing in a chat the twin closed opens it again (rules.chat_closed_for_user).
+    if access.role == "expert" and chat.twin_enabled and (_twin_can_still_answer(chat) or rules.chat_closed_for_user(chat)):
         chat.twin_enabled = False
         saved.append(system_line(chat, f"{access.expert_first_name} is replying personally",
                                   "twin_paused", "expert_replied"))
