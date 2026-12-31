@@ -115,7 +115,7 @@ export function ClarifyPanel({ questions, disabled, onSubmit, onSkip, who = "Wi"
     <section aria-label={`${who}'s questions`}
              className="mb-2 flex max-h-[min(60dvh,460px)] flex-col overflow-hidden rounded-xl border border-border-control bg-surface-card shadow-card">
       <header className="flex items-center gap-2 border-b border-border-subtle px-4 py-2.5">
-        <span className="label shrink-0 text-ink">Tell me a little more</span>
+        <span className="label wi-name shrink-0">Tell me a little more</span>
         {questions.length > 1 ? (
           <nav aria-label="Questions" className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
             {questions.map((x, i) => (

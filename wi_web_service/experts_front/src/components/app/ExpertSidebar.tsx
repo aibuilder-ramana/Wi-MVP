@@ -6,7 +6,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { Logo, SettingsIcon, cn } from "@/components/ui";
+import { Logo, SettingsIcon } from "@/components/ui";
 import { useSession } from "@/lib/chats/session";
 import { useExpert } from "@/lib/expert/store";
 import { tabsFor } from "./AppTabBar";
@@ -57,7 +57,7 @@ export function ExpertSidebar() {
           if (item.soon) {
             return (
               <li key={item.id}>
-                <span aria-disabled="true" className="caption flex h-10 items-center gap-2.5 rounded-lg px-2.5 text-text-muted">
+                <span aria-disabled="true" className="wi-nav-item">
                   <span className="flex size-[18px] items-center justify-center opacity-60 [&_svg]:size-[18px]">{item.icon}</span>
                   <span className="flex-1">{item.label}</span>
                   <span className="tag rounded-pill bg-surface-card px-2 py-0.5 text-text-secondary ring-1 ring-border-subtle">Coming soon</span>
@@ -68,9 +68,7 @@ export function ExpertSidebar() {
           return (
             <li key={item.id}>
               <Link href={item.href} aria-current={active ? "page" : undefined}
-                    className={cn("caption flex h-10 items-center gap-2.5 rounded-lg px-2.5 no-underline transition-colors",
-                                  active ? "bg-surface-card font-medium text-ink shadow-sm ring-1 ring-border-subtle"
-                                    : "text-text-secondary hover:bg-surface-card/70 hover:text-ink")}>
+                    className="wi-nav-item">
                 <span className="flex size-[18px] items-center justify-center [&_svg]:size-[18px]">{item.icon}</span>
                 <span className="flex-1">{item.label}</span>
                 {!!item.badge && (
@@ -90,9 +88,7 @@ export function ExpertSidebar() {
       {/* Settings (with Terms and privacy) when it isn't one of the tabs: above the account. */}
       {isExpert && !items.some((item) => item.id === "settings") && (
         <Link href="/settings" aria-current={pathname === "/settings" ? "page" : undefined}
-              className={cn("caption -mb-4 flex h-10 items-center gap-2.5 rounded-lg px-2.5 no-underline transition-colors",
-                            pathname === "/settings" ? "bg-surface-card font-medium text-ink shadow-sm ring-1 ring-border-subtle"
-                              : "text-text-secondary hover:bg-surface-card/70 hover:text-ink")}>
+              className="wi-nav-item -mb-4">
           <span className="flex size-[18px] items-center justify-center [&_svg]:size-[18px]"><SettingsIcon /></span>
           Settings
         </Link>

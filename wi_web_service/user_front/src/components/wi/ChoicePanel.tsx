@@ -78,7 +78,7 @@ export function ChoicePanel({ choosing, disabled, onPick }: {
              className="mb-2 flex max-h-[min(60dvh,460px)] flex-col overflow-hidden rounded-xl border border-border-control bg-surface-card shadow-card">
       <header className="flex items-start gap-2 border-b border-border-subtle px-4 py-2.5">
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <h2 className="label m-0 text-ink">{choosing.heading}</h2>
+          <h2 className="label wi-name m-0">{choosing.heading}</h2>
           {choosing.said && <p className="caption m-0 truncate text-text-muted">You said: “{choosing.said}”</p>}
         </div>
         <button type="button" aria-label="Hide the question" title="Hide" onClick={() => setHidden(true)}

@@ -36,7 +36,7 @@ export function SelectionBar({
         >
           <CloseIcon />
         </button>
-        <h1 aria-live="polite" className="header-title m-0 flex-1 whitespace-nowrap text-ink">
+        <h1 aria-live="polite" className="header-title m-0 flex-1 whitespace-nowrap">
           {count} selected
         </h1>
         {actions.map((a) =>

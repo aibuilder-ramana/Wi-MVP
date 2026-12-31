@@ -41,7 +41,7 @@ export function ScreenHeader({
   if (slot) {
     return createPortal(
       <>
-        <span className="header-title min-w-0 flex-1 truncate text-ink">{label}</span>
+        <span className="header-title min-w-0 flex-1 truncate">{label}</span>
         <Menu items={menuItems} label={menuLabel} />
       </>,
       slot,
@@ -63,7 +63,7 @@ export function ScreenHeader({
         ) : (
           logo && !inApp && <Logo size={28} className="lg:hidden" />
         )}
-        <span className="header-title flex-1 text-ink">{label}</span>
+        <span className="header-title flex-1">{label}</span>
         <Menu items={menuItems} label={menuLabel} />
       </div>
       {pct !== null && (

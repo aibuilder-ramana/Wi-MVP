@@ -13,7 +13,7 @@ export function WiPage({ intro, children }: { intro?: string; children: ReactNod
 }
 
 export function SectionLabel({ children }: { children: ReactNode }) {
-  return <h2 className="header-title m-0 text-ink">{children}</h2>;
+  return <h2 className="header-title m-0">{children}</h2>;
 }
 
 // `highlight` is kept for callers; the design keeps every card neutral and lets the status pill speak.

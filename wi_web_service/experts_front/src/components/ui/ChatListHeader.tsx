@@ -14,7 +14,7 @@ export function ChatListHeader({ menuItems = [] }: { menuItems?: MenuItem[] }) {
   if (slot) {
     return createPortal(
       <>
-        <h1 className="header-title m-0 min-w-0 flex-1 truncate text-ink">Chats</h1>
+        <h1 className="header-title m-0 min-w-0 flex-1 truncate">Chats</h1>
         <Menu items={menuItems} label="Chat list options" />
       </>,
       slot,

@@ -109,7 +109,7 @@
   --text-tag: 500 12px/1.4 var(--font-sans); /* Small pill tags ('Required', 'Optional', 'Fastest'). */
 }
 /* Headings are petrol; a text-* utility on the element still wins. */
-.display, .h1, .h2, .h3, .hero {
+.display, .h1, .h2, .h3, .hero, .header-title {
   color: var(--heading);
 }
 .display {

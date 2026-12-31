@@ -73,11 +73,7 @@ export function WebChatRow({ onNavigate }: { onNavigate?: () => void }) {
         onClick={onNavigate}
         aria-current={active ? "page" : undefined}
         title={title}
-        className={cn(
-          "caption flex h-10 items-center gap-2.5 rounded-md px-2 no-underline lg:h-8",
-          webChat && "pr-8",
-          active ? "bg-tint-selected font-medium text-ink" : "text-text-secondary hover:bg-surface-sunk hover:text-ink",
-        )}
+        className={cn("wi-nav-item", webChat && "pr-8")}
       >
         <MessageCircleIcon size={16} />
         <span className="min-w-0 flex-1 truncate">{title}</span>

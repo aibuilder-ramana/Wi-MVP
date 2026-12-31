@@ -171,11 +171,7 @@ function NavRow({
         aria-current={active ? "page" : undefined}
         aria-label={collapsed ? label : undefined}
         title={collapsed ? label : undefined}
-        className={cn(
-          "caption relative flex items-center rounded-md no-underline",
-          collapsed ? "size-9 justify-center" : "h-10 gap-2.5 px-2 lg:h-8",
-          active ? "bg-tint-selected font-medium text-ink" : "text-text-secondary hover:bg-surface-sunk hover:text-ink",
-        )}
+        className={cn("wi-nav-item relative", collapsed && "w-10 justify-center px-0")}
       >
         <Icon size={16} />
         {!collapsed && <span className="min-w-0 flex-1 truncate">{label}</span>}
@@ -245,7 +241,7 @@ function Menu({
                   <Link
                     href={expertChatHref(e.id)}
                     onClick={onNavigate}
-                    className="caption flex h-10 items-center gap-2.5 rounded-md px-2 text-text-secondary no-underline hover:bg-surface-sunk hover:text-ink lg:h-8"
+                    className="wi-nav-item"
                   >
                     <span className="tag flex size-5 shrink-0 items-center justify-center wi-avatar bg-surface-sunk text-text-secondary">
                       {e.avatar.initials}
@@ -400,7 +396,7 @@ function Frame({ children }: { children: ReactNode }) {
                 </span>
               )}
               <div className="flex min-w-0 flex-col">
-                <h1 className="header-title wi-name m-0 min-w-0 truncate">
+                <h1 className="header-title m-0 min-w-0 truncate">
                   {custom.href ? (
                     <a href={custom.href} title="View profile" className="text-inherit no-underline hover:underline">{custom.title}</a>
                   ) : custom.title}
@@ -412,7 +408,7 @@ function Frame({ children }: { children: ReactNode }) {
               )}
             </div>
           ) : (
-            <h1 className="header-title m-0 min-w-0 flex-1 truncate text-ink">{titleOf(pathname)}</h1>
+            <h1 className="header-title m-0 min-w-0 flex-1 truncate">{titleOf(pathname)}</h1>
           )}
           {/* User | Expert for experts; Become an expert for everyone else signed in (owner, 2026-12-16). */}
           {custom?.action && (

@@ -75,6 +75,24 @@
 /* A multi-line field: as tall as its rows. */
 .wi-field--area { height: auto; padding-block: var(--space-3); }
 
+/* ---- Side menu ------------------------------------------------------------ */
+/* One entry of the desktop menu / drawer, in both apps. aria-current marks where you are. */
+.wi-nav-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: var(--size-button);
+  padding-inline: var(--space-2);
+  border-radius: var(--radius-lg);
+  color: var(--brand-blue);
+  font: var(--text-button);
+  text-decoration: none;
+}
+.wi-nav-item:hover { background: var(--surface-card); }
+.wi-nav-item[aria-current] { background: var(--surface-sunk); }
+.wi-nav-item:focus-visible { outline: 2px solid var(--brand-blue); outline-offset: -2px; }
+.wi-nav-item[aria-disabled="true"] { background: none; color: var(--text-muted); }
+
 /* ---- Chat (user side) ----------------------------------------------------- */
 /* What the user wrote: on the right, on Warm Stone. The other side has no box. */
 .wi-msg-own { border-radius: var(--radius-xl); background: var(--surface-sunk); color: var(--ink); }

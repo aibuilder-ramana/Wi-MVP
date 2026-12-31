@@ -712,14 +712,14 @@ function ExpertMatch({ card, member, question }: { card: ExpertCard; member: boo
   // A visitor signs up first (WhatsApp); the card and its chat stay with them.
   const ask = member ? undefined : (event: React.MouseEvent) => { event.preventDefault(); openSignUp(); };
   return (
-    <div className="flex max-w-[560px] flex-col gap-3 rounded-xl border border-border-subtle bg-surface-card px-4 pb-3.5 pt-4">
+    <div className="wi-offer flex max-w-[560px] flex-col gap-3 px-4 pb-3.5 pt-4">
       <span className="tag font-semibold text-brand-blue">Best match</span>
       <div className="flex items-center gap-3">
-        <span className="label flex size-10 shrink-0 items-center justify-center wi-avatar bg-surface-sunk text-text-secondary">
+        <span className="label flex size-10 shrink-0 items-center justify-center wi-avatar bg-surface-card text-text-secondary">
           {card.initials}
         </span>
         <div className="flex min-w-0 flex-col">
-          <span className="label">{card.name}</span>
+          <span className="label wi-name">{card.name}</span>
           {card.headline && <span className="caption truncate text-text-secondary">{card.headline}</span>}
         </div>
       </div>
