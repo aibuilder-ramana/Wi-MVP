@@ -264,7 +264,7 @@ export function SetupPanel({ expert }: { expert: ExpertOut }) {
               </span>
               <span className="flex min-w-0 flex-1 flex-col">
                 <span className={cn("label", s.done ? "text-text-secondary" : "text-ink")}>{s.title}</span>
-                <span className="caption truncate text-text-muted">{s.detail}</span>
+                <span className="caption break-words text-text-muted">{s.detail}</span>
               </span>
               <ChevronRightIcon size={16} className="text-text-muted" />
             </Link>

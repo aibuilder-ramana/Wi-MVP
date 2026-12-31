@@ -2,6 +2,13 @@
 
 Chat messages. **Mine** is on the right in `chat-bubble-mine` (a very soft blue tint) with `chat-bubble-mine-ink` text (the same `ink` as theirs); **theirs** is on the left in `chat-bubble-theirs` (white) with a 1px `border-subtle`. Both `radius-sm`, 10px × 14px padding, `body` text, up to 88% (mine) / 92% (theirs) wide. The chat sits on `chat-surface` (light grey).
 
+## The expert's chat with a client (`.wi-turns`)
+
+Put `wi-turns` on the thread. Bubbles and sides go away: every turn is on the left, with no box and a
+`border-subtle` line under it; the client's words carry a 2px coral rule and a 14px indent. Who is
+talking is the sender line ("AI twin"), and the coral rule for the client. The rest of this file
+describes the bubbles, still used in the chat with Wi.
+
 ## Who is talking (above the bubble)
 
 - **AI twin, in the expert's view** (`variant="twin"`): the name in `caption` semibold / `text-secondary`, an **AI twin** tag (`tag`, `ai-tint` / `ai-ink`) and nothing else (no AI icon: the tag is enough). Every twin message carries the tag in the expert's view (where twin messages are on the right). The twin bubble can carry a small `Menu` (⋮) at the end of the name line ("Correct"); only the expert sees it.

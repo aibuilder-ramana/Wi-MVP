@@ -170,6 +170,7 @@ export function ExpertChat({ chatId, thread, detail }: { chatId: string; thread:
         }
         floating={hasNew ? <NewMessagesButton onClick={scrollToBottom} /> : undefined}
       >
+        <div className="wi-turns flex flex-col gap-3">
         <ChatMessages
           chatId={chatId}
           thread={thread}
@@ -183,6 +184,7 @@ export function ExpertChat({ chatId, thread, detail }: { chatId: string; thread:
             chatMessageId: message.id,
           })}
         />
+        </div>
       </MessageList>
       {correction && (
         <CorrectionSheet

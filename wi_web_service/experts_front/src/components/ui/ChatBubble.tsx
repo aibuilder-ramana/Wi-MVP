@@ -44,15 +44,16 @@ type ChatBubbleProps = {
   disabled?: boolean;
 };
 
+// Looks and sides: design-system/components.css (.wi-bubble, .wi-turn, .wi-turns).
 const colors = {
-  me: "bg-chat-bubble-mine text-chat-bubble-mine-ink",
-  them: "border border-border-subtle bg-chat-bubble-theirs text-ink",
+  me: "wi-bubble wi-bubble--me",
+  them: "wi-bubble wi-bubble--them",
 };
 // Where the message sits: the default variant places the bubble itself; the
 // others place a wrapper that also holds the sender line.
 const place = {
-  me: "max-w-[88%] self-end",
-  them: "max-w-[92%] self-start",
+  me: "wi-turn wi-turn--me",
+  them: "wi-turn wi-turn--them",
 };
 
 export function ChatBubble({
@@ -70,7 +71,7 @@ export function ChatBubble({
   menu,
 }: ChatBubbleProps) {
   const mine = from === "me";
-  const body = cn("body flex flex-col items-start gap-1 rounded-sm px-3.5 py-2.5 text-left", colors[from]);
+  const body = cn("body flex flex-col items-start gap-1 text-left", colors[from]);
   const hasMeta = Boolean(time) || Boolean(ticks);
   const content = (
     <>
@@ -78,7 +79,7 @@ export function ChatBubble({
       {!thinking && error && <span className="caption font-medium text-warning-ink">{error}</span>}
       {!thinking && footer}
       {hasMeta && !thinking && (
-        <span className="meta flex items-center gap-1 self-end">
+        <span className="wi-bubble-meta meta flex items-center gap-1">
           {time && <span className={mine ? "text-chat-bubble-mine-meta" : "text-text-muted"}>{time}</span>}
           {variant === "expert-ai" && (
             <SparkleIcon
@@ -111,7 +112,7 @@ export function ChatBubble({
 
   const legacy = variant === "default";
   return (
-    <div className={cn("flex flex-col gap-1.5 animate-[wiPop_0.35s_ease-out]", legacy ? "self-stretch" : cn(place[from], mine ? "items-end" : "items-start"))}>
+    <div className={cn("flex flex-col gap-1.5 animate-[wiPop_0.35s_ease-out]", legacy ? "self-stretch" : cn(place[from], !mine && "items-start"))}>
       {legacy && sender && (
         <div className="caption m-0 flex items-center gap-1.5 font-semibold text-text-secondary">
           <Avatar name={sender.name} size="sm" />
@@ -126,7 +127,7 @@ export function ChatBubble({
         </p>
       )}
       {!legacy && variant !== "wi" && sender && (
-        <div className={cn("caption m-0 flex items-center gap-1.5 self-stretch", mine && "justify-end")}>
+        <div className="wi-turn-sender caption m-0 flex items-center gap-1.5 self-stretch">
           <span className="min-w-0 truncate font-semibold text-text-secondary">{sender.name}</span>
           {variant === "twin" && <span className="tag shrink-0 rounded-pill bg-ai-tint px-1.5 py-px text-ai-ink">AI twin</span>}
           {menu && <span className="ml-auto shrink-0">{menu}</span>}

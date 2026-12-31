@@ -15,7 +15,7 @@ export function NavRow({ href, icon, title, detail }: { href: string; icon: Reac
       <IconTile>{icon}</IconTile>
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="label">{title}</span>
-        <span className="caption truncate text-text-secondary">{detail}</span>
+        <span className="caption break-words text-text-secondary">{detail}</span>
       </span>
       <ChevronRightIcon size={18} className="text-text-muted" />
     </Link>

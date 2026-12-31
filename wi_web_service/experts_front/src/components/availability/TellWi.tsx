@@ -50,7 +50,7 @@ export function TellWi({ settings, placeholder, chips, onProposal }: {
           className="body h-9 min-w-0 flex-1 border-0 bg-transparent text-ink outline-none"
         />
         <button type="submit" disabled={busy || !text.trim()} aria-label="Send"
-                className="flex size-9 shrink-0 items-center justify-center rounded-full bg-brand-blue text-white disabled:bg-disabled-fill disabled:text-disabled-ink">
+                className="wi-send size-9">
           {busy ? <Spinner size={16} /> : <span aria-hidden="true">↑</span>}
         </button>
       </form>

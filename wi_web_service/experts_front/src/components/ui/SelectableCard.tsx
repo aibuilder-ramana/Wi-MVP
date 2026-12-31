@@ -35,11 +35,11 @@ export function SelectableCard({
     >
       {leading && <span className="shrink-0">{leading}</span>}
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="label truncate text-ink">{title}</span>
+        <span className="label break-words text-ink">{title}</span>
         {detail && (
           <span
             className={cn(
-              "caption truncate",
+              "caption break-words",
               state === "connected" ? "text-success-ink" : "text-text-secondary",
             )}
           >

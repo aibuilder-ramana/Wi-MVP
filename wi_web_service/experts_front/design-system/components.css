@@ -123,6 +123,25 @@
 /* A surface that shows up in the chat only when it helps: an offer, times to pick. */
 .wi-offer { border-radius: var(--radius-xl); background: var(--tint-blue); }
 
+/* ---- Chat (expert app) ---------------------------------------------------- */
+/* By default bubbles: mine on the right, theirs on the left (the chat with Wi). */
+.wi-turn { max-width: 92%; align-self: flex-start; }
+.wi-turn--me { max-width: 88%; align-self: flex-end; align-items: flex-end; }
+.wi-turn-sender { justify-content: flex-start; }
+.wi-turn--me .wi-turn-sender { justify-content: flex-end; }
+.wi-bubble { border: 1px solid transparent; border-radius: var(--radius-sm); padding: 10px 14px; }
+.wi-bubble--me { background: var(--chat-bubble-mine); color: var(--chat-bubble-mine-ink); }
+.wi-bubble--them { border-color: var(--border-subtle); background: var(--chat-bubble-theirs); color: var(--ink); }
+.wi-bubble-meta { align-self: flex-end; }
+/* A client's chat as the expert reads it (site/): everything on the left, no boxes, a line under
+   each turn, and the client's words marked with a coral rule. */
+.wi-turns .wi-turn { max-width: none; align-self: stretch; align-items: stretch; }
+.wi-turns .wi-turn-sender { justify-content: flex-start; }
+.wi-turns .wi-bubble { border: 0; border-radius: 0; padding: 0; background: none; color: var(--ink); }
+.wi-turns .wi-bubble--them { border-left: 2px solid var(--brand-green); padding-left: 14px; }
+.wi-turns .wi-bubble-meta { align-self: flex-start; }
+.wi-turns > * { padding-bottom: var(--space-3); border-bottom: 1px solid var(--border-subtle); }
+
 /* ---- Composer ------------------------------------------------------------ */
 /* The box a message is written in (both apps). The text area inside draws no border of its own. */
 .wi-composer {
