@@ -1,59 +1,31 @@
 "use client";
-// The Wi card's QR code: error correction M, #0E2F6B on white with a quiet zone.
-// Each horizontal run of dark squares is one rounded bar; the three corner
-// markers are rounded squares with a round centre. Still a standard QR code.
-import QRCode from "qrcode";
-import { useMemo } from "react";
+// An expert's QR code, drawn by Wi's server from their page's address on each request
+// (wi-expert, expert_chats/qr_code.py; owner, 2026-12-31: nothing stored). The Profile,
+// the public page's Wi card and the downloads all show this one code: black on white,
+// error correction H, a 4-module quiet zone, so it scans on screen and in print.
+import { useState } from "react";
 
-const INK = "#0E2F6B";
-const QUIET = 4;            // modules of clear space on every side (the QR standard)
-
-/** An SVG path for a square of side `w` at (x, y) with corners of radius `r`. */
-function roundedSquare(x: number, y: number, w: number, r: number): string {
-  const s = w - 2 * r;
-  return `M${x + r} ${y}h${s}a${r} ${r} 0 0 1 ${r} ${r}v${s}a${r} ${r} 0 0 1-${r} ${r}h-${s}a${r} ${r} 0 0 1-${r}-${r}v-${s}a${r} ${r} 0 0 1 ${r}-${r}z`;
+/** The code's address: the SVG for the page, the 1024 px PNG or the SVG to save. */
+export function qrImage(expertId: string, kind: "svg" | "png", download = false): string {
+  return `/api/public/experts/${encodeURIComponent(expertId)}/qr.${kind}${download ? "?download=1" : ""}`;
 }
 
-export function WiQr({ value, size, label }: { value: string; size: number; label: string }) {
-  const { count, bars } = useMemo(() => {
-    const qr = QRCode.create(value, { errorCorrectionLevel: "M" });
-    const n = qr.modules.size;
-    const dark = (x: number, y: number) => Boolean(qr.modules.get(y, x));
-    const inFinder = (x: number, y: number) =>
-      (x < 7 && y < 7) || (x >= n - 7 && y < 7) || (x < 7 && y >= n - 7);
-    const runs: { x: number; y: number; w: number }[] = [];
-    for (let y = 0; y < n; y++) {
-      let x = 0;
-      while (x < n) {
-        if (dark(x, y) && !inFinder(x, y)) {
-          const start = x;
-          while (x < n && dark(x, y) && !inFinder(x, y)) x++;
-          runs.push({ x: start, y, w: x - start });
-        } else {
-          x++;
-        }
-      }
-    }
-    return { count: n, bars: runs };
-  }, [value]);
-
-  const total = count + QUIET * 2;
-  const finders = [[0, 0], [count - 7, 0], [0, count - 7]];
+export function WiQr({ expertId, size, label }: { expertId: string; size: number; label: string }) {
+  // The image reserves its size while it loads. If it can't load, a box of the same
+  // size says so (never a broken-image icon); the address and Copy link sit beside it,
+  // and opening the page again tries again.
+  const [failed, setFailed] = useState(false);
+  if (failed) {
+    return (
+      <div role="img" aria-label={label} style={{ width: size, height: size }}
+           className="flex shrink-0 items-center justify-center rounded-md border border-border-subtle bg-surface-subtle p-3 text-center text-xs leading-4 text-text-muted">
+        QR code unavailable right now
+      </div>
+    );
+  }
   return (
-    <svg role="img" aria-label={label} width={size} height={size} viewBox={`0 0 ${total} ${total}`}
-         shapeRendering="geometricPrecision" style={{ display: "block", background: "#FFFFFF" }}>
-      <g transform={`translate(${QUIET} ${QUIET})`} fill={INK}>
-        {bars.map((b) => (
-          <rect key={`${b.x}-${b.y}`} x={b.x + 0.06} y={b.y + 0.06} width={b.w - 0.12} height={0.88} rx={0.44} />
-        ))}
-        {finders.map(([fx, fy]) => (
-          <g key={`${fx}-${fy}`}>
-            {/* Gently rounded (0.7 of a square): rounder corner markers stop common scanners finding them. */}
-            <path fillRule="evenodd" d={roundedSquare(fx, fy, 7, 0.7) + roundedSquare(fx + 1, fy + 1, 5, 0.35)} />
-            <circle cx={fx + 3.5} cy={fy + 3.5} r={1.5} />
-          </g>
-        ))}
-      </g>
-    </svg>
+    // eslint-disable-next-line @next/next/no-img-element -- an image Wi's server draws
+    <img src={qrImage(expertId, "svg")} alt={label} width={size} height={size}
+         onError={() => setFailed(true)} className="block shrink-0 bg-white" />
   );
 }

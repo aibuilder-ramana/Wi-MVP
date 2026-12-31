@@ -93,7 +93,8 @@ jobs:
           echo "PIP_CONSTRAINT=$RUNNER_TEMP/constraints.txt" >> "$GITHUB_ENV"
       - name: Install every package (same order as the Dockerfiles)
         run: |
-          pip install pytest pytest-asyncio pytest-cov
+          # zxing-cpp (Apache-2.0): the QR code tests read each code back (wi_expert/tests/test_expert_qr_code.py).
+          pip install pytest pytest-asyncio pytest-cov zxing-cpp==3.2.3
           pip install -e llm_gateway -e wi_meta -e wi_common -e wi_connectors \
             -e wi_consumers/wi_personfinder -e wi_consumers/wi_nudges -e wi_consumers/wi_rag \
             -e wi_super_root -e wi_web_service -e wi_expert

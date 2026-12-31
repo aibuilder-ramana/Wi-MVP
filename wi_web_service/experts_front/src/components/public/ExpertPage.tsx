@@ -268,11 +268,14 @@ export function ExpertPage({ id, address, data }: { id: string; address: string;
           </Card>
 
           <Card title={`Know someone who should talk to ${first}?`} note={`Share this page. They can ask ${first} a question or book a consultation.`}>
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-              {url && (
-                <div className="flex min-w-0 flex-1 items-center gap-3 rounded-lg border border-border-subtle p-3">
-                  <WiQr value={url} size={64} label={`QR code for ${profile.name}'s Wi page`} />
-                  <div className="flex min-w-0 flex-col gap-0.5">
+            {/* Stacked on every screen: beside the buttons, the bigger code left the address no room. */}
+            <div className="flex flex-col gap-3">
+              {data.public_url && (
+                // The code above the address on a phone (beside it, 160 px left the address no room).
+                <div className="flex min-w-0 flex-1 flex-col items-center gap-3 rounded-lg border border-border-subtle p-3 text-center sm:flex-row sm:text-left">
+                  {/* 160 px, the same as the expert's Profile: it scans from a screen even for the longest address. */}
+                  <WiQr expertId={id} size={160} label={`QR code for ${profile.name}'s Wi page`} />
+                  <div className="flex min-w-0 max-w-full flex-col gap-0.5">
                     <span className="truncate text-sm font-medium text-ink">{host(url)}{new URL(url, "https://x").pathname}</span>
                     <span className="text-xs leading-4 text-text-muted">{askLine(data.ask_me ?? null)}</span>
                   </div>
