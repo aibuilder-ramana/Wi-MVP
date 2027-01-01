@@ -119,7 +119,7 @@ export function AvailabilitySetup({ initial }: { initial: Setup }) {
         <Callout variant="consent">
           {setup.google.connected && setup.google.error !== "reconnect" ? "Wi couldn't check your calendar. Please try again shortly." : <>
           {setup.google.connected ? "Wi can't read your Google Calendar. Reconnect it." : "Connect Google Calendar so Wi never offers a time you're busy."}{" "}
-          <a className="font-semibold" href="/experts/calendar/google">{setup.google.connected ? "Reconnect" : "Connect"}</a>
+          <a className="font-semibold" href="/experts/calendar/google/connect">{setup.google.connected ? "Reconnect" : "Connect"}</a>
           </>}
         </Callout>
       )}

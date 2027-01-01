@@ -2,7 +2,6 @@
 function toggleDrawer(){document.getElementById('drawer').classList.toggle('open');}
 function closeDrawer(){document.getElementById('drawer').classList.remove('open');}
 function logOut(){fetch('/auth/logout',{method:'POST'}).then(()=>{location.href='/login';});}
-function connectGoogle(){location.href='/connect/google';}
 function hideSuggestionsSoon(){setTimeout(()=>hideSuggestions(),150);}
 function renderSidebarFooter(name, phone, avatarUrl) {
   const el = document.getElementById('sidebarFooter');

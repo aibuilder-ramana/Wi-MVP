@@ -9,6 +9,7 @@ import asyncio
 import uuid
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
+from html import unescape
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -370,12 +371,13 @@ def test_an_expired_or_forged_connect_link_is_refused(client):
 
 
 @pytest.mark.parametrize("page", ["/connect/whatsapp"])
-def test_opening_a_connect_link_only_shows_a_continue_button(client, page):
+def test_opening_a_connect_link_only_shows_the_review(client, page):
     """A WhatsApp link preview (a GET) must not spend the token or sign anyone
     in - and the GET never carries the token: it is in the #fragment."""
     for _ in range(2):
         response = client.get(page, follow_redirects=False)
         assert response.status_code == 200 and session.SESSION_COOKIE not in response.cookies
+        assert 'data-google-review="whatsapp"' in response.text and 'name="sources"' in response.text
         assert f'action="{page}"' in response.text and 'method="post"' in response.text
         assert "window.location.hash" in response.text and "history.replaceState" in response.text
 
@@ -391,9 +393,10 @@ def test_a_valid_connect_link_signs_in_and_goes_to_google(client, monkeypatch):
     monkeypatch.setattr(oauth, "build_authorization_url", lambda sources, redirect, state: (f"https://accounts.google.test/?state={state}", "verifier"))
     response = client.post("/connect/whatsapp", data={"token": mint_token("connect", USER_ID)}, follow_redirects=False)
 
-    assert response.status_code == 303 and response.headers["location"].startswith("https://accounts.google.test/")
-    state = response.headers["location"].split("state=")[1]
-    assert response.cookies[google_routes.STATE_COOKIE] == state
+    assert response.status_code == 200 and "window.location.replace" in response.text
+    assert response.headers["cache-control"] == "no-store"
+    state = response.cookies[google_routes.STATE_COOKIE]
+    assert f'href="https://accounts.google.test/?state={state}"' in response.text
     assert response.cookies[google_routes.ONBOARDING_USER_ID_COOKIE] == str(USER_ID)
     claims = jwt.decode(response.cookies[session.SESSION_COOKIE], get_settings().session.secret_key, algorithms=[session.JWT_ALGORITHM])
     assert claims["sub"] == str(USER_ID)
@@ -402,7 +405,7 @@ def test_a_valid_connect_link_signs_in_and_goes_to_google(client, monkeypatch):
 def test_a_connect_link_works_only_once(client, monkeypatch):
     monkeypatch.setattr(oauth, "build_authorization_url", lambda sources, redirect, state: ("https://accounts.google.test/", "verifier"))
     token = mint_token("connect", USER_ID)
-    assert client.post("/connect/whatsapp", data={"token": token}, follow_redirects=False).status_code == 303
+    assert client.post("/connect/whatsapp", data={"token": token}, follow_redirects=False).status_code == 200
     client.cookies.clear()
     again = client.post("/connect/whatsapp", data={"token": token}, follow_redirects=False)
     assert again.status_code == 400 and session.SESSION_COOKIE not in again.cookies
@@ -414,3 +417,20 @@ def test_signing_out_clears_the_cookie_with_secure_and_httponly(client):
     cookie = client.post("/auth/logout").headers["set-cookie"]
     assert cookie.startswith(f'{session.SESSION_COOKIE}=""')
     assert "Secure" in cookie and "HttpOnly" in cookie and "SameSite=lax" in cookie and "Max-Age=0" in cookie
+
+
+@pytest.mark.parametrize("source", ["gmail", "calendar"])
+def test_whatsapp_only_requests_the_selected_app(client, source):
+    from urllib.parse import parse_qs, urlsplit
+
+    token = mint_token("connect", USER_ID)
+    invalid = client.post("/connect/whatsapp", data={"token": token, "sources": "drive"}, follow_redirects=False)
+    assert invalid.status_code == 400 and not invalid.cookies
+    # Correcting a bad selection should not require a fresh link.
+    response = client.post("/connect/whatsapp", data={"token": token, "sources": source}, follow_redirects=False)
+    assert response.status_code == 200 and token not in response.text
+    assert response.cookies[google_routes.SOURCES_COOKIE] == source
+    url = unescape(response.text.split('id="google" href="')[1].split('"')[0])
+    scopes = parse_qs(urlsplit(url).query)["scope"][0]
+    assert ("gmail" in scopes) == (source == "gmail")
+    assert ("calendar" in scopes) == (source == "calendar")

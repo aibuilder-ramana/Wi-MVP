@@ -1,0 +1,289 @@
+/* The Google permissions review, in Wi's look (owner, 2026-12-31): light only, Wi's
+   tokens (experts_front/design-system/tokens.css, copied here because this dialog lives in
+   a shadow root and on a bare page), and Wi's green - the "Verified by Wi" colour - for the
+   signals of trust: the shield, the lock, the certification. */
+* { box-sizing: border-box; }
+dialog {
+  color-scheme: light;
+  --ink: #0e2f6b; --text-secondary: #44587a; --text-muted: #5a6b88;
+  --brand-blue: #1f5fd1; --brand-blue-hover: #1a52b6; --tint-blue: #e3edfc; --tint-blue-soft: #eef4fe;
+  --text-chip: #12408f; --surface-card: #fff; --surface-subtle: #f7faff; --tint-selected: #f2f7ff;
+  --border-subtle: #dce5f4; --border-control: #c9d6ec; --border-info: #cfddf6;
+  --success: #1e7e3e; --success-ink: #1e6b35; --success-tint: #edf7f0; --success-border: #9fd3b0;
+  --switch-off: #7384a8; --shadow-card: 0 1px 2px rgba(14, 47, 107, 0.06), 0 12px 32px rgba(14, 47, 107, 0.1);
+  --shadow-lift: 0 12px 28px rgba(14, 47, 107, 0.08);
+  margin: auto; padding: 0; color: var(--ink);
+  font: 400 15px/1.45 Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  position: fixed; width: min(100%, 460px); overflow: auto; overscroll-behavior: contain;
+  max-width: calc(100vw - 24px);
+  max-height: calc(100dvh - 32px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  background: var(--surface-card); border: 1px solid var(--border-subtle); border-radius: 16px;
+  box-shadow: var(--shadow-card); outline: none; scrollbar-width: thin;
+}
+dialog::backdrop { background: rgba(14, 47, 107, 0.45); }
+dialog[data-page="trust"],
+dialog[data-page="details"] { width: min(100%, 480px); }
+dialog[data-page="guide"] { width: min(100%, 500px); }
+
+button {
+  font: inherit; color: inherit; display: inline-flex; align-items: center; justify-content: center;
+  background: none; cursor: pointer; border: 0; padding: 0; transition: background 0.15s, color 0.15s;
+}
+button:disabled { cursor: default; opacity: 0.5; }
+button:focus-visible { outline: 2px solid var(--brand-blue); outline-offset: 2px; }
+svg,
+img { display: block; flex: none; }
+img { object-fit: contain; }
+p,
+h1,
+h2 { margin: 0; }
+b { font-weight: 600; }
+h1:focus { outline: none; }
+
+.sheet { padding: 24px 28px 28px; text-align: center; animation: appear 0.2s ease both; }
+@keyframes appear { from { opacity: 0.3; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+
+/* Top: back, the three steps, close */
+.top {
+  display: flex; justify-content: space-between; align-items: center; position: absolute;
+  inset: 14px 14px auto; pointer-events: none; z-index: 3;
+}
+.top button {
+  pointer-events: auto; width: 32px; height: 32px; border-radius: 8px; color: var(--text-secondary);
+}
+.top button:hover { background: var(--tint-selected); color: var(--ink); }
+.rail { display: flex; justify-content: center; gap: 6px; height: 4px; margin: 6px auto 22px; }
+.rail i { width: 22px; height: 4px; border-radius: 999px; background: var(--border-subtle); }
+.rail .here { background: var(--brand-blue); }
+
+/* Step 1: choose the apps */
+.identity { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 18px auto 18px; }
+.apptile {
+  display: grid; place-items: center; width: 56px; height: 56px; border-radius: 14px;
+  background: var(--surface-card); border: 1px solid var(--border-subtle); box-shadow: var(--shadow-lift);
+}
+.apptile img { width: 32px; height: 32px; }
+.bridge {
+  display: grid; place-items: center; width: 30px; height: 30px; border-radius: 999px;
+  background: var(--success-tint); color: var(--success); box-shadow: 0 0 0 1px var(--success-border);
+}
+h1 { font-size: 22px; font-weight: 600; line-height: 1.27; letter-spacing: -0.01em; color: var(--ink); text-wrap: balance; }
+.lead { font-size: 15px; line-height: 1.5; color: var(--text-secondary); margin: 8px auto 0; text-wrap: pretty; }
+.services {
+  margin: 22px auto 0; border: 1px solid var(--border-subtle); border-radius: 14px; padding: 0 16px;
+  text-align: left;
+}
+.service { width: 100%; padding: 14px 0; gap: 14px; display: flex; align-items: center; text-align: left; }
+.service + .service,
+.privacyRow + .privacyRow { border-top: 1px solid var(--border-subtle); }
+.service .name { display: block; flex: 1; }
+.name b,
+.privacyRow b { display: block; font-size: 15px; font-weight: 600; line-height: 1.35; color: var(--ink); }
+.name span,
+.privacyRow p { display: block; color: var(--text-secondary); font-size: 13.5px; line-height: 1.45; margin-top: 3px; }
+.service img { width: 30px; height: 30px; }
+.switch {
+  width: 40px; height: 24px; padding: 3px; border-radius: 999px; background: var(--switch-off);
+  display: block; flex: none; transition: background 0.15s;
+}
+.switch i {
+  display: block; width: 18px; height: 18px; border-radius: 50%; background: #fff;
+  box-shadow: 0 1px 2px rgba(14, 47, 107, 0.25); transition: transform 0.18s;
+}
+[aria-checked="true"] .switch { background: var(--brand-blue); }
+[aria-checked="true"] .switch i { transform: translateX(16px); }
+.required {
+  font-size: 12px; font-weight: 600; color: var(--text-chip); background: var(--tint-blue);
+  border-radius: 999px; padding: 3px 9px;
+}
+.hint {
+  display: flex; align-items: center; justify-content: center; gap: 6px; color: var(--success-ink);
+  font-size: 13px; margin: 14px auto 18px; min-height: 19px;
+}
+.primary {
+  width: 100%; height: 48px; border-radius: 10px; background: var(--brand-blue); color: #fff;
+  font-weight: 600; font-size: 15px; gap: 8px;
+}
+.primary:hover:not(:disabled) { background: var(--brand-blue-hover); }
+
+/* Step 2: you're in control */
+.trust-icon {
+  width: 60px; height: 60px; border-radius: 50%; display: grid; place-items: center;
+  margin: 18px auto 14px; color: var(--success); background: var(--success-tint);
+  box-shadow: 0 0 0 6px color-mix(in srgb, var(--success-tint) 60%, transparent), inset 0 0 0 1px var(--success-border);
+}
+.privacy { text-align: left; margin: 18px auto 0; }
+.privacyRow { display: flex; gap: 14px; padding: 13px 0; align-items: flex-start; }
+.privacyRow > div:last-child { flex: 1; }
+.privacyRow > svg { color: var(--success-ink); margin-top: 1px; }
+.privacyRow > img { margin-top: 1px; }
+.audit {
+  border: 1px solid var(--success-border); border-radius: 14px; padding: 12px 14px; gap: 14px;
+  align-items: center; background: var(--success-tint); margin: 4px 0 6px;
+}
+.audit + .privacyRow { border-top: 0; }
+.audit .tac {
+  position: relative; width: 72px; height: 42px; border-radius: 8px; background: #fff; overflow: hidden;
+  flex: none; box-shadow: inset 0 0 0 1px var(--border-subtle);
+}
+.tac img { position: absolute; width: 100px; height: auto; left: -14px; top: -17px; }
+.audit p { font-size: 13px; }
+.certified {
+  display: inline-flex; align-items: center; gap: 3px; margin-left: 6px; padding: 1px 7px 1px 5px;
+  border-radius: 999px; background: #fff; color: var(--success-ink); font-size: 11.5px; font-weight: 600;
+  vertical-align: 1px; box-shadow: inset 0 0 0 1px var(--success-border);
+}
+.learn {
+  margin: 10px auto 16px; color: var(--brand-blue); font-size: 14px; font-weight: 600; gap: 3px;
+  border-radius: 8px; padding: 5px 8px;
+}
+.learn:hover { background: var(--tint-selected); }
+
+/* Step 3: an illustration of Google's screen, never a real consent dialog */
+.demo {
+  position: relative; overflow: hidden; height: 278px; text-align: left; isolation: isolate;
+  margin-top: 30px; border-radius: 14px; background: var(--tint-blue-soft); border: 1px solid var(--border-info);
+}
+.example-tag {
+  position: absolute; left: 10px; top: 10px; z-index: 4; font-size: 11.5px; font-weight: 600;
+  color: var(--text-secondary); background: #fff; border-radius: 999px; padding: 2px 9px;
+  box-shadow: inset 0 0 0 1px var(--border-subtle);
+}
+.paper {
+  position: absolute; top: 40px; left: 5%; width: 90%; background: #fff; color: #26272c;
+  border-radius: 12px; box-shadow: var(--shadow-card); padding: 20px 22px 24px; overflow: hidden;
+  font-family: Arial, sans-serif;
+}
+.paper h2 { font-size: 18px; font-weight: 500; margin-bottom: 8px; }
+.perm {
+  display: flex; gap: 11px; align-items: center; height: 46px; border-top: 1px solid #dedfe2;
+  font-size: 14px; color: #42454c;
+}
+.perm img { width: 22px; height: 22px; }
+.perm .label { flex: 1; }
+.perm.all { border-top: 0; height: 44px; font-size: 16px; color: #1d1e22; }
+.box {
+  display: grid; place-items: center; width: 19px; height: 19px; border: 2px solid #676b71;
+  border-radius: 3px; position: relative; flex: none;
+}
+.box > svg:first-child { opacity: 0; color: #fff; stroke-width: 3px; }
+.demo.single { height: 232px; }
+.demo.single .paper { top: 52%; transform: translateY(-50%); padding-block: 20px; }
+.demo.duo { height: 244px; }
+.single .perm {
+  height: auto; padding: 18px 0 6px; align-items: flex-start; flex-direction: row-reverse; justify-content: flex-end;
+}
+.single .perm .label { flex: 0 1 auto; }
+.single .perm img { display: none; }
+.single .perm .box { margin-top: 1px; }
+.exampletop { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; font-size: 12px; color: #62676c; }
+.demo .pointer {
+  position: absolute; top: 45%; left: 45%; width: 30px; height: 34px; filter: drop-shadow(0 3px 3px #0004);
+  transform-origin: 5px 5px; z-index: 2; pointer-events: none;
+}
+.demo .wave {
+  position: absolute; left: 0; top: 0; width: 18px; height: 18px; border-radius: 50%;
+  background: rgba(31, 95, 209, 0.35); opacity: 0; pointer-events: none; z-index: 1;
+}
+.player {
+  position: absolute; right: 10px; top: 10px; z-index: 5; width: 30px; height: 30px; border-radius: 50%;
+  background: rgba(14, 47, 107, 0.78); color: #fff;
+}
+.player:hover { background: var(--ink); }
+.guide { padding: 24px 22px 24px; }
+.guide .top { left: 12px; right: 12px; }
+.guide h1 { text-align: left; margin: 20px 4px 0; }
+.guide .lead { text-align: left; font-size: 14.5px; margin: 8px 4px 20px; }
+.guide .lead b { color: var(--ink); }
+
+/* What Wi keeps */
+.details .rail { visibility: hidden; }
+.details > h1 { margin: 26px auto 8px; }
+.details .privacy { margin-bottom: 12px; }
+.details .privacyRow p { font-size: 14px; line-height: 1.5; }
+.trademarks { font-size: 11.5px; color: var(--text-muted); margin: 0 auto 14px; }
+
+/* Phones and short windows */
+@media (max-width: 560px) {
+  .sheet { padding: 22px 18px 20px; }
+  .guide { padding: 22px 14px 18px; }
+  h1 { font-size: 20px; }
+  .lead { font-size: 14px; }
+  .services { padding: 0 12px; }
+  .service { gap: 12px; }
+  .service img { width: 26px; height: 26px; }
+  .name b,
+  .privacyRow b { font-size: 14px; }
+  .name span,
+  .privacyRow p { font-size: 13px; }
+  .privacyRow { gap: 12px; padding: 11px 0; }
+  .demo { height: 250px; margin-top: 26px; }
+  .paper { padding: 16px 14px; top: 38px; }
+  .paper h2 { font-size: clamp(15px, 4vw, 17px); }
+  .perm { gap: 8px; font-size: 13px; height: 42px; }
+  .perm.all { font-size: 15px; height: 40px; }
+  .perm img { width: 19px; height: 19px; }
+  .box { width: 17px; height: 17px; }
+  .demo.duo { height: 214px; }
+  .demo.single { height: 200px; }
+}
+@media (max-height: 760px) {
+  .trust-icon { width: 48px; height: 48px; margin: 12px auto 10px; }
+  .trust-icon svg { width: 26px; height: 26px; }
+  .privacyRow { padding-block: 9px; }
+  .identity { margin: 12px auto 14px; }
+}
+
+/* The pointer lives inside its target so it stays aligned at any zoom. */
+.pointer { animation: point 5s infinite; }
+.wave { animation: ripple 5s infinite; }
+.box { animation: select 5s infinite; }
+.box > svg:first-child { animation: checked 5s infinite; }
+.demo.paused * { animation-play-state: paused; }
+
+@keyframes point {
+  0%,
+  7% { transform: translate(165px, 68px); opacity: 0; }
+  10% { opacity: 1; animation-timing-function: cubic-bezier(0.44, 0.16, 0.17, 1); }
+  37%,
+  46%,
+  53% { transform: translate(0, 0); }
+  41% { transform: scale(0.78); }
+  74% { opacity: 1; transform: translate(46px, 24px); }
+  86%,
+  100% { opacity: 0; transform: translate(46px, 24px); }
+}
+@keyframes ripple {
+  0%,
+  40% { opacity: 0; transform: scale(0.4); }
+  42% { opacity: 1; transform: scale(1.1); }
+  56%,
+  100% { opacity: 0; transform: scale(4); }
+}
+@keyframes select {
+  0%,
+  41%,
+  96%,
+  100% { background: #fff; border-color: #686b70; }
+  44%,
+  91% { background: #1a73e8; border-color: #1a73e8; }
+}
+@keyframes checked {
+  0%,
+  41%,
+  96%,
+  100% { opacity: 0; }
+  44%,
+  91% { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after { animation: none !important; transition: none !important; }
+  .pointer,
+  .wave,
+  .player { display: none; }
+  .box { background: #1a73e8; border-color: #1a73e8; }
+  .box > svg:first-child { opacity: 1; }
+}

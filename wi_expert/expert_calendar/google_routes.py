@@ -1,18 +1,17 @@
 """The expert's Google Calendar connection (block C, G01).
 
-    GET  /api/me/expert/calendar/google/connect   state + PKCE cookies, then Google
+    GET  /api/me/expert/calendar/google/connect   review, then Calendar consent
     GET  /auth/expert-calendar/callback     back from Google: link the account
 
 This is its own flow, separate from the users' /connect/google and from the
 expert's identity flow (/auth/expert-google/callback): it asks only for the
 calendar scope, always returns to Calendar, and stores the chosen connection
-on the expert (`experts.calendar_google_connection_id`). Wi's disclosure is
-the front's Google Calendar screen (/experts/calendar/google), shown before
-the connect. Never log codes, tokens or emails.
+on the expert (`experts.calendar_google_connection_id`). The shared Google review opens before consent. Never log codes, tokens or emails.
 """
 import asyncio
 import hmac
 import logging
+from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import RedirectResponse, Response
@@ -68,7 +67,7 @@ def _back(result: str) -> RedirectResponse:
 
 
 @router.get("/api/me/expert/calendar/google/connect", response_model=None)
-async def connect_start(request: Request) -> Response:
+async def connect_start(request: Request, sources: Literal["calendar"] | None = None) -> Response:
     """A browser navigation from the front's Google Calendar screen, which
     shows Wi's disclosure first. Starts the OAuth flow with state and PKCE
     cookies scoped to the callback."""
@@ -79,6 +78,9 @@ async def connect_start(request: Request) -> Response:
     async with db_manager.session() as session:
         if await _expert_of(session, user) is None:
             raise HTTPException(status_code=404, detail="Not Found")
+    # Older Calendar buttons and bookmarks went straight to this URL.
+    if sources is None:
+        return RedirectResponse("/experts/calendar/google/connect", status_code=303)
     state = connections.generate_state()
     try:
         url, verifier = connections.build_authorization_url(["calendar"], _callback_uri(request), state)
@@ -124,10 +126,12 @@ async def callback(
         connection, _ = await asyncio.wait_for(
             connections.complete_connection(
                 code, _callback_uri(request), ["calendar"], verifier,
-                onboarding_user_id=user.id, merge_scopes=True,
+                onboarding_user_id=user.id, merge_scopes=True, require_calendar=True,
             ),
             timeout=google.GOOGLE_TIMEOUT_SECONDS,
         )
+    except connections.CalendarNotGranted:
+        return _back("permission")
     except connections.DifferentGoogleAccount:
         return _back("account")
     except Exception as failure:  # noqa: BLE001 - every exchange failure is the same ?google=error
