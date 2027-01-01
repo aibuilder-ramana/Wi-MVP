@@ -14,6 +14,7 @@ import { type PublicExpert } from "@/components/public/types";
 import Link from "next/link";
 import { WiQr, qrImage } from "@/components/public/WiQr";
 import { askLine } from "@/components/public/WiCard";
+import { ShareButtons } from "@/components/public/ShareButtons";
 
 const length = (n: number) => (n % 60 === 0 ? `${n / 60} hr` : `${n} min`);
 const host = (url: string) => { try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return url; } };
@@ -31,7 +32,6 @@ export function ProfileView({ data }: { data: PublicExpert }) {
   const pageHref = data.slug ? `/@${encodeURIComponent(data.slug)}` : url;
   const starters = data.starter_questions ?? [];
   const [copied, setCopied] = useState<"header" | "qr" | null>(null);
-  const pitch = `Have a question? Ask ${first} on Wi:`;
 
   // The button shows the link it copies (owner, 2026-12-30: "it should say askwi.ai/@..."):
   // the page's address from the server (public_url), always on askwi.ai whichever Wi
@@ -200,18 +200,9 @@ export function ProfileView({ data }: { data: PublicExpert }) {
                 </div>
               </>
             )}
-            <div className="mt-3 flex flex-wrap items-center gap-2">
-              <span className="mr-1 text-[13px] text-text-muted">Share</span>
-              {[
-                ["WhatsApp", `https://wa.me/?text=${encodeURIComponent(`${pitch} ${url}`)}`],
-                ["LinkedIn", `https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(url)}`],
-                ["X", `https://twitter.com/intent/tweet?text=${encodeURIComponent(pitch)}&url=${encodeURIComponent(url)}`],
-              ].map(([label, href]) => (
-                <a key={label} href={href} target="_blank" rel="noopener noreferrer"
-                   className="inline-flex h-8 items-center rounded-md border border-border-control px-3 text-[13px] font-medium text-ink no-underline hover:bg-surface-subtle hover:text-ink">
-                  {label}
-                </a>
-              ))}
+            <p className="m-0 mt-4 text-[13px] text-text-muted">Share</p>
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <ShareButtons name={profile.name} first={first} url={url} />
             </div>
           </Card>
         </aside>

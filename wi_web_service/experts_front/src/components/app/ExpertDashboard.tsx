@@ -127,10 +127,9 @@ function PublicPage({ handle }: { handle: string; first?: string }) {
     } catch { /* the link is on screen to copy by hand */ }
   };
   const shareNative = () => void navigator.share({ title: "My Wi profile", text: pitch, url: page }).catch(() => {});
+  // No LinkedIn or X for now (owner, 2026-12-31): both opened a public post, not a message.
   const targets = [
     { label: "WhatsApp", href: `https://wa.me/?text=${encodeURIComponent(`${pitch} ${page}`)}` },
-    { label: "LinkedIn", href: `https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(page)}` },
-    { label: "X", href: `https://twitter.com/intent/tweet?text=${encodeURIComponent(pitch)}&url=${encodeURIComponent(page)}` },
   ];
   return (
     <Panel title="Your public page">
