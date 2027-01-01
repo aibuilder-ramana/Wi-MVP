@@ -35,7 +35,7 @@ from dataclasses import dataclass
 from types import SimpleNamespace
 
 NONE = "none"
-TEST_SET_VERSION = 2
+TEST_SET_VERSION = 3   # v3 (2027-01-02, owner): ayesha-mathews's account deleted; her cases expect no card
 
 
 @dataclass(frozen=True)
@@ -112,13 +112,13 @@ CASES: list[Case] = [
        "arsalan-khan", "bakhtiyar-ahmad", group="business"),
     _c("rebrand", "Our company needs a rebrand - new identity and positioning. How do we run it?",
        "Start with positioning research, then a brief, then identity work with a small team.",
-       "ayesha-mathews", min_fit=0.7, group="business"),
+       NONE, group="business"),   # no branding expert since ayesha-mathews left (v3)
     _c("brand agency brief", "How do I write a brief for a branding agency for our enterprise rebrand?",
        "Cover the business goal, audience, what must not change, budget, timeline and decision makers.",
-       "ayesha-mathews", group="business"),
+       NONE, group="business"),
     _c("product marketing launch", "How do I position our new AI feature against bigger competitors?",
        "Own one job your customers care about, show proof, avoid feature lists.",
-       "bakhtiyar-ahmad", "ayesha-mathews", "arsalan-khan", group="business"),
+       "bakhtiyar-ahmad", "arsalan-khan", group="business"),
 
     # --- Tax and money ----------------------------------------------------------------------------
     _c("tax notice", "I got an income tax notice for last year, what do I do?",
@@ -256,7 +256,7 @@ CASES: list[Case] = [
        "srikanth-kasa", min_fit=0.7, group="industry", must_cover=("AI coding agents", "production security")),
     _c("fintech rebrand", "We're a fintech rebranding before our Series B. How should we run it?",
        "Anchor it on positioning and trust, research customers first, roll out in phases.",
-       "ayesha-mathews", min_fit=0.7, group="industry", must_cover=("brand strategy", "fintech")),
+       NONE, group="industry", must_cover=("brand strategy", "fintech")),
     _c("restaurant marketing", "How do I market my new restaurant to people nearby?",
        "Google Business profile, local food creators, an opening offer, collect reviews early.",
        NONE, group="industry", must_cover=("local / restaurant marketing",)),
