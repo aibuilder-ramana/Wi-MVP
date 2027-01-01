@@ -29,8 +29,10 @@ docs/architecture/ARCHITECTURE.md      Design rationale, start here
 Gmail/Calendar ingestion into a Graphiti temporal knowledge graph (Neo4j), a WhatsApp agent over
 it (`wi_super_root`, built on LangGraph - see `docs/agent/LANGGRAPH_AGENT_PLAN.md`), and a phone+OTP web
 login with account settings/workspace management (`wi_web_service`'s `/login`, `/settings`,
-`/workspace`). Every LLM/embedding call across these services is routed through `llm_gateway`
-rather than any service holding a provider key directly.
+`/workspace`). Every LLM/embedding call goes through the `llm_gateway` package, which each
+service imports in-process: the services that make LLM calls hold the provider key themselves,
+under the shared daily budget. Which service may hold which secret is listed in
+`llm_gateway/secret_policy.py` (and docs/security/SECRETS.md), and an alert fires on any other.
 
 ## Running it
 

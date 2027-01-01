@@ -31,10 +31,9 @@ FROM python:3.11-slim
 
 WORKDIR /app
 
-RUN apt-get update && apt-get install -y \
-    gcc \
-    g++ \
-    && rm -rf /var/lib/apt/lists/*
+# The app runs as this unprivileged user (USER below), not root. No compilers:
+# every locked dependency installs from a wheel. HOME is for libraries' caches.
+RUN useradd --create-home --uid 10001 wi
 
 # Sibling packages this depends on, in dependency order - none of these are
 # on PyPI (this is a monorepo), so each has to be copied in and installed
@@ -65,6 +64,8 @@ RUN pip install --no-cache-dir --no-deps -e .
 COPY --from=expert-front-build /front/out /srv/experts_front
 # USER_FRONT_DIR defaults to this path; with it there, / is the user app (user_front.py).
 COPY --from=user-front-build /build/user_front/out /srv/user_front
+
+USER wi
 
 EXPOSE 8000
 

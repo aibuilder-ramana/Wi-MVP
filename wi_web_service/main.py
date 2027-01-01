@@ -105,17 +105,12 @@ _PUBLIC_PREFIXES = ("/auth/", "/api/waitlist", "/waitlist", "/connect/", "/exper
 PUBLIC_REQUESTS_PER_MINUTE = 30
 
 
-def _client_ip(request: Request) -> str:
-    forwarded = request.headers.get("x-forwarded-for", "")
-    return forwarded.split(",")[0].strip() or (request.client.host if request.client else "unknown")
-
-
 @app.middleware("http")
 async def _limit_public_endpoints(
     request: Request, call_next: Callable[[Request], Awaitable[Response]]
 ) -> Response:
     if request.url.path.startswith(_PUBLIC_PREFIXES):
-        key = f"ip:{_client_ip(request)}"
+        key = f"ip:{rate_limit.client_ip(request)}"
         if not await rate_limit.check_and_increment(key, PUBLIC_REQUESTS_PER_MINUTE, 60):
             return JSONResponse(status_code=429, content={"detail": "Too many requests. Please wait a minute."})
     return await call_next(request)

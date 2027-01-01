@@ -91,11 +91,6 @@ def _visitors_see_the_chat() -> bool:
     return True
 
 
-def _client_ip(request: Request) -> str:
-    forwarded = request.headers.get("x-forwarded-for", "")
-    return forwarded.split(",")[0].strip() or (request.client.host if request.client else "unknown")
-
-
 async def _chatter(request: Request) -> tuple[User | None, bool]:
     """(the account chatting, whether it is a guest); (None, False) for a visitor."""
     member = await get_signed_in_user_or_none(request)
@@ -176,7 +171,7 @@ async def send_message(body: SendRequest, request: Request, response: Response) 
             raise HTTPException(status_code=403 if _visitors_see_the_chat() else 401,
                                 detail=SIGN_IN_REQUIRED if _visitors_see_the_chat() else "Not signed in")
         try:
-            user = await guest.start_guest(_client_ip(request))
+            user = await guest.start_guest(rate_limit.client_ip(request))
         except guest.GuestsFull as error:
             raise HTTPException(status_code=403, detail=SIGN_IN_REQUIRED) from error
         guest.issue_guest_cookie(response, user.id)

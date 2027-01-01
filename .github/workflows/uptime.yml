@@ -1,0 +1,42 @@
+# Outside check that production answers, from GitHub rather than Railway.
+# Grafana's alerts run inside the same Railway project, so they go quiet
+# exactly when the whole project (or Grafana) is down; this one doesn't.
+# A failed run emails whoever last edited this schedule (GitHub's default for
+# scheduled workflows). Anonymous GETs of /health only.
+name: uptime
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: uptime
+  cancel-in-progress: true
+
+jobs:
+  health:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every public service reports healthy
+        run: |
+          failed=0
+          for url in \
+            https://askwi.ai/health \
+            https://beta.getwi.app/health \
+            https://wi-super-root-production.up.railway.app/health \
+            https://wi-ingestion-production.up.railway.app/health \
+            https://llm-gateway-production-eb05e64f.up.railway.app/health; do
+            # Three tries 20 s apart, so one slow answer during a deploy is not an outage.
+            ok=false
+            for attempt in 1 2 3; do
+              if curl -fsS -m 15 "$url" | grep -q '"status":"healthy"'; then ok=true; break; fi
+              sleep 20
+            done
+            if $ok; then echo "ok    $url"; else echo "::error::DOWN  $url"; failed=1; fi
+          done
+          exit $failed

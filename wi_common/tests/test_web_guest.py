@@ -155,7 +155,7 @@ def test_one_address_can_start_only_a_few_guests_a_day(live_db, super_root, gues
     for _ in range(4):
         fresh = TestClient(main.app, base_url="https://testserver")
         statuses.append(fresh.post("/api/chat/messages", json={"text": "hi"},
-                                   headers={"x-forwarded-for": "203.0.113.9"}).status_code)
+                                   headers={"x-real-ip": "203.0.113.9"}).status_code)
     assert statuses == [200, 200, 200, 403]
 
 
@@ -262,7 +262,7 @@ def test_all_visitors_together_have_a_daily_cap(live_db, super_root, guests_on, 
     statuses = []
     for ip in ("203.0.113.1", "203.0.113.2", "203.0.113.3"):
         fresh = TestClient(main.app, base_url="https://testserver")
-        sent = fresh.post("/api/chat/messages", json={"text": "hi"}, headers={"x-forwarded-for": ip})
+        sent = fresh.post("/api/chat/messages", json={"text": "hi"}, headers={"x-real-ip": ip})
         statuses.append((sent.status_code, (sent.json().get("detail") or {}).get("code") if sent.status_code != 200 else None))
     assert statuses == [(200, None), (200, None), (403, "sign_in_required")]
     assert len(_sent_as(super_root)) == 2

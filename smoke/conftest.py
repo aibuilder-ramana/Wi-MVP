@@ -17,11 +17,14 @@ import pytest
 
 URLS = {
     "web": os.environ.get("SMOKE_WEB_URL", "https://askwi.ai"),
+    # beta.getwi.app is its own Railway service (wi-web-ui) built from the same
+    # code as askwi.ai; it must run the same commit.
+    "web_beta": os.environ.get("SMOKE_WEB_BETA_URL", "https://beta.getwi.app"),
     "super_root": os.environ.get("SMOKE_SUPER_ROOT_URL", "https://wi-super-root-production.up.railway.app"),
     "ingestion": os.environ.get("SMOKE_INGESTION_URL", "https://wi-ingestion-production.up.railway.app"),
     "llm_gateway": os.environ.get("SMOKE_LLM_GATEWAY_URL", "https://llm-gateway-production-eb05e64f.up.railway.app"),
 }
-SERVICE_NAMES = {"web": "wi-web-service", "super_root": "wi-super-root", "ingestion": "wi-connectors", "llm_gateway": "llm-gateway"}
+SERVICE_NAMES = {"web": "wi-web-service", "web_beta": "wi-web-service", "super_root": "wi-super-root", "ingestion": "wi-connectors", "llm_gateway": "llm-gateway"}
 
 EXPECTED_COMMIT = os.environ.get("SMOKE_EXPECTED_COMMIT", "")
 WAIT_SECONDS = int(os.environ.get("SMOKE_WAIT_SECONDS", "900"))

@@ -69,12 +69,21 @@ def test_an_unhandled_error_is_a_plain_500_with_nothing_leaked(monkeypatch, capl
     assert "unhandled exception" in caplog.text
 
 
-def test_the_forwarded_ip_is_what_gets_rate_limited(client, monkeypatch):  # noqa: F811
+def test_the_edge_ip_is_what_gets_rate_limited(client, monkeypatch):  # noqa: F811
     monkeypatch.setattr(main, "PUBLIC_REQUESTS_PER_MINUTE", 1)
-    first = client.post("/auth/logout", headers={"x-forwarded-for": "203.0.113.1, 10.0.0.1"})
-    other_ip = client.post("/auth/logout", headers={"x-forwarded-for": "203.0.113.2"})
-    again = client.post("/auth/logout", headers={"x-forwarded-for": "203.0.113.1"})
+    first = client.post("/auth/logout", headers={"x-real-ip": "203.0.113.1"})
+    other_ip = client.post("/auth/logout", headers={"x-real-ip": "203.0.113.2"})
+    again = client.post("/auth/logout", headers={"x-real-ip": "203.0.113.1"})
     assert (first.status_code, other_ip.status_code, again.status_code) == (200, 200, 429)
+
+
+def test_a_made_up_forwarded_for_does_not_escape_the_limit(client, monkeypatch):  # noqa: F811
+    # X-Forwarded-For comes from the client; a new value per request must not
+    # count as a new caller.
+    monkeypatch.setattr(main, "PUBLIC_REQUESTS_PER_MINUTE", 1)
+    codes = [client.post("/auth/logout", headers={"x-real-ip": "203.0.113.5", "x-forwarded-for": f"198.51.100.{n}"}).status_code
+             for n in range(2)]
+    assert codes == [200, 429]
 
 
 def test_usage_needs_a_session(client):  # noqa: F811
