@@ -18,6 +18,7 @@ import { saveDraft } from "@/lib/public/draft";
 import type { PublicExpert } from "@/components/public/types";
 import { WiQr } from "@/components/public/WiQr";
 import { askLine } from "@/components/public/WiCard";
+import { ShareButtons } from "@/components/public/ShareButtons";
 
 type Action = "chat" | "book";
 
@@ -42,7 +43,6 @@ export function ExpertPage({ id, address, data }: { id: string; address: string;
     .slice(0, TIMES_SHOWN);
   const starters = data.starter_questions ?? [];
   const url = data.public_url || (typeof window !== "undefined" ? window.location.origin + window.location.pathname : "");
-  const pitch = `Have a question? Ask ${first} on Wi:`;
 
   // Whose page is this? Until it is known, Ask, Book and a shared ?do= link wait (Codex
   // review, 2026-12-19: a quick click or a ?do=book link could act before the check).
@@ -286,16 +286,7 @@ export function ExpertPage({ id, address, data }: { id: string; address: string;
                         className="inline-flex h-8 items-center gap-1.5 rounded-md bg-brand-blue px-3 text-[13px] font-medium text-white hover:bg-brand-blue-hover">
                   {copied ? <><CheckIcon size={14} />Copied</> : <><LinkIcon size={14} />Copy link</>}
                 </button>
-                {[
-                  ["WhatsApp", `https://wa.me/?text=${encodeURIComponent(`${pitch} ${url}`)}`],
-                  ["LinkedIn", `https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(url)}`],
-                  ["X", `https://twitter.com/intent/tweet?text=${encodeURIComponent(pitch)}&url=${encodeURIComponent(url)}`],
-                ].map(([label, href]) => (
-                  <a key={label} href={href} target="_blank" rel="noopener noreferrer"
-                     className="inline-flex h-8 items-center rounded-md border border-border-control px-3 text-[13px] font-medium text-ink no-underline hover:bg-surface-subtle hover:text-ink">
-                    {label}
-                  </a>
-                ))}
+                <ShareButtons name={profile.name} first={first} url={url} />
               </div>
             </div>
           </Card>
