@@ -54,7 +54,9 @@ function connectorRow(c) {
   // through - it asks for the profile link right here instead, then
   // posts it to the same lookup+persist path WhatsApp's connect_linkedin
   // tool uses (see POST /api/connectors/linkedin/connect in workspace.py).
-  const onclick = c.key === 'linkedin' ? 'connectLinkedin()' : 'connectGoogle()';
+  const connect = c.key === 'linkedin'
+    ? '<button class="btn" onclick="connectLinkedin()">Connect</button>'
+    : '<a class="btn" href="/connect/google">Connect</a>';
   return `
     <div class="connector">
       <span class="connector-tile">${icon}</span>
@@ -62,7 +64,7 @@ function connectorRow(c) {
         <span class="row-label">${escapeHtml(c.name)}</span>
         <span class="row-sub">Not connected</span>
       </span>
-      <button class="btn" onclick="${onclick}">Connect</button>
+      ${connect}
     </div>`;
 }
 

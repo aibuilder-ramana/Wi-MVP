@@ -149,11 +149,18 @@ def test_an_unverified_google_email_is_refused_and_nothing_is_stored(live_db, go
 # --- the Google routes ----------------------------------------------------------------
 
 @requires_db
-def test_connect_google_goes_straight_to_google(client, live_db):  # noqa: F811
+@pytest.mark.parametrize("path", ["/connect/google", "/api/connectors/google/connect"])
+def test_review_precedes_google_and_only_requests_selected_apps(client, live_db, path):  # noqa: F811
     asha = live_db.user(phone_number="+918000000001")
     sign_in(client, asha.id)
 
-    response = client.get("/connect/google", params={"sources": "gmail"}, follow_redirects=False)
+    page = client.get(path, params={"sources": "gmail"}, follow_redirects=False)
+    assert page.status_code == 200 and 'data-google-review="user"' in page.text
+    assert google_routes.STATE_COOKIE not in page.cookies
+    assert google_routes.PKCE_VERIFIER_COOKIE not in page.cookies
+    response = client.get("/connect/google/start", params={"sources": "gmail"}, follow_redirects=False)
+    scopes = parse_qs(urlparse(response.headers["location"]).query)["scope"][0].split()
+    assert GMAIL_SCOPE in scopes and not any("calendar" in scope for scope in scopes)
 
     assert response.status_code == 307 and response.headers["location"].startswith("https://accounts.google.com/")
     assert response.cookies[google_routes.SOURCES_COOKIE] == "gmail"
@@ -174,7 +181,7 @@ def test_a_full_google_round_trip_lands_on_the_workspace(client, live_db, google
     patch_routes(monkeypatch, "notify_google_connected", notify)
     asha = live_db.user(phone_number="+918000000001")
     sign_in(client, asha.id)
-    consent = client.get("/api/connectors/google/connect", follow_redirects=False)
+    consent = client.get("/connect/google/start?sources=gmail,calendar", follow_redirects=False)
     state = parse_qs(urlparse(consent.headers["location"]).query)["state"][0]
 
     response = client.get("/auth/callback", params={"code": "c", "state": state}, follow_redirects=False)
@@ -246,3 +253,22 @@ def test_simultaneous_first_callbacks_allow_only_one_subject(live_db, google_say
     outcomes = run(attempt())
     assert sum(isinstance(r, DifferentGoogleAccount) for r in outcomes) == 1
     assert len(_connections(live_db, user.id)) == 1
+
+
+@requires_db
+def test_booking_review_is_a_real_page_before_the_expert_front_catch_all(client, live_db):  # noqa: F811
+    sign_in(client, live_db.user(phone_number="+918000000001").id)
+    page = client.get("/experts/calendar/google/connect", follow_redirects=False)
+    assert page.status_code == 200 and 'data-google-review="booking"' in page.text
+    assert not page.cookies and page.headers["cache-control"] == "no-store"
+    assert "/static/google-connect/dialog.js" in page.text
+    assert client.get("/static/google-connect/dialog.js").status_code == 200
+    assert client.get("/static/google-connect/dialog.css").status_code == 200
+
+
+@requires_db
+@pytest.mark.parametrize("sources", ["", "calendar,calendar", "gmail,drive"])
+def test_google_start_rejects_bad_choices_before_setting_cookies(client, live_db, sources):  # noqa: F811
+    sign_in(client, live_db.user(phone_number="+918000000001").id)
+    response = client.get("/connect/google/start", params={"sources": sources}, follow_redirects=False)
+    assert response.status_code == 400 and not response.cookies

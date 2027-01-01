@@ -19,8 +19,6 @@ import {
 import { useExpert } from "@/lib/expert/store";
 import { disconnectGoogle, loadCalendar, useCalendar } from "@/lib/calendar/store";
 
-const CONNECT_PATH = "/api/me/expert/calendar/google/connect";
-
 export default function GoogleCalendar() {
   const router = useRouter();
   const session = useSession();
@@ -93,12 +91,13 @@ export default function GoogleCalendar() {
           className="callout-text flex items-start gap-2.5 rounded-lg bg-warning-tint p-3.5 text-warning-ink"
         >
           <AlertTriangleIcon size={18} className="mt-px shrink-0" />
-          <div>We couldn&apos;t check your Google Calendar. Reconnect to fix it.</div>
+          <div>We couldn&apos;t check your Google Calendar.{" "}
+            {google.error === "reconnect" ? "Reconnect to restore access." : "Please try again in a moment."}</div>
         </div>
       )}
       {google.connected ? (
         <>
-          <InfoCard icon={<CalendarIcon size={18} />} title="Connected">
+          <InfoCard icon={<CalendarIcon size={18} />} title={google.error ? "Google account" : "Connected"}>
             {google.email ?? "Google Calendar"}
           </InfoCard>
           <Button variant="secondary" onClick={() => void disconnectGoogle()} busy={state.saving} className="lg:w-auto lg:min-w-[168px] lg:self-start">
@@ -110,25 +109,22 @@ export default function GoogleCalendar() {
           </p>
         </>
       ) : (
-        <>
-          <p className="body m-0 text-text-secondary">
-            Wi reads when you&apos;re busy so it doesn&apos;t offer those times, and adds each consultation to your
-            calendar with a Google Meet link (and removes it if you cancel). Wi doesn&apos;t keep your events&apos;
-            details or change anything else in your calendar.
-          </p>
-          <Button
-            icon={<CalendarIcon />}
-            className="lg:w-auto lg:min-w-[168px] lg:self-start"
-            // A backend route that redirects to Google: a full navigation is the point.
-            // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-            onClick={() => window.location.assign(CONNECT_PATH)}
-          >
-            Connect Google Calendar
-          </Button>
-        </>
+        <p className="body m-0 text-text-secondary">
+          Wi checks busy times and adds each consultation to your calendar with a Google Meet link.
+          If you cancel, Wi removes that event.
+        </p>
+      )}
+      {(!google.connected || google.error === "reconnect") && (
+        <Button
+          icon={<CalendarIcon />}
+          className="lg:w-auto lg:min-w-[168px] lg:self-start"
+          external href="/experts/calendar/google/connect"
+        >
+          {google.connected ? "Reconnect Google Calendar" : "Connect Google Calendar"}
+        </Button>
       )}
       {state.error && <p className="caption m-0 text-danger-text">{state.error}</p>}
-      {google.connected && (
+      {google.connected && !google.error && (
         <p className="caption m-0 flex items-center gap-1.5 font-semibold text-success-ink">
           <CheckIcon size={16} /> Only this account is used for Calendar.
         </p>

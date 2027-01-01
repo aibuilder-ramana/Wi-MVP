@@ -116,7 +116,7 @@ def render_settings_page() -> str:
 
 
 def render_workspace_page() -> str:
-    return _signed_in_page("workspace", "Workspace")
+    return _signed_in_page("workspace", "Workspace", '<script type="module" src="/static/google-connect/dialog.js"></script>')
 
 
 def render_circle_page() -> str:

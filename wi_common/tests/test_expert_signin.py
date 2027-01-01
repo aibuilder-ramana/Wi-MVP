@@ -57,7 +57,7 @@ def v2(monkeypatch):
 
 
 def _flow(client, *, tz="Asia/Kolkata", terms=V, mock_email="asha@example.com"):
-    params = {"tz": tz, "terms": terms}
+    params = {"tz": tz, "terms": terms, "sources": "calendar"}
     if mock_email is not None:
         params["mock_email"] = mock_email
     start = client.get("/auth/expert-google", params=params, follow_redirects=False)
@@ -189,7 +189,7 @@ def test_a_bad_or_reused_state_never_signs_in(client, live_db, v2, expert):  # n
     first = _flow(client)
     assert first.headers["location"] == "/experts/onboarding"
     client.cookies.delete(session.SESSION_COOKIE)
-    start = client.get("/auth/expert-google", params={"tz": "Asia/Kolkata", "terms": V, "mock_email": "a@b.co"},
+    start = client.get("/auth/expert-google", params={"tz": "Asia/Kolkata", "terms": V, "sources": "calendar", "mock_email": "a@b.co"},
                        follow_redirects=False)
     location = start.headers["location"]
     assert client.get(location, follow_redirects=False).status_code == 303
@@ -232,7 +232,7 @@ def test_mock_in_production_is_refused(client, v2, expert, monkeypatch):  # noqa
 def test_live_asks_for_identity_and_calendar_events_only(client, v2, monkeypatch):
     monkeypatch.setattr(v2, "expert_signin_mode", "live")
     monkeypatch.setattr(common_settings().google, "client_id", "test-client")
-    response = client.get("/auth/expert-google", params={"tz": "Asia/Kolkata", "terms": V},
+    response = client.get("/auth/expert-google", params={"tz": "Asia/Kolkata", "terms": V, "sources": "calendar"},
                           follow_redirects=False)
     assert response.status_code == 307
     url = response.headers["location"]
@@ -259,7 +259,7 @@ def test_v3_google_attaches_to_the_signed_in_account_and_returns_to_the_sign_up(
 
     asha = _user(live_db, phone_number="+918000000051")
     signed = sign_in(client, asha.id)
-    start = signed.get("/auth/expert-google", params={"tz": "Asia/Kolkata", "mock_email": "asha@example.com"},
+    start = signed.get("/auth/expert-google", params={"tz": "Asia/Kolkata", "sources": "gmail,calendar", "mock_email": "asha@example.com"},
                        follow_redirects=False)
     back = signed.get(start.headers["location"], follow_redirects=False)
     assert back.status_code == 303 and back.headers["location"] == "/expert?google=ok"
@@ -326,9 +326,73 @@ def test_expert_cannot_replace_existing_identity(live_db, client, v3, expert):  
     user = _user(live_db, phone_number="+918000000054", name="Asha")
     connection = _connection(live_db, user, subject="original", scopes=[GMAIL])
     signed = sign_in(client, user.id)
-    start = signed.get("/auth/expert-google", params={"mock_email": "other@example.com"}, follow_redirects=False)
+    start = signed.get("/auth/expert-google", params={"sources": "gmail,calendar", "mock_email": "other@example.com"}, follow_redirects=False)
     back = signed.get(start.headers["location"], follow_redirects=False)
     assert back.headers["location"] == "/expert?google=account"
     assert [c.id for c in live_db.scalars(select(GoogleConnection))] == [connection.id]
     assert live_db.get(User, user.id).name == "Asha"
     assert not expert.calls
+
+
+def test_v2_review_only_offers_calendar(client, v2):  # noqa: F811
+    page = client.get("/auth/expert-google", params={"terms": V})
+    assert page.status_code == 200 and 'data-google-review="calendar"' in page.text
+    assert not page.cookies
+    assert client.get("/auth/expert-google", params={"terms": V, "sources": "gmail,calendar"}).status_code == 400
+
+
+@requires_db
+@pytest.mark.parametrize("prior_gmail", [False, True])
+def test_calendar_only_signup_respects_the_choice_and_keeps_existing_gmail(
+    live_db, client, v3, expert, prior_gmail,  # noqa: F811
+):
+    from wi_common.tests.test_web_live_db import sign_in
+
+    user = _user(live_db, phone_number="+918000000055")
+    if prior_gmail:
+        _connection(live_db, user, subject="mock-asha@example.com", scopes=[GMAIL])
+    signed = sign_in(client, user.id)
+    page = signed.get("/auth/expert-google", params={"tz": "Asia/Kolkata"})
+    assert 'data-google-review="expert"' in page.text and not page.cookies
+    assert signed.get("/auth/expert-google?sources=gmail").status_code == 400
+    start = signed.get("/auth/expert-google", params={
+        "sources": "calendar", "tz": "Asia/Kolkata", "mock_email": "asha@example.com",
+    }, follow_redirects=False)
+    # Only the signed state determines permissions, never callback parameters.
+    back = signed.get(start.headers["location"] + "&sources=gmail,calendar", follow_redirects=False)
+    assert back.headers["location"] == "/expert?google=ok"
+    [connection] = live_db.scalars(select(GoogleConnection))
+    assert CALENDAR in connection.granted_scopes
+    assert (GMAIL in connection.granted_scopes) == prior_gmail
+    assert _signin_body(expert)["tz"] == "Asia/Kolkata"
+
+
+@requires_db
+def test_expert_declining_calendar_can_retry_without_replacing_grant(
+    live_db, client, v3, expert, monkeypatch,  # noqa: F811
+):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from wi_common.tests.test_web_live_db import sign_in
+    from wi_web_service.experts.signin import oauth_manager
+
+    user = _user(live_db, phone_number="+918000000056")
+    existing = _connection(live_db, user, subject="original", scopes=[GMAIL])
+    signed = sign_in(client, user.id)
+    monkeypatch.setattr(v3, "expert_signin_mode", "live")
+    monkeypatch.setattr(common_settings().google, "client_id", "test-client")
+    exchange = AsyncMock(return_value={
+        "profile": SimpleNamespace(email="asha@example.com", email_verified=True, subject_id="original"),
+        "refresh_token": "replacement", "scopes": [GMAIL],
+    })
+    monkeypatch.setattr(oauth_manager, "exchange_code_for_tokens", exchange)
+    start = signed.get("/auth/expert-google?sources=calendar", follow_redirects=False)
+    query = parse_qs(urlparse(start.headers["location"]).query)
+    assert CALENDAR in query["scope"][0] and "gmail" not in query["scope"][0]
+    back = signed.get("/auth/expert-google/signin-callback", params={"state": query["state"][0], "code": "c"},
+                      follow_redirects=False)
+    assert back.headers["location"] == "/expert?google=permission"
+    assert not expert.calls
+    assert exchange.await_args.args[2] == [CALENDAR]
+    assert live_db.get(GoogleConnection, existing.id).encrypted_refresh_token == "stored"

@@ -133,13 +133,9 @@ export default function Calendar() {
               <div>
                 We couldn&apos;t check your Google Calendar.{" "}
                 {calendar.google.error === "reconnect" ? (
-                <button
-                  type="button"
-                  onClick={() => router.push("/calendar/google")}
-                  className="font-semibold underline underline-offset-2"
-                >
-                  Reconnect
-                </button>
+                  <a href="/experts/calendar/google/connect" className="font-semibold underline underline-offset-2">
+                    Reconnect
+                  </a>
                 ) : "Please try again in a moment."}
               </div>
             </div>
@@ -147,9 +143,6 @@ export default function Calendar() {
           <CalendarBody
             calendar={calendar}
             googleEnabled={googleEnabled}
-            // A backend page, not a Next route: a full navigation is the point.
-            // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-            onConnectGoogle={() => window.location.assign("/experts/calendar/google/connect")}
             onManageGoogle={() => router.push("/calendar/google")}
             selected={activeDate ?? todayKey(calendar.timezone)}
             onSelect={(date) => {
@@ -178,7 +171,6 @@ export default function Calendar() {
 function CalendarBody({
   calendar,
   googleEnabled,
-  onConnectGoogle,
   onManageGoogle,
   selected,
   onSelect,
@@ -189,7 +181,6 @@ function CalendarBody({
 }: {
   calendar: NonNullable<ReturnType<typeof useCalendar>["calendar"]>;
   googleEnabled: boolean;
-  onConnectGoogle: () => void;
   onManageGoogle: () => void;
   selected: string;
   onSelect: (date: string) => void;
@@ -225,12 +216,12 @@ function CalendarBody({
                 onClick={onManageGoogle}
                 className="caption m-0 flex items-center gap-1.5 text-left font-semibold text-success-ink"
               >
-                <CheckIcon size={16} /> Google Calendar connected
+                <CheckIcon size={16} /> {calendar.google.error ? "Manage Google Calendar" : "Google Calendar connected"}
                 {calendar.google.email ? ` · ${calendar.google.email}` : ""}
               </button>
             ) : (
               <>
-                <Button variant="secondary" icon={<CalendarIcon />} onClick={onConnectGoogle}>
+                <Button variant="secondary" icon={<CalendarIcon />} external href="/experts/calendar/google/connect">
                   Connect Google Calendar
                 </Button>
                 <p className="caption m-0 text-text-secondary">

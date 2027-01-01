@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import Script from "next/script";
 // Fonts are self-hosted from npm, so the app runs and builds without internet access.
 import "@fontsource/inter/400.css";
 import "@fontsource/inter/500.css";
@@ -28,6 +29,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="en" className="antialiased">
       <body>
         <WiShell>{children}</WiShell>
+        <Script type="module" src="/static/google-connect/dialog.js" />
       </body>
     </html>
   );

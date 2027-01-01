@@ -4,7 +4,7 @@ import asyncio
 import logging
 import uuid
 
-from fastapi import APIRouter, BackgroundTasks, Form, HTTPException, Query, Request
+from fastapi import APIRouter, BackgroundTasks, Form, HTTPException, Query, Request, Response
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from wi_common.config import get_settings as get_data_access_settings
@@ -22,8 +22,9 @@ from wi_web_service.auth.session import (
     get_signed_in_user_or_none,
     issue_session_cookie,
 )
+from wi_web_service.connectors.google_review import review_page, whatsapp_handoff
 from wi_web_service.fronts import user_app as user_front
-from wi_web_service.legacy import app_ui, ui
+from wi_web_service.legacy import ui
 
 logger = logging.getLogger("wi_web_service")
 router = APIRouter()
@@ -31,24 +32,13 @@ router = APIRouter()
 STATE_COOKIE = "oauth_state"
 SOURCES_COOKIE = "oauth_sources"
 PKCE_VERIFIER_COOKIE = "oauth_pkce_verifier"
-# Set once a phone number is collected (POST /onboarding/start) and read
-# again at /auth/callback so Google gets attached to that same identity -
-# same short-lived, httponly pattern as the OAuth cookies above, just
-# living slightly longer since it's set one step earlier in the flow.
+# Pins the grant to the account that initiated the review.
 ONBOARDING_USER_ID_COOKIE = "wi_onboarding_user_id"
 
-def _redirect_to_google_consent(
-    sources: str, onboarding_user_id: uuid.UUID
-) -> RedirectResponse:
-    """Two callers: /api/connectors/google/connect (an already-signed-in
-    user connecting/reconnecting from /workspace, onboarding_user_id =
-    the real session user) and POST /connect/whatsapp (a WhatsApp-first
-    onboarding user who has no session yet at all - onboarding_user_id
-    comes from the consumed connect token instead, see that route's own
-    docstring). Either way, this function itself stays session-agnostic -
-    it only ever needs a user_id, never CurrentUser directly.
-    """
-    requested = [s.strip() for s in sources.split(",") if s.strip()]
+
+def _begin_consent(sources: str, user_id: uuid.UUID, *, whatsapp: bool = False) -> Response:
+    """Use the signed-in account or the account proven by the WhatsApp link."""
+    requested = sources.split(",")
     settings = get_data_access_settings()
     state = oauth.generate_state()
 
@@ -59,7 +49,7 @@ def _redirect_to_google_consent(
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error)) from error
 
-    response = RedirectResponse(authorization_url)
+    response: Response = whatsapp_handoff(authorization_url) if whatsapp else RedirectResponse(authorization_url)
     # Short-lived, httponly: only used to verify the callback isn't a forged
     # request, never read by client-side JS. code_verifier is PKCE state -
     # Google requires it match what produced the code_challenge in this
@@ -69,7 +59,7 @@ def _redirect_to_google_consent(
     response.set_cookie(SOURCES_COOKIE, sources, max_age=600, httponly=True, secure=True, samesite="lax")
     response.set_cookie(PKCE_VERIFIER_COOKIE, code_verifier, max_age=600, httponly=True, secure=True, samesite="lax")
     response.set_cookie(
-        ONBOARDING_USER_ID_COOKIE, str(onboarding_user_id),
+        ONBOARDING_USER_ID_COOKIE, str(user_id),
         max_age=600, httponly=True, secure=True, samesite="lax",
     )
     return response
@@ -91,61 +81,54 @@ async def use_link_token(purpose: str, token: str) -> uuid.UUID | None:
 
 @router.get("/connect/whatsapp", response_class=HTMLResponse, response_model=None)
 async def connect_from_whatsapp_page() -> HTMLResponse:
-    """A signed link minted by wi_super_root (wi_common.security.
-    whatsapp_signing) and sent over WhatsApp as /connect/whatsapp#<token>.
-    The token never reaches this server on a GET - it is in the #fragment
-    (CASA 2.1.1). The page only shows a Continue button that POSTs it, so a
-    WhatsApp link preview or a browser prefetch can't spend it."""
-    return HTMLResponse(ui.render_continue_page(
-        "/connect/whatsapp", "Connect Google to Wi",
-        "Continue to sign in and choose what Wi can read.", _EXPIRED_CONNECT_LINK,
-    ))
+    """A link preview must never sign in the user or spend the one-time token."""
+    return review_page("whatsapp")
+
+
+def _validate_sources(sources: str) -> None:
+    requested = sources.split(",")
+    if not set(requested) <= set(AVAILABLE_SOURCES) or len(set(requested)) != len(requested):
+        raise HTTPException(status_code=400, detail="Unknown source or repeated Google app.")
 
 
 _EXPIRED_CONNECT_LINK = "This link has expired or was already used - message Wi on WhatsApp again for a new one."
 
 
 @router.post("/connect/whatsapp", response_class=HTMLResponse, response_model=None)
-async def connect_from_whatsapp(token: str = Form(...)) -> HTMLResponse | RedirectResponse:
+async def connect_from_whatsapp(
+    token: str = Form(...), sources: str = Form(default=",".join(AVAILABLE_SOURCES), max_length=64),
+) -> Response:
     """Uses the link once: issues a session for that user with no OTP step
     (Meta already proved phone ownership by delivering the message), then
     goes straight into the Google consent flow."""
+    _validate_sources(sources)
     user_id = await use_link_token("connect", token)
     if user_id is None:
         return HTMLResponse(ui.render_error_page(_EXPIRED_CONNECT_LINK), status_code=400)
-    redirect_response = _redirect_to_google_consent(",".join(AVAILABLE_SOURCES), onboarding_user_id=user_id)
-    redirect_response.status_code = 303          # POST -> GET at Google
-    # Must set the session cookie on THIS SAME response object - setting
-    # it on a different Response instance gets silently dropped.
-    issue_session_cookie(redirect_response, user_id)
-    return redirect_response
+    response = _begin_consent(sources, user_id, whatsapp=True)
+    issue_session_cookie(response, user_id)
+    return response
 
 
-@router.get("/connect/google", response_model=None)
+@router.get("/connect/google", response_class=HTMLResponse)
+@router.get("/api/connectors/google/connect", response_class=HTMLResponse)
 async def connect_google(
-    sources: str = Query(default=",".join(AVAILABLE_SOURCES), max_length=64, pattern="^[a-z]+(,[a-z]+)*$"),
+    sources: str = Query(default=",".join(AVAILABLE_SOURCES), max_length=64),
     user: User = CurrentUser,
-) -> RedirectResponse:
-    """The website's Connect Google button: straight to Google's consent screen, like the
-    WhatsApp link. The "Connect Google to Wi" page in between is gone (owner, 2026-12-30:
-    "we dont need this page"); Google's own screen lists what Wi asks for.
-    """
-    return _redirect_to_google_consent(sources, onboarding_user_id=user.id)
+) -> HTMLResponse:
+    """Chat, workspace, retry and direct links all review permissions first."""
+    _validate_sources(sources)
+    return review_page("user")
 
 
-@router.get("/api/connectors/google/connect", response_model=None)
-async def connect_google_from_workspace(
-    request: Request,
-    sources: str = Query(default=",".join(AVAILABLE_SOURCES), max_length=64, pattern="^[a-z]+(,[a-z]+)*$"),
+@router.get("/connect/google/start", response_model=None)
+async def start_google(
+    sources: str = Query(max_length=64),
     user: User = CurrentUser,
-) -> RedirectResponse:
-    """Redirects to Google's consent screen, forcing the resulting
-    connection onto this session's real user - `sources` is a
-    comma-separated subset of gmail/calendar (e.g. "gmail" to connect only
-    email). Google lets the user choose individual permissions.
-    The same as /connect/google.
-    """
-    return _redirect_to_google_consent(sources, onboarding_user_id=user.id)
+) -> Response:
+    """Create state and PKCE only after the user confirms their selection."""
+    _validate_sources(sources)
+    return _begin_consent(sources, user.id)
 
 
 async def _after_consent(user_id: str, needs_sync: bool) -> None:
@@ -213,10 +196,7 @@ async def google_callback(
     needs_sync = bool((GMAIL_READ | CALENDAR_READ).intersection(connection.granted_scopes))
     background_tasks.add_task(_after_consent, str(connection.user_id), needs_sync)
 
-    # The only caller (GET /api/connectors/google/connect) always requires
-    # a session, so this is normally true - the one gap is the session
-    # cookie expiring during the round trip to Google and back, in which
-    # case there's nowhere useful to land but /login.
+    # Both entry points establish a session. It can expire during consent.
     if await get_signed_in_user_or_none(request) is not None:
         # Back to the chat, which runs the request that was waiting for
         # Google (owner, 2026-12-16; api/chat.py /replay).
