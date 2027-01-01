@@ -346,17 +346,19 @@ function Frame({ children }: { children: ReactNode }) {
   const collapsed = useSyncExternalStore(subscribeCollapsed, collapsedSnapshot, () => false);
 
   const toggle = () => setCollapsedEverywhere(!collapsed);
+  // The visitor's home is a landing with its own header: no app frame around it.
+  const bare = pathname === "/" && !isMember(me);
 
   return (
     <div className="flex min-h-dvh w-full bg-surface-card text-ink">
-      <aside
+      {!bare && <aside
         className={cn(
           "sticky top-0 hidden h-dvh shrink-0 border-r border-border-subtle bg-surface-side transition-[width] duration-150 lg:block",
           collapsed ? "w-[60px]" : "w-[260px]",
         )}
       >
         <Menu me={me} collapsed={collapsed} onToggle={toggle} />
-      </aside>
+      </aside>}
 
       {open && (
         <div className="fixed inset-0 z-40 flex lg:hidden" role="dialog" aria-modal="true" aria-label="Menu">
@@ -376,7 +378,7 @@ function Frame({ children }: { children: ReactNode }) {
       )}
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-[52px] shrink-0 items-center gap-2 border-b border-border-subtle bg-surface-card px-1.5 lg:px-5">
+        {!bare && <header className="sticky top-0 z-30 flex h-[52px] shrink-0 items-center gap-2 border-b border-border-subtle bg-surface-card px-1.5 lg:px-5">
           <button
             type="button"
             aria-label="Open menu"
@@ -432,7 +434,7 @@ function Frame({ children }: { children: ReactNode }) {
               </button>
             </div>
           )}
-        </header>
+        </header>}
         <TitleContext.Provider value={setCustom}>{children}</TitleContext.Provider>
         {me && !isMember(me) && <SignUpDialog />}
         {me && isMember(me) && <BackToExpertApp />}

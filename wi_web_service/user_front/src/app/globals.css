@@ -8,6 +8,7 @@
  */
 @import "../../../experts_front/design-system/tokens.css" layer(base);
 @import "../../../experts_front/design-system/components.css" layer(components);
+@import "../../../experts_front/design-system/landing.css" layer(components);
 
 @theme inline {
   --color-*: initial;

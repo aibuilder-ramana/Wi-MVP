@@ -1,0 +1,124 @@
+/* The visitor's landing (site/ landing-v3): the experts are the page, the chat opens in a
+ * panel on the left (desktop) or a bottom sheet (phone). The page recomposes when the panel takes
+ * room (see the widths below). */
+html:has(.wl) { scroll-behavior: smooth; }
+.wl { --wl-panel: 390px; flex: 1; background: var(--surface-page); color: var(--ink); }
+.wl-page { container-type: inline-size; }
+.wl-inner { max-width: 1280px; margin: auto; padding-inline: clamp(22px, 4cqw, 56px); }
+.wl a.wl-link { color: var(--brand-blue); text-decoration: none; }
+.wl a.wl-link:hover { text-decoration: underline; }
+.wl-page :is(h1, h2, h3) { margin: 0; color: var(--heading); text-wrap: balance; }
+.wl-page h1 { font: var(--text-landing-title); letter-spacing: 0.02em; }
+.wl-page h2 { margin-bottom: var(--space-4); font: var(--text-landing-section); }
+.wl-page h3 { font: var(--text-landing-sub); }
+.wl-lead { margin: 0; max-width: 44ch; font: var(--text-landing-lead); }
+
+.wl-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding-block: 12px; }
+.wl-header nav { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; column-gap: 24px; font: var(--text-label); }
+.wl section[id] { scroll-margin-top: 16px; }
+
+/* 1. Promise on the left, way in on the right, faces right below */
+.wl-hero { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: clamp(32px, 5cqw, 64px); align-items: end; padding-block: 48px; }
+.wl-hero .wl-lead { margin-bottom: 16px; }
+
+/* The message box on the page: the design system's composer; its send button is always petrol here */
+.wl-ask { display: flex; align-items: flex-end; gap: 8px; padding: 8px 8px 8px 16px; }
+.wl-ask textarea { flex: 1; min-width: 0; min-height: 40px; max-height: 176px; padding: 7px 0; resize: none; border: 0; background: transparent; outline: none; color: var(--ink); font: var(--text-field); field-sizing: content; }
+.wl .wi-send:disabled { background: var(--brand-blue); color: var(--surface-card); }
+
+/* Experts: one row that scrolls sideways. The cards share the row's three lines (photo, words,
+ * name), so the rule over the names stays level however long each text is. */
+.wl-experts { padding-bottom: 64px; }
+.wl-grid { display: grid; grid-auto-flow: column; grid-auto-columns: calc((100% - 96px) / 4.25); grid-template-rows: auto auto auto; column-gap: 24px; margin: 0; padding: 0 0 16px; list-style: none; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: thin; }
+.wl-person { position: relative; display: grid; grid-row: span 3; grid-template-rows: subgrid; row-gap: 0; align-content: start; scroll-snap-align: start; }
+.wl-person img { display: block; width: 100%; aspect-ratio: 4 / 5; object-fit: cover; object-position: center 22%; border-radius: var(--radius-lg); }
+.wl-quote { color: var(--heading); font: var(--text-landing-quote); }
+.wl-person .wl-quote { margin-block: 16px; }
+.wl-who { display: flex; flex-direction: column; padding-top: 12px; border-top: 1px solid var(--border-accent); }
+.wl-who b { font: var(--text-label); }
+.wl-who small { color: var(--text-muted); font: var(--text-caption); }
+.wl-open { position: absolute; inset: 0; border: 0; border-radius: var(--radius-lg); background: transparent; cursor: pointer; }
+.wl-person:hover .wl-who b { text-decoration: underline; }
+
+/* 2. and 3. Two columns */
+.wl-section { padding-block: 64px; }
+.wl-split { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 64px; align-items: center; }
+.wl-petrol { background: var(--brand-blue); color: var(--surface-page); }
+.wl-page .wl-petrol :is(h2, h3) { color: var(--surface-page); }
+.wl-petrol :focus-visible { outline: 2px solid var(--surface-page); outline-offset: 3px; }
+.wl-steps { margin: 32px 0 0; padding: 0; list-style: none; }
+.wl-steps li { padding-block: 16px; border-top: 1px solid color-mix(in srgb, var(--surface-page) 40%, transparent); }
+.wl-steps p { margin: 4px 0 0; max-width: 44ch; }
+.wl-surface { display: flex; flex-direction: column; gap: 24px; padding: 24px; border-radius: var(--radius-lg); background: var(--surface-card); color: var(--ink); }
+.wl-surface p { margin: 0; }
+.wl-own { align-self: flex-end; max-width: 80%; padding: 10px 14px; }
+.wl-coral { background: var(--surface-coral); }
+.wl-coral .wl-lead { margin-block: 12px 24px; }
+.wl-coral img { display: block; width: 100%; height: auto; aspect-ratio: 3 / 2; object-fit: cover; border-radius: var(--radius-lg); }
+
+/* 4. Closing */
+.wl-closing { padding-block: 64px 32px; }
+.wl-closing .wl-ask { max-width: 560px; margin-top: 32px; }
+.wl-legal { display: flex; flex-wrap: wrap; align-items: center; gap: 24px; margin-top: 48px; padding-top: 24px; border-top: 1px solid color-mix(in srgb, var(--surface-page) 33%, transparent); font: var(--text-caption); }
+.wl-legal a { color: var(--surface-page); }
+
+/* Profile */
+.wl-dialog { width: min(460px, calc(100% - 40px)); margin: auto; padding: 24px; border: 1px solid var(--border-control); border-radius: var(--radius-xl); background: var(--surface-card); color: var(--ink); }
+.wl-dialog::backdrop { background: var(--scrim); }
+.wl-dialog img { flex: none; width: 96px; height: 120px; object-fit: cover; object-position: center 22%; border-radius: var(--radius-lg); }
+
+/* The conversation panel */
+.wl-panel { position: fixed; top: 0; bottom: 0; left: 0; z-index: 20; display: flex; width: var(--wl-panel); flex-direction: column; border-right: 1px solid var(--border-control); background: var(--surface-card); }
+.wl-panel[hidden] { display: none; }
+.wl-panelhead { display: flex; flex: none; align-items: center; gap: 8px; min-height: 52px; padding-inline: 16px 8px; border-bottom: 1px solid var(--border-subtle); }
+.wl-handle { display: none; }
+.wl-mobile-ask { display: none; }
+
+/* Widths: two steps, measured on the window like the rest of the app (a container query would
+ * jump a scrollbar earlier). Phone: up to 799. Compact: 800 to 1199. Wide: from 1200.
+ * The open chat takes 390, so with it each step comes 400 later. Keep README.md in step. */
+@media (min-width: 800px) {
+  .wl[data-open="true"] .wl-page { margin-left: var(--wl-panel); }
+  .wl[data-open="true"] .wl-page .wl-ask { display: none; }
+}
+
+/* Compact: smaller cards. */
+@media (max-width: 1199px) {
+  .wl-split { gap: 32px; }
+  .wl-grid { grid-auto-columns: max(200px, calc((100% - 48px) / 3.25)); column-gap: 16px; }
+}
+@media (min-width: 800px) and (max-width: 1599px) {
+  .wl[data-open="true"] .wl-grid { grid-auto-columns: max(200px, calc((100% - 48px) / 3.25)); column-gap: 16px; }
+}
+/* With the chat open there is no room for two columns: stack them. */
+@media (min-width: 800px) and (max-width: 1199px) {
+  .wl[data-open="true"] :is(.wl-hero, .wl-split) { grid-template-columns: minmax(0, 1fr); }
+  .wl[data-open="true"] .wl-hero { row-gap: 24px; padding-block: 32px; }
+  .wl[data-open="true"] .wl-section { padding-block: 48px; }
+}
+
+/* Phone: experts in one row that scrolls sideways; the box stays at the bottom. */
+@media (max-width: 799px) {
+  .wl-hero, .wl-split { grid-template-columns: minmax(0, 1fr); }
+  .wl-hero { row-gap: 24px; padding-block: 32px; }
+  .wl-section { padding-block: 48px; }
+  .wl-hero .wl-ask, .wl-closing .wl-ask { display: none; }
+  /* Logo and Sign in on one line, the sections under them. */
+  .wl-header nav { order: 3; width: 100%; justify-content: flex-start; margin: 0; }
+  .wl-header > button { margin-left: auto; }
+  .wl-experts { padding-bottom: 48px; }
+  .wl-grid { grid-auto-columns: 58%; column-gap: 16px; scroll-padding-inline: 22px; margin-inline: -22px; padding-inline: 22px; scrollbar-width: none; }
+  .wl-surface { padding: 16px; }
+  .wl-closing { padding-bottom: 104px; }
+  .wl-mobile-ask { display: block; position: fixed; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); left: 12px; z-index: 10; }
+  .wl[data-open="true"] .wl-mobile-ask { display: none; }
+  .wl[data-open="true"] .wl-page { padding-bottom: 75dvh; }
+  /* The handle floats over the top of the sheet: it takes no room of its own. */
+  .wl-handle { display: block; position: absolute; top: 0; left: 50%; z-index: 2; transform: translateX(-50%); width: 64px; height: 20px; padding: 0; border: 0; background: linear-gradient(var(--border-accent), var(--border-accent)) center / 30px 3px no-repeat; touch-action: none; cursor: pointer; }
+  .wl-panelhead { min-height: 44px; }
+  .wl-panel[data-low="true"] { height: 25dvh; padding-top: 16px; }   /* no header there: text stays under the handle */
+  .wl-panel[data-low="true"] .wl-panelhead { display: none; }
+  .wl-panel[data-low="true"] [aria-label="Scroll to the latest message"] { visibility: hidden; }   /* a utility sets its display */
+  .wl[data-open="true"]:has(.wl-panel[data-low="true"]) .wl-page { padding-bottom: 25dvh; }
+  .wl-panel { top: auto; right: 1%; left: 1%; width: auto; height: 75dvh; border: 1px solid var(--border-control); border-radius: var(--radius-sheet) var(--radius-sheet) 0 0; box-shadow: var(--shadow-lift); }
+}

@@ -7,6 +7,7 @@
 import { PersonAvatar } from "@/components/wi/Account";
 import Link from "next/link";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { flushSync } from "react-dom";
 import {
   ArrowDownIcon,
   ArrowUpIcon,
@@ -29,7 +30,6 @@ import { BookingSheet, timeLabel } from "@/components/wi/BookingSheet";
 import { SIGN_UP_BUTTON_ID, SignUpTerms, WhatsAppSignUp, openSignUp } from "@/components/wi/WhatsAppSignUp";
 import { EXPERT_CHATS_CHANGED, expertChatHref } from "@/lib/api/experts";
 import { isMember, useChatter } from "@/components/wi/ChatterContext";
-import { useVisitorPrompt } from "@/components/wi/visitor/useVisitorPrompt";
 import { VisitorLanding } from "@/components/wi/visitor/VisitorLanding";
 
 // Existing quick sends for returning chatters. First-time visitors get editable ideas.
@@ -316,6 +316,7 @@ export default function WiChat() {
   // Several messages in one reply appear one after the other.
   const firstRevealing = messages.findIndex((m) => m.reveal);
 
+  const guest = !!me && !member;
   // Each message with who said it: Wi's logo on the left, the person's photo
   // (or a generated avatar) on the right (owner, 2026-12-16).
   const renderMessage = (m: ChatMessage, pin: boolean) => {
@@ -324,11 +325,11 @@ export default function WiChat() {
     return m.role === "user" ? (
       <div key={m.key} className="flex items-start justify-end gap-2.5">
         {body}
-        <UserAvatar me={me} />
+        {!guest && <UserAvatar me={me} />}
       </div>
     ) : (
       <div key={m.key} className="flex items-start gap-3">
-        <WiAvatar size={24} className="mt-0.5" />
+        {!guest && <WiAvatar size={24} className="mt-0.5" />}
         <div className="flex min-w-0 flex-1 flex-col">{body}</div>
       </div>
     );
@@ -409,16 +410,33 @@ export default function WiChat() {
             {m.noExpert}
           </p>
         )}
-        {!m.error && !parseQuestions(m.text) && !parseChoice(m.text, m.buttons) && <CopyButton text={m.text} />}
+        {!guest && !m.error && !parseQuestions(m.text) && !parseChoice(m.text, m.buttons) && <CopyButton text={m.text} />}
       </div>
     );
-  const guest = !!me && !member;
-  const visitor = empty && me?.kind === "visitor";
-  const { visitorInput, pickIdea } = useVisitorPrompt(visitor, draft, setDraft);
+  // A guest's conversation lives in the landing's panel. The landing always arrives with it closed;
+  // it opens when they write or pick an expert, on the latest of what was said before.
+  const [started, setStarted] = useState(false);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const openPanel = () => {
+    if (started) return;
+    flushSync(() => setStarted(true));
+    const thread = scrollRef.current;       // it had no size while hidden
+    if (thread) thread.scrollTop = thread.scrollHeight;
+  };
+  const sendFromLanding = (text: string) => {
+    openPanel();
+    if (sendingRef.current) setDraft(text);     // one at a time: it waits in the box
+    else void send(text);
+  };
+  const talk = (opener: string) => {
+    openPanel();
+    flushSync(() => setDraft((was) => was || opener));
+    inputRef.current?.focus();
+  };
 
   const composer = (
     <Composer
-      visitorInput={visitor ? visitorInput : undefined}
+      inputRef={inputRef}
       draft={draft}
       setDraft={(text) => {
         setQuickPromptSelected(false);
@@ -428,39 +446,105 @@ export default function WiChat() {
       onSubmit={submit}
       onKeyDown={onKeyDown}
       disabled={sending}
-      big={empty}
+      big={empty && !guest}
       placeholder={quickPromptSelected ? "" : empty ? (guest ? "How can Wi help?" : "Ask Wi anything...") : "Reply to Wi"}
-      hint={quickPromptSelected ? null : (
-        guest ? (
-          signInNeeded ? "Sign up to keep chatting with Wi" : null
-        ) : null
-      )}
     />
   );
+
+  const thread = (
+    <>
+      <div ref={scrollRef} className="flex-1 overflow-y-auto">
+        <div className="mx-auto flex w-full max-w-[680px] flex-col gap-6 px-4 pb-6 pt-6 sm:px-6 sm:pt-8">
+          {!loaded && (
+            <div className="flex justify-center py-20">
+              <Spinner size={22} className="text-text-muted" />
+            </div>
+          )}
+
+          {failed && (
+            <div className="caption flex items-center gap-3 rounded-md bg-warning-tint px-4 py-2 text-warning-ink" role="status">
+              <span className="flex-1">Your earlier messages didn&apos;t load.</span>
+              <button type="button" onClick={() => void load()} className={buttonSecondary}>
+                Try again
+              </button>
+            </div>
+          )}
+
+
+          {messages.slice(0, lastUser < 0 ? messages.length : lastUser).map((m) => renderMessage(m, false))}
+
+          {lastUser >= 0 ? (
+            // Your latest turn: pinned near the top after you send, with room below for the answer.
+            <div className="flex flex-col gap-6" style={turnPinned && viewHeight ? { minHeight: viewHeight - 56 } : undefined}>
+              {messages.slice(lastUser).map((m, i) => renderMessage(m, i === 0))}
+              {askSignIn && <SignInCard />}
+              {sending && <Thinking />}
+            </div>
+          ) : (
+            <>
+              {askSignIn && <SignInCard />}
+              {sending && <Thinking />}
+            </>
+          )}
+        </div>
+      </div>
+
+      {!atBottom && messages.length > 0 && (
+        <button
+          type="button"
+          aria-label="Scroll to the latest message"
+          onClick={() => toBottom()}
+          className="absolute bottom-[104px] left-1/2 z-10 flex size-9 -translate-x-1/2 items-center justify-center rounded-pill border border-border-control bg-surface-card text-text-secondary shadow-card hover:text-ink"
+        >
+          <ArrowDownIcon size={16} />
+        </button>
+      )}
+
+      <div className="shrink-0 bg-surface-card px-4 pb-4 pt-2 sm:px-6">
+        <div className="mx-auto flex max-w-[680px] flex-col">
+          {asking && askingQuestions && (
+            <ClarifyPanel key={asking.key} questions={askingQuestions} disabled={sending}
+                          onSubmit={(text) => {
+                            setMessages((ms) => ms.map((x) => (x.key === asking.key ? { ...x, used: true } : x)));
+                            void send(text);
+                          }}
+                          onSkip={askingSkip ? () => tap(asking, askingSkip) : undefined} />
+          )}
+          {choosingMessage && choosing && (
+            <ChoicePanel key={choosingMessage.key} choosing={choosing} disabled={sending}
+                         onPick={(b) => tap(choosingMessage, b)} />
+          )}
+          {composer}
+        </div>
+      </div>
+    </>
+  );
+
+  if (!me) {
+    return (
+      <div className="flex min-h-dvh items-center justify-center">
+        <Spinner size={22} className="text-text-muted" />
+      </div>
+    );
+  }
+  if (guest) {
+    return (
+      <VisitorLanding open={started} onSend={sendFromLanding} onTalk={talk}
+                      whatsappNumber={me.wi_whatsapp_number}>
+        <div className="relative flex min-h-0 flex-1 flex-col">{thread}</div>
+      </VisitorLanding>
+    );
+  }
 
   return (
     <div className="flex h-[calc(100dvh-52px)] min-h-0">
       <section aria-label="Conversation" className="relative flex min-w-0 flex-1 flex-col">
-        {visitor ? (
-          <VisitorLanding hasDraft={!!draft.trim()} onPick={pickIdea} whatsappNumber={me.wi_whatsapp_number}>
-            {composer}
-            {askSignIn && <SignInCard />}
-          </VisitorLanding>
-        ) : empty && me ? (
+        {empty ? (
           <div className="flex flex-1 flex-col items-center gap-7 overflow-y-auto px-4 pb-12 pt-14 sm:pt-20">
             <div className="flex max-w-[640px] flex-col items-center gap-3.5 text-center">
-              {guest ? (
-                <>
-                  <h1 className="hero m-0">Real problems.<br />Real solutions.</h1>
-                  <p className="body m-0 text-text-secondary">
-                    Talk it through with someone who has been there.
-                  </p>
-                </>
-              ) : (
-                <h1 className="display m-0">
-                  What&apos;s on your mind{name ? `, ${name.split(" ")[0]}` : ""}?
-                </h1>
-              )}
+              <h1 className="display m-0">
+                What&apos;s on your mind{name ? `, ${name.split(" ")[0]}` : ""}?
+              </h1>
             </div>
             <div className="flex w-full max-w-[768px] flex-col gap-4">
               {composer}
@@ -487,72 +571,7 @@ export default function WiChat() {
             </div>
           </div>
         ) : (
-          <>
-            <div ref={scrollRef} className="flex-1 overflow-y-auto">
-              <div className="mx-auto flex w-full max-w-[680px] flex-col gap-6 px-4 pb-6 pt-6 sm:px-6 sm:pt-8">
-                {!loaded && (
-                  <div className="flex justify-center py-20">
-                    <Spinner size={22} className="text-text-muted" />
-                  </div>
-                )}
-
-                {failed && (
-                  <div className="caption flex items-center gap-3 rounded-md bg-warning-tint px-4 py-2 text-warning-ink" role="status">
-                    <span className="flex-1">Your earlier messages didn&apos;t load.</span>
-                    <button type="button" onClick={() => void load()} className={buttonSecondary}>
-                      Try again
-                    </button>
-                  </div>
-                )}
-
-
-                {messages.slice(0, lastUser < 0 ? messages.length : lastUser).map((m) => renderMessage(m, false))}
-
-                {lastUser >= 0 ? (
-                  // Your latest turn: pinned near the top after you send, with room below for the answer.
-                  <div className="flex flex-col gap-6" style={turnPinned && viewHeight ? { minHeight: viewHeight - 56 } : undefined}>
-                    {messages.slice(lastUser).map((m, i) => renderMessage(m, i === 0))}
-                    {askSignIn && <SignInCard />}
-                    {sending && <Thinking />}
-                  </div>
-                ) : (
-                  <>
-                    {askSignIn && <SignInCard />}
-                    {sending && <Thinking />}
-                  </>
-                )}
-              </div>
-            </div>
-
-            {!atBottom && messages.length > 0 && (
-              <button
-                type="button"
-                aria-label="Scroll to the latest message"
-                onClick={() => toBottom()}
-                className="absolute bottom-[104px] left-1/2 z-10 flex size-9 -translate-x-1/2 items-center justify-center rounded-pill border border-border-control bg-surface-card text-text-secondary shadow-card hover:text-ink"
-              >
-                <ArrowDownIcon size={16} />
-              </button>
-            )}
-
-            <div className="shrink-0 bg-surface-card px-4 pb-4 pt-2 sm:px-6">
-              <div className="mx-auto flex max-w-[680px] flex-col">
-                {asking && askingQuestions && (
-                  <ClarifyPanel key={asking.key} questions={askingQuestions} disabled={sending}
-                                onSubmit={(text) => {
-                                  setMessages((ms) => ms.map((x) => (x.key === asking.key ? { ...x, used: true } : x)));
-                                  void send(text);
-                                }}
-                                onSkip={askingSkip ? () => tap(asking, askingSkip) : undefined} />
-                )}
-                {choosingMessage && choosing && (
-                  <ChoicePanel key={choosingMessage.key} choosing={choosing} disabled={sending}
-                               onPick={(b) => tap(choosingMessage, b)} />
-                )}
-                {composer}
-              </div>
-            </div>
-          </>
+          thread
         )}
       </section>
 
@@ -562,7 +581,7 @@ export default function WiChat() {
 
 /** The message box: big and centred on a new chat, a slim bar under a conversation. */
 function Composer({
-  visitorInput,
+  inputRef,
   draft,
   setDraft,
   onSubmit,
@@ -570,9 +589,8 @@ function Composer({
   disabled,
   big,
   placeholder,
-  hint,
 }: {
-  visitorInput?: React.RefObject<HTMLTextAreaElement | null>;
+  inputRef: React.RefObject<HTMLTextAreaElement | null>;
   draft: string;
   setDraft: (text: string) => void;
   onSubmit: (event?: FormEvent) => void;
@@ -580,7 +598,6 @@ function Composer({
   disabled: boolean;
   big: boolean;
   placeholder: string;
-  hint: React.ReactNode;
 }) {
   // Sized like ChatGPT's box (owner, 2026-12-29): one line that grows as you type, the send
   // button inside it; on the welcome screen it only gets a soft shadow.
@@ -597,7 +614,7 @@ function Composer({
       </label>
       <div className="flex items-end gap-2">
         <textarea
-          ref={visitorInput}
+          ref={inputRef}
           id="wi-message"
           rows={1}
           value={draft}
@@ -609,7 +626,6 @@ function Composer({
         />
         <SendButton disabled={!draft.trim() || disabled} />
       </div>
-      {hint && <span className="caption pb-0.5 text-text-muted">{hint}</span>}
     </form>
   );
 }

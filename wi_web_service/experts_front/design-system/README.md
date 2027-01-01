@@ -108,3 +108,15 @@ This folder lives inside the Wi Experts front repo and is the source of truth. W
 ## Assets
 
 The Wi logo (blue "W", green dot on the "i") and the sign-up QR code live under Logos. Use the logo at 28px in screen headers and 40–66px in hero moments; give it clear space of half its width. The React wrapper is `Logo`; the design-system canvas cover is `Cover` (`components/Cover/README.md`), not a product component.
+
+`landing.css` (user app only): the visitor's landing (`.wl-*`), after `site/` landing-v3. Its type roles are the
+`--text-landing-*` tokens; the message box and buttons are the same `.wi-composer`, `.wi-send` and `.wi-btn`.
+
+Landing widths (window width; two steps only, add no others). The open chat takes 390px, so with it the
+two-column step comes at 1200 and the card step at 1600.
+
+| Window | Layout | Expert cards in view | Chat |
+|---|---|---|---|
+| up to 799 (phone) | one column, message box fixed at the bottom | 58% wide each | bottom sheet |
+| 800 to 1199 | two columns (one with the chat open) | 3.25, never under 200px | left panel |
+| from 1200 | two columns | 4.25 | left panel |
