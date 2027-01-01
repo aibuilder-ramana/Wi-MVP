@@ -385,3 +385,32 @@ def test_admin_can_fund_an_uninitialized_wallet_with_mode_off(live_db, monkeypat
     monkeypatch.setattr("builtins.input", lambda _: "new-wallet")
     run(top_up_credits.run(uid, Decimal(10), "support", "new-wallet"))
     assert live_db.get(CreditWallet, uid).balance == 210
+
+
+def test_one_account_is_on_while_wi_is_in_shadow(live_db, monkeypatch):  # noqa: F811
+    # Owner, 2027-01-01: a live test on one account; everyone else stays in shadow.
+    enforced, other = live_db.user(), live_db.user()
+    monkeypatch.setenv("CREDITS_MODE", "shadow")
+    monkeypatch.setenv("CREDITS_ON_USER_IDS", f" {str(enforced.id).upper()} ")
+    for user in (enforced, other):
+        req = run(credits.start(user.id, "web"))
+        record(req)
+        receipt = run(credits.finish(req))
+        assert (receipt is not None and not receipt.get("preview")) if user is enforced else receipt is None
+    assert live_db.get(CreditWallet, enforced.id).balance == 199
+    assert live_db.get(CreditWallet, other.id).balance == 200
+    # The 25-credit task limit stops only the enforced account.
+    for user, stops in ((enforced, True), (other, False)):
+        req = run(credits.start(user.id, "web"))
+        record(req, ".25")
+        with billing.charged_to(req):
+            if stops:
+                with pytest.raises(budget.TaskLimitReached):
+                    budget.ensure_within_budget()
+            else:
+                budget.ensure_within_budget()
+    # An empty wallet refuses only the enforced account.
+    live_db.sql("UPDATE credit_wallets SET balance = 0")
+    with pytest.raises(credits.CreditError):
+        run(credits.start(enforced.id, "web"))
+    assert run(credits.start(other.id, "web")) is not None
