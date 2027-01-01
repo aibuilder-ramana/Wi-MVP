@@ -105,7 +105,7 @@ jobs:
         run: >-
           pytest -q
           --cov --cov-report=term --cov-fail-under=74
-          wi_common/tests wi_connectors/tests llm_gateway/tests
+          wi_common/tests wi_connectors/tests wi_connectors/wi_linkedin/tests llm_gateway/tests wi_meta/tests
           wi_consumers/wi_nudges/tests wi_consumers/wi_rag/tests wi_consumers/wi_rag/answer/tests wi_consumers/wi_personfinder/tests
           wi_super_root/tests wi_expert/tests wi_super_root/criticality/tests tests_e2e
 
@@ -134,6 +134,9 @@ jobs:
       - name: typecheck
         working-directory: ${{ matrix.app }}
         run: npx tsc --noEmit
+      - name: unit tests (node --test)
+        working-directory: ${{ matrix.app }}
+        run: npm test --if-present
       - name: build (static export)
         working-directory: ${{ matrix.app }}
         run: npm run build

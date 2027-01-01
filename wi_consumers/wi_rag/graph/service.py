@@ -18,7 +18,7 @@ from neo4j import AsyncGraphDatabase
 
 from llm_gateway.clients import get_embeddings
 from llm_gateway.usage import Feature, LLMUsage, usage_scope
-from wi_common.config import get_settings
+from wi_common.config import PLACEHOLDER_NEO4J_PASSWORD, get_settings
 
 from . import (
     dedup_patches,  # noqa: F401 - applies patch at import time, see module docstring
@@ -93,6 +93,8 @@ def group_id_for_user(user_id: uuid.UUID | str) -> str:
 class GraphService:
     def __init__(self) -> None:
         settings = get_settings()
+        if settings.app.env != "development" and settings.neo4j.password == PLACEHOLDER_NEO4J_PASSWORD:
+            raise RuntimeError("NEO4J_PASSWORD must be set to the real password when APP_ENV is not 'development'")
 
         driver = Neo4jDriver(
             uri=settings.neo4j.uri,
