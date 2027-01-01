@@ -30,7 +30,6 @@ import { ChatStoreProvider } from "./ChatStore";
 import { WebChatRow } from "./WebChatRow";
 import { TitleContext, type ShellTitle } from "./ShellTitle";
 import { WaitingProvider } from "./WaitingContext";
-import { SettingsFrame, isSettings } from "./SettingsShell";
 
 // The rest of the app, at the bottom of the menu (they need an account).
 const NAV = [
@@ -51,6 +50,7 @@ const TITLES: Record<string, string> = {
   "/connectors": "Connectors",
   "/channels": "Channels",
   "/settings": "Settings",
+  "/settings/usage": "Settings",
   "/expert": "Become an expert",
 };
 
@@ -352,9 +352,6 @@ function Frame({ children }: { children: ReactNode }) {
   const collapsed = useSyncExternalStore(subscribeCollapsed, collapsedSnapshot, () => false);
 
   const toggle = () => setCollapsedEverywhere(!collapsed);
-
-  // Settings is its own screen with its own menu (SettingsShell.tsx), like ChatGPT's.
-  if (isSettings(pathname)) return <SettingsFrame>{children}</SettingsFrame>;
 
   return (
     <div className="flex min-h-dvh w-full bg-surface-card text-ink">
