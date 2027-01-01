@@ -26,14 +26,34 @@ def mode() -> str:
     return value
 
 
+def _ids(name: str) -> frozenset[str]:
+    return frozenset(part.strip().lower() for part in os.getenv(name, "").split(",") if part.strip())
+
+
 def preview_users() -> frozenset[str]:
     """Who sees shadow mode's estimates: CREDITS_PREVIEW_USER_ID, one account id or
     several separated by commas (owner, 2026-12-31: the owner and Gourav)."""
-    return frozenset(part.strip().lower() for part in os.getenv("CREDITS_PREVIEW_USER_ID", "").split(",") if part.strip())
+    return _ids("CREDITS_PREVIEW_USER_ID")
+
+
+def enforced_users() -> frozenset[str]:
+    """Accounts on the real thing while the rest of Wi is in shadow: CREDITS_ON_USER_IDS,
+    comma separated (owner, 2027-01-01: a live test on the owner's own account). They are
+    charged, stopped at the task limit and refused at 0, exactly as in on mode."""
+    return _ids("CREDITS_ON_USER_IDS")
+
+
+def mode_for(user_id: UUID | None) -> str:
+    """One account's mode: "on" for an enforced account while Wi is in shadow, else Wi's mode."""
+    current = mode()
+    if current == "shadow" and user_id is not None and str(user_id).lower() in enforced_users():
+        return "on"
+    return current
 
 
 def visible(user_id: UUID) -> bool:
-    return mode() == "on" or (mode() == "shadow" and str(user_id) in preview_users())
+    current = mode_for(user_id)
+    return current == "on" or (current == "shadow" and str(user_id) in preview_users())
 
 
 @dataclass

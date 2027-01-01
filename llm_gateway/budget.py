@@ -125,10 +125,10 @@ def check_request_cap(req: credits.CreditRequest) -> None:
     with req.lock:
         if req.spent < credits.setting("REQUEST_CAP", 25):
             return
-        shadow = credits.mode() == "shadow"
+        shadow = credits.mode_for(req.payer) == "shadow"
         if not req.limit_logged:
             req.limit_logged = True
-            labels = {"feature": req.feature or "unknown", "mode": credits.mode()}
+            labels = {"feature": req.feature or "unknown", "mode": credits.mode_for(req.payer)}
             _limits.add(1, labels)
             logger.warning("Task would hit limit" if shadow else "Task limit reached",
                            extra={**labels, "request_id": str(req.request_id)})
@@ -299,7 +299,7 @@ def _record(model: str, input_tokens: int, output_tokens: int, amount: Decimal, 
         if total - cost < 0.8 * budget <= total:
             logger.warning("LLM spend passed 80% of the daily budget", extra={"spent_usd": round(total, 4), "budget_usd": budget})
     except Exception:
-        if req and credits.mode() != "shadow":
+        if req and credits.mode_for(req.payer) != "shadow":
             req.blocked = True
         logger.error("LLM usage record failed", exc_info=True, extra={"model": model, "cost_usd": cost})
     return cost

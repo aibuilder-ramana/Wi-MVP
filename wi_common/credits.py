@@ -12,7 +12,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from llm_gateway import budget
-from llm_gateway.credits import PER_USD, CreditRequest, charged_to, mode, setting, visible
+from llm_gateway.credits import PER_USD, CreditRequest, charged_to, mode, mode_for, setting, visible
 from wi_common.db.models import CreditTransaction as Tx
 from wi_common.db.models import CreditWallet, Expert, User, UserStatus
 from wi_common.db.session import db_manager
@@ -126,12 +126,12 @@ async def start(user_id: UUID, channel: str, *, key: UUID | None = None) -> Cred
             if key and await session.scalar(select(Tx.id).where(Tx.request_id == key, Tx.kind == "charge")):
                 raise DuplicateRequest()
             account = await wallet(session, user_id)
-            if mode() == "on" and account.balance <= 0:
+            if mode_for(user_id) == "on" and account.balance <= 0:
                 raise CreditError(empty=True)
     except DuplicateRequest:
         raise
     except Exception as exc:
-        if mode() == "shadow":
+        if mode_for(user_id) == "shadow":
             logger.warning("Shadow wallet unavailable", extra={"request_id": str(request.request_id)})
             return None
         if isinstance(exc, CreditError):
@@ -188,7 +188,7 @@ async def charge(session: AsyncSession, req: CreditRequest, *, preview: bool = F
             raise CreditError()
         billed, left = -previous.credits, previous.balance_after
     else:
-        billed = min(total, account.balance, setting("REQUEST_CAP", 25)) if mode() == "on" else ZERO
+        billed = min(total, account.balance, setting("REQUEST_CAP", 25)) if mode_for(req.payer) == "on" else ZERO
         billed = min(billed, req.quote if req.quote is not None else billed)
         left = account.balance - billed
         if preview:
@@ -198,13 +198,13 @@ async def charge(session: AsyncSession, req: CreditRequest, *, preview: bool = F
     if previous is None and not preview:
         session.add(Tx(user_id=req.payer, request_id=req.request_id, kind="charge", channel=req.channel,
                        credits=-billed, balance_after=left, cost_usd=total / PER_USD,
-                       activity="shadow" if mode() == "shadow" else "answer"))
+                       activity="shadow" if mode_for(req.payer) == "shadow" else "answer"))
         await session.flush()
     if not visible(req.payer) or left is None:
         return None
-    shown = total if mode() == "shadow" else billed
+    shown = total if mode_for(req.payer) == "shadow" else billed
     data = receipt(shown, left, split(total, costs.get("web_research", ZERO), shown))
-    if mode() == "shadow":
+    if mode_for(req.payer) == "shadow":
         data["preview"] = True
     return data
 
