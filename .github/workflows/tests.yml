@@ -148,7 +148,7 @@ jobs:
     needs: [lint, test, front]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 45   # build + wait for six services + smoke tests
+    timeout-minutes: 45   # build + wait for seven services + smoke tests
     permissions:
       contents: write   # to move the `production` tag
     concurrency:
@@ -156,9 +156,11 @@ jobs:
       cancel-in-progress: false
     env:
       RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
-      # wi-expert deploys with the web (a schema change needs both). The
+      # wi-expert deploys with the web (a schema change needs both). wi-web-ui
+      # serves beta.getwi.app from the same code as wi-web-service (askwi.ai).
+      # The
       # criticality check runs inside wi-super-root (no service of its own).
-      SERVICES: wi-super-root wi-web-service wi-ingestion wi-nudges-worker llm-gateway wi-expert
+      SERVICES: wi-super-root wi-web-service wi-web-ui wi-ingestion wi-nudges-worker llm-gateway wi-expert
       # Names this run's deployments in Railway.
       DEPLOY_MESSAGE: main ${{ github.sha }} (CI ${{ github.run_id }}.${{ github.run_attempt }})
     steps:
