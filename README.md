@@ -20,7 +20,7 @@ wi_super_root/            The LangGraph WhatsApp agent (also hosts the wi_rag an
 wi_web_service/           Phone+OTP web login, Google OAuth, settings/workspace API
 wi_common/                Shared by everyone: config/, db/ (session, models, migrations), events/ (Kafka + outbox), storage/ (S3), google/ (OAuth), security/, utils/
 llm_gateway/              Chat completions + embeddings + reranking, for all of the above
-redpanda/                 The Kafka broker image (Railway's redpanda service)
+redpanda/                 The Kafka broker's Railway settings (runs the official image; see redpanda/README.md)
 docs/architecture/ARCHITECTURE.md      Design rationale, start here
 ```
 
