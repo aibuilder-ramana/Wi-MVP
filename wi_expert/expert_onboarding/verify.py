@@ -18,6 +18,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, Form, UploadFile
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from wi_common import credits
 from wi_common.db.models import (
     Expert,
     ExpertCredential,
@@ -58,7 +59,7 @@ async def complete_onboarding(background: BackgroundTasks, user: User = CurrentU
     async with db_manager.session() as session:
         expert = await _expert_of(session, user, lock=True)
         if expert.lifecycle != "onboarding":
-            return await _out(session, expert)
+            return await _registered(session, expert)
         bundle = await state.load(session, expert)
         now = datetime.now(UTC)
         if state.v3_on():
@@ -76,7 +77,7 @@ async def complete_onboarding(background: BackgroundTasks, user: User = CurrentU
             await default_hours.add_if_none(session, expert)
             logger.info("expert signed up (v3)", extra={"expert_id": str(expert.id), "market": expert.market})
             background.add_task(_write_page_and_match, expert.id)
-            return await _out(session, expert)
+            return await _registered(session, expert)
         missing = verification.missing_to_complete(bundle)
         if missing:
             fail(422, "incomplete", missing=missing)
@@ -94,14 +95,20 @@ async def complete_onboarding(background: BackgroundTasks, user: User = CurrentU
             logger.info("expert registered and verified (v2)",
                         extra={"expert_id": str(expert.id), "market": expert.market})
             background.add_task(_write_page_and_match, expert.id)
-            return await _out(session, expert)
+            return await _registered(session, expert)
         expert.lifecycle, expert.registered_at, expert.updated_at = "registered", now, now
         await slugs.assign(session, expert)
         await default_prices.add_if_none(session, expert)
         await default_hours.add_if_none(session, expert)
         logger.info("expert registered", extra={"expert_id": str(expert.id), "market": expert.market})
         background.add_task(_write_page_and_match, expert.id)
-        return await _out(session, expert)
+        return await _registered(session, expert)
+
+
+async def _registered(session: AsyncSession, expert: Expert) -> ExpertOut:
+    if not expert.is_dummy and expert.lifecycle in {"registered", "silver", "gold"}:
+        await credits.grant(session, expert.user_id, expert=True)
+    return await _out(session, expert)
 
 
 # --- Real-person check --------------------------------------------------------

@@ -169,6 +169,9 @@ _ROWS: tuple[tuple[str, str, str, Auth, tuple[Mark, ...]], ...] = (
     # The expert's public page (expert_chats/public_profile.py): anyone with the link.
     ("GET", "/api/public/experts/{expert_id}", "expert_chats", Auth.OPTIONAL_USER, ()),
     ("GET", "/api/public/experts/{expert_id}/photo", "expert_chats", Auth.OPTIONAL_USER, ()),
+    # Its QR code, drawn on each request (expert_chats/qr_code.py).
+    ("GET", "/api/public/experts/{expert_id}/qr.png", "expert_chats", Auth.OPTIONAL_USER, ()),
+    ("GET", "/api/public/experts/{expert_id}/qr.svg", "expert_chats", Auth.OPTIONAL_USER, ()),
 )
 
 ROUTES: tuple[GateRoute, ...] = tuple(GateRoute(*row) for row in _ROWS)

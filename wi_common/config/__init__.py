@@ -29,12 +29,17 @@ class DatabaseConfig(BaseSettings):
     echo: bool = Field(default=False)
 
 
+# The default below is the local docker-compose password, not a secret.
+# GraphService refuses it outside development (like ENCRYPTION_KEY's).
+PLACEHOLDER_NEO4J_PASSWORD = "password"  # noqa: S105 - the local compose default, refused outside development
+
+
 class Neo4jConfig(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="NEO4J_", env_file=_ENV_FILE, extra="ignore")
 
     uri: str = Field(default="bolt://localhost:7687")
     user: str = Field(default="neo4j")
-    password: str = Field(default="password")
+    password: str = Field(default=PLACEHOLDER_NEO4J_PASSWORD)
     database: str = Field(default="neo4j")
     max_connection_pool_size: int = Field(default=50, ge=1, le=200)
     connection_timeout: int = Field(default=30, ge=5)

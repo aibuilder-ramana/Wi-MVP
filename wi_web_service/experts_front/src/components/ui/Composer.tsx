@@ -15,7 +15,8 @@ export function Composer({
   disabled = false,
   sendLabel = "Send message",
 }: {
-  onSend: (text: string) => void;
+  /** Return false asynchronously when a rejected message should stay in the composer. */
+  onSend: (text: string) => void | Promise<boolean | void>;
   /** Called with the text on every edit (and with "" after sending): the screen sends "typing…" from it. */
   onChange?: (text: string) => void;
   placeholder?: string;
@@ -38,7 +39,15 @@ export function Composer({
 
   const send = () => {
     if (!canSend) return;
-    onSend(text.trim());
+    const result = onSend(text.trim());
+    if (result instanceof Promise) {
+      void result.then((sent) => {
+        if (sent === false) {
+          setText((current) => current || text);
+          requestAnimationFrame(grow);
+        }
+      });
+    }
     setText("");
     onChange?.("");
     // Wait for React to clear the value before measuring.

@@ -1,11 +1,13 @@
 "use client";
-// The account: name and number, the time zone Wi reads "4pm" in, and
-// deleting the account (confirmed with a code sent on WhatsApp).
+// Settings > Profile: name and number, the time zone Wi reads "4pm" in, and
+// deleting the account (confirmed with a code sent on WhatsApp). In the settings
+// screen (SettingsShell.tsx) next to Usage & credits.
 import { useEffect, useState } from "react";
 import { Spinner } from "@/components/ui";
 import { ApiError, apiJson } from "@/lib/api/client";
 import { getMe, updateMe, type WiMe } from "@/lib/api/wi";
-import { Row, SectionLabel, WiPage, buttonDanger, buttonSecondary } from "@/components/wi/parts";
+import { Row, SectionLabel, buttonDanger, buttonSecondary } from "@/components/wi/parts";
+import { SettingsHeader } from "@/components/wi/SettingsShell";
 
 function timeZones(current: string | null): string[] {
   const all = typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("timeZone") : [];
@@ -41,13 +43,14 @@ export default function Settings() {
   };
 
   return (
-    <WiPage>
+    <>
+      <SettingsHeader title="Profile" subtitle="Your name, WhatsApp number and time zone" />
       {error && <p className="caption m-0 rounded-md bg-warning-tint px-4 py-3 text-warning-ink" role="alert">{error}</p>}
       {!me && !error && <Spinner size={24} className="text-brand-blue" />}
       {me && (
         <>
           <section className="flex flex-col">
-            <SectionLabel>Profile</SectionLabel>
+            <SectionLabel>Your details</SectionLabel>
             <div className="pt-2">
               <Row label="Name">{me.name || "Not set"}</Row>
               <Row label="WhatsApp">
@@ -90,7 +93,7 @@ export default function Settings() {
           <DeleteAccount hasPhone={!!me.phone_number} />
         </>
       )}
-    </WiPage>
+    </>
   );
 }
 

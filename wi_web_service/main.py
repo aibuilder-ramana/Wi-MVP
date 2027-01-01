@@ -12,6 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from llm_gateway.api_docs import api_docs_kwargs
 from llm_gateway.build_info import build_commit
 from llm_gateway.observability import init_error_tracking
+from llm_gateway.pricing import validate as validate_credit_settings
 from llm_gateway.telemetry import init_telemetry, instrument_app
 from wi_common.db.schema_guard import ensure_code_matches_database
 from wi_common.security.service_auth import install_http_hardening
@@ -59,6 +60,7 @@ if get_settings().mcp.enabled:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    validate_credit_settings()
     await ensure_code_matches_database("wi-web-service")
     try:
         async with AsyncExitStack() as stack:
@@ -103,17 +105,12 @@ _PUBLIC_PREFIXES = ("/auth/", "/api/waitlist", "/waitlist", "/connect/", "/exper
 PUBLIC_REQUESTS_PER_MINUTE = 30
 
 
-def _client_ip(request: Request) -> str:
-    forwarded = request.headers.get("x-forwarded-for", "")
-    return forwarded.split(",")[0].strip() or (request.client.host if request.client else "unknown")
-
-
 @app.middleware("http")
 async def _limit_public_endpoints(
     request: Request, call_next: Callable[[Request], Awaitable[Response]]
 ) -> Response:
     if request.url.path.startswith(_PUBLIC_PREFIXES):
-        key = f"ip:{_client_ip(request)}"
+        key = f"ip:{rate_limit.client_ip(request)}"
         if not await rate_limit.check_and_increment(key, PUBLIC_REQUESTS_PER_MINUTE, 60):
             return JSONResponse(status_code=429, content={"detail": "Too many requests. Please wait a minute."})
     return await call_next(request)

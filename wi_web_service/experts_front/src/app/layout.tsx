@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import Script from "next/script";
 // Fonts are self-hosted from npm, so the app runs and builds without internet access.
 import "@fontsource/manrope/400.css";
 import "@fontsource/manrope/500.css";
@@ -31,6 +32,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body>
         {/* Each screen fills the page: a phone, a tablet or a desktop (ui/Screen.tsx). */}
         <main className="flex min-h-dvh justify-center">{children}</main>
+        <Script type="module" src="/static/google-connect/dialog.js" />
       </body>
     </html>
   );

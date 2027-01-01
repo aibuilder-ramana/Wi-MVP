@@ -36,6 +36,7 @@ from wi_common.experts import Expert, avatar_url, generated
 from wi_common.experts.generated import for_record
 from wi_common.experts.profiles import Profile
 from wi_common.security.service_auth import service_headers
+from wi_web_service.auth import rate_limit
 from wi_web_service.config import get_settings
 from wi_web_service.experts import whatsapp_twin as expert_twin
 
@@ -43,10 +44,10 @@ logger = logging.getLogger("wi_web_service.experts.whatsapp_pages")
 
 router = APIRouter(prefix="/expert", tags=["expert"])
 
-MAX_QUESTIONS_PER_LINK = 30          # twin replies per link, per server process
+MAX_QUESTIONS_PER_LINK = 30          # twin replies per link (Postgres counter: holds across deploys)
+_QUESTION_WINDOW_SECONDS = 30 * 24 * 3600   # longer than any link lives
 EARLIEST_SLOT = timedelta(minutes=20)
 LATEST_SLOT = timedelta(days=8)
-_asked: dict[str, int] = {}
 
 
 async def _load(token: str) -> ExpertRecommendation | None:
@@ -115,10 +116,9 @@ async def ask(token: str, body: AskRequest) -> JSONResponse | dict[str, Any]:
     if rec is None or found is None:
         return _gone()
     expert, profile = found
-    if _asked.get(token, 0) >= MAX_QUESTIONS_PER_LINK:
+    if not await rate_limit.check_and_increment(f"twin-link:{token}", MAX_QUESTIONS_PER_LINK, _QUESTION_WINDOW_SECONDS):
         return {"answer": f"That's all the questions this link allows. Book a consultation to keep going with {expert.first_name}.",
                 "reply": None}
-    _asked[token] = _asked.get(token, 0) + 1
     if rec.expert_profile and not body.history and body.message == rec.question:
         stored = generated.parse(rec.expert_profile)    # written with the expert: instant, no model call
         return {"answer": expert.answer, "reply": stored.first_reply if stored else None}

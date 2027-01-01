@@ -31,6 +31,7 @@ from jwt import PyJWTError
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from wi_common import credits
 from wi_common.db.models import User, UserStatus
 from wi_common.db.session import db_manager
 from wi_common.security.session import JWT_ALGORITHM
@@ -169,6 +170,7 @@ async def adopt_or_merge(session: AsyncSession, visitor: User | None, phone: str
             guest_row.preferences = {k: v for k, v in (guest_row.preferences or {}).items()
                                      if k not in ("guest", "guest_messages")}
             await session.flush()
+            await credits.grant(session, guest_row.id)
             return guest_row, None
     if user is None:
         user = await find_or_create_user_by_phone(session, phone, invited_by_id=invited_by_id)

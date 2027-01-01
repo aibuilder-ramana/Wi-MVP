@@ -67,6 +67,13 @@ def graph(monkeypatch):
     return SimpleNamespace(service=service, graphiti=graphiti, driver=driver, backfill=backfill)
 
 
+def test_the_placeholder_neo4j_password_is_refused_outside_development(monkeypatch):
+    settings = SimpleNamespace(app=SimpleNamespace(env="production"), neo4j=SimpleNamespace(password="password"))
+    monkeypatch.setattr(svc_module, "get_settings", lambda: settings)
+    with pytest.raises(RuntimeError, match="NEO4J_PASSWORD"):
+        GraphService()
+
+
 # --- helpers ------------------------------------------------------------------------
 
 def test_every_user_has_their_own_group():

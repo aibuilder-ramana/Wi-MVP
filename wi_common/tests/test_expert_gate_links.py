@@ -166,9 +166,9 @@ def test_the_login_next_is_always_one_of_our_paths():
 def test_links_are_rate_limited_per_ip(live_db, client, wi_expert, monkeypatch):  # noqa: F811
     _, url, _ = _opened(live_db, client)
     monkeypatch.setattr(main, "PUBLIC_REQUESTS_PER_MINUTE", 2)
-    ip = {"x-forwarded-for": "203.0.113.7"}
+    ip = {"x-real-ip": "203.0.113.7"}
     assert [_go(client, url, headers=ip).status_code for _ in range(3)] == [303, 303, 429]
-    assert _go(client, url, headers={"x-forwarded-for": "203.0.113.8"}).status_code == 303
+    assert _go(client, url, headers={"x-real-ip": "203.0.113.8"}).status_code == 303
 
 
 @requires_db

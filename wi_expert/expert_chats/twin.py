@@ -49,8 +49,10 @@ from typing import Any
 from sqlalchemy import exists, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from llm_gateway import credits as billing
 from llm_gateway.clients import LLMClient, acomplete, build_client
 from llm_gateway.usage import Feature, LLMUsage
+from wi_common import credits
 from wi_common.config import get_settings as get_data_access_settings
 from wi_common.db.models import Expert, ExpertChat, ExpertChatMessage, ExpertTwin, TaxonomyExpertise, User
 from wi_common.db.session import db_manager
@@ -308,14 +310,23 @@ async def complete(turn: Turn) -> None:
     turn: typing off and the lock released, also on failure."""
     try:
         reply: Reply | None
+        req = None
+        credit_error = None
         try:
-            reply = await asyncio.wait_for(_generate(turn), MODEL_TIMEOUT_SECONDS)
+            req = await credits.start(turn.user_id, "expert", key=turn.message.id)
+            with billing.charged_to(req):
+                reply = await asyncio.wait_for(_generate(turn), MODEL_TIMEOUT_SECONDS)
+        except credits.CreditError as error:
+            credit_error = error.detail["code"]
+            reply = None
         except Exception as error:  # noqa: BLE001 - any model, budget, parsing or timeout failure is a failed bubble
             # The type only: a provider or validation error can quote the prompt or the reply.
             logger.warning("expert chat twin: reply failed",
                            extra={"chat_id": str(turn.chat_id), "error": type(error).__name__})
             reply = None
-        chat, saved = await _save(turn, reply)
+        if req and req.refusal:
+            reply, credit_error = None, req.refusal
+        chat, saved = await _save(turn, reply, req=req, credit_error=credit_error)
         if chat is not None:
             await hooks.notify_saved(chat, saved)
     finally:
@@ -332,7 +343,13 @@ async def run_twin(chat_id: uuid.UUID) -> None:
         await complete(turn)
 
 
-async def _save(turn: Turn, reply: Reply | None) -> tuple[ExpertChat | None, list[ExpertChatMessage]]:
+async def _attach_receipt(session: AsyncSession, req: billing.CreditRequest | None, meta: dict[str, object]) -> None:
+    if req and (receipt := await credits.save_charge(session, req)):
+        meta["credits"] = receipt
+
+
+async def _save(turn: Turn, reply: Reply | None, *, req: billing.CreditRequest | None = None,
+                credit_error: str | None = None) -> tuple[ExpertChat | None, list[ExpertChatMessage]]:
     """Turn the pending bubble into the reply (or the failure), apply the
     stop / extension rules, keep last_message_at. Nothing if the bubble is
     gone or was already marked failed as stale."""
@@ -349,6 +366,8 @@ async def _save(turn: Turn, reply: Reply | None) -> tuple[ExpertChat | None, lis
         saved = [message]
         if reply is None:
             message.status, message.body = "failed", FAILED_BODY
+            # Shared chat previews never reveal that the requester ran out.
+            message.meta = {"credit_error": credit_error} if credit_error else None
         else:
             n = chat.twin_turns + 1
             plan = rules.plan_twin_message(n=n, twin_stop_at=chat.twin_stop_at,
@@ -371,6 +390,7 @@ async def _save(turn: Turn, reply: Reply | None) -> tuple[ExpertChat | None, lis
             if get_settings().app.expert_twin_training_enabled:
                 # The training asks for gaps in the twin's own chats; not shown by the UI.
                 meta["grounding"] = reply.grounding
+            await _attach_receipt(session, req, meta)
             message.meta = meta or None
             chat.twin_turns, chat.twin_stop_at = n, plan.twin_stop_at
             if plan.offer_one_to_one and chat.one_to_one_offered_at is None:

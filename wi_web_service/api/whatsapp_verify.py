@@ -42,11 +42,6 @@ class ResumeBody(BaseModel):
     token: str = Field(max_length=64)
 
 
-def _ip(request: Request) -> str:
-    forwarded = request.headers.get("x-forwarded-for", "")
-    return forwarded.split(",")[0].strip() or (request.client.host if request.client else "unknown")
-
-
 def _whatsapp_link(text: str) -> str:
     number = phone_digits(get_settings().meta_whatsapp.display_number or "")
     return f"https://wa.me/{number}?text={quote(text)}"
@@ -64,7 +59,7 @@ def _clear_cookie(response: Response) -> None:
 @router.post("/start")
 async def start(body: StartBody, request: Request, response: Response) -> dict[str, object]:
     digits = phone_digits(body.phone_number)
-    if not await rate_limit.check_and_increment(f"wa-verify-ip:{_ip(request)}", STARTS_PER_HOUR_PER_IP, HOUR) \
+    if not await rate_limit.check_and_increment(f"wa-verify-ip:{rate_limit.client_ip(request)}", STARTS_PER_HOUR_PER_IP, HOUR) \
             or not await rate_limit.check_and_increment(f"wa-verify-number:{digits}", STARTS_PER_HOUR_PER_NUMBER, HOUR):
         raise HTTPException(status_code=429, detail="Too many tries. Please wait a while and try again.")
     secret = verify.new_secret()

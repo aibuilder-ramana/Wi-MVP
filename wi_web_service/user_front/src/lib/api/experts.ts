@@ -36,6 +36,7 @@ export type ChatMessage = {
   kind: "text" | "system" | "slots";
   body: string;
   meta: {
+    credits?: import("@/components/Credits").Receipt;
     options?: SlotOption[]; picked?: string | null; duration?: number; event?: string;
     // The expert's assistant: clarifying questions (asked above the message box), the
     // text before them, and the "Book a consultation" offer on its answer.

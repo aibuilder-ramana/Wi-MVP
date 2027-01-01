@@ -29,6 +29,7 @@ from enum import StrEnum
 
 
 class Feature(StrEnum):
+    CRITICALITY = "agent.criticality"
     AGENT_REPLY = "agent.reply"
     AGENT_CONFIRMATION = "agent.confirmation"
     # A tool's missing details, filled from the user's answer (agent/clarify/).

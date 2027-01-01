@@ -97,7 +97,7 @@ def stack(monkeypatch, live_db):  # noqa: F811
 
 def _sign_in(client, *, tz="Asia/Kolkata"):  # noqa: F811
     start = client.get("/auth/expert-google",
-                       params={"tz": tz, "terms": TERMS, "mock_email": "asha@example.com"}, follow_redirects=False)
+                       params={"tz": tz, "terms": TERMS, "sources": "calendar", "mock_email": "asha@example.com"}, follow_redirects=False)
     assert start.status_code == 307
     done = client.get(start.headers["location"], follow_redirects=False)
     assert done.status_code == 303 and done.headers["location"] == "/experts/onboarding"

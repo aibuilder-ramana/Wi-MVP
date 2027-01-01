@@ -16,7 +16,7 @@ from wi_common.config import get_settings as get_data_access_settings
 from wi_common.db.models import GoogleConnection, GoogleConnectionStatus, User
 from wi_common.db.session import db_manager
 from wi_common.google.oauth import GoogleOAuthManager, GoogleProfile
-from wi_common.google.permissions import GMAIL_READ, GMAIL_SEND
+from wi_common.google.permissions import CALENDAR_WRITE, GMAIL_READ, GMAIL_SEND
 from wi_common.security.encryption import TokenEncryption
 from wi_common.utils.phone import generate_unique_invite_code
 
@@ -77,6 +77,15 @@ class IncompleteGrant(ValueError):
     """No usable offline access was returned. Keep any existing grant intact."""
 
 
+class CalendarNotGranted(IncompleteGrant):
+    """The expert declined permission to manage events for bookings."""
+
+
+def require_booking_access(scopes: list[str]) -> None:
+    if not CALENDAR_WRITE.intersection(scopes):
+        raise CalendarNotGranted
+
+
 def encrypt_grant(token: str | None) -> str:
     if not token or not token.strip():
         raise IncompleteGrant("Google didn't finish setting up access. Please reconnect to try again.")
@@ -90,6 +99,8 @@ async def complete_connection(  # noqa: PLR0913 - the OAuth contract's arguments
     code_verifier: str | None = None,
     onboarding_user_id: uuid.UUID | None = None,
     merge_scopes: bool = False,
+    *,
+    require_calendar: bool = False,
 ) -> tuple[GoogleConnection, bool]:
     """Exchange the callback's code for tokens, then upsert the User and
     GoogleConnection rows. Returns (the created or updated connection,
@@ -116,6 +127,9 @@ async def complete_connection(  # noqa: PLR0913 - the OAuth contract's arguments
     if not profile.email_verified:
         raise ValueError("Google account email is not verified")
 
+    # An incomplete booking grant must not replace the user's working credential.
+    if require_calendar:
+        require_booking_access(token_data["scopes"])
     encrypted_refresh_token = encrypt_grant(token_data["refresh_token"])
 
     async with db_manager.session() as session:

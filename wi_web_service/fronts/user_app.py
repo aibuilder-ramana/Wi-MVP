@@ -28,7 +28,8 @@ from wi_web_service.fronts import expert_app as expert_front
 router = APIRouter(tags=["user-front"])
 
 PAGES = {"": "index.html", "circle": "circle.html", "connectors": "connectors.html",
-         "channels": "channels.html", "settings": "settings.html", "expert-chat": "expert-chat.html",
+         "channels": "channels.html", "settings": "settings.html", "settings/usage": "settings/usage.html",
+         "expert-chat": "expert-chat.html",
          "expert": "expert.html", "signin-link": "signin/link.html"}
 _NEVER = ("api/", "auth/", "internal/", "experts/", "experts", "webhooks/", "mcp")
 
@@ -91,6 +92,13 @@ async def connectors_page(request: Request) -> Response:
 @router.api_route("/channels", methods=["GET", "HEAD"], include_in_schema=False)
 async def channels_page(request: Request) -> Response:
     return await page(request, "channels") or RedirectResponse("/workspace")
+
+
+@router.api_route("/settings/usage", methods=["GET", "HEAD"], include_in_schema=False)
+async def usage_settings_page(request: Request) -> Response:
+    """Settings > Usage & credits (owner, 2026-12-31: usage under settings, as in ChatGPT).
+    Without the build, the old usage page."""
+    return await page(request, "settings/usage") or RedirectResponse("/usage")
 
 
 @router.api_route("/expert-chat", methods=["GET", "HEAD"], include_in_schema=False)

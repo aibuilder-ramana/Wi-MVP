@@ -18,6 +18,7 @@ import { saveDraft } from "@/lib/public/draft";
 import type { PublicExpert } from "@/components/public/types";
 import { WiQr } from "@/components/public/WiQr";
 import { askLine } from "@/components/public/WiCard";
+import { ShareButtons } from "@/components/public/ShareButtons";
 
 type Action = "chat" | "book";
 
@@ -42,7 +43,6 @@ export function ExpertPage({ id, address, data }: { id: string; address: string;
     .slice(0, TIMES_SHOWN);
   const starters = data.starter_questions ?? [];
   const url = data.public_url || (typeof window !== "undefined" ? window.location.origin + window.location.pathname : "");
-  const pitch = `Have a question? Ask ${first} on Wi:`;
 
   // Whose page is this? Until it is known, Ask, Book and a shared ?do= link wait (Codex
   // review, 2026-12-19: a quick click or a ?do=book link could act before the check).
@@ -268,11 +268,14 @@ export function ExpertPage({ id, address, data }: { id: string; address: string;
           </Card>
 
           <Card title={`Know someone who should talk to ${first}?`} note={`Share this page. They can ask ${first} a question or book a consultation.`}>
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-              {url && (
-                <div className="flex min-w-0 flex-1 items-center gap-3 rounded-lg border border-border-subtle p-3">
-                  <WiQr value={url} size={64} label={`QR code for ${profile.name}'s Wi page`} />
-                  <div className="flex min-w-0 flex-col gap-0.5">
+            {/* Stacked on every screen: beside the buttons, the bigger code left the address no room. */}
+            <div className="flex flex-col gap-3">
+              {data.public_url && (
+                // The code above the address on a phone (beside it, 160 px left the address no room).
+                <div className="flex min-w-0 flex-1 flex-col items-center gap-3 rounded-lg border border-border-subtle p-3 text-center sm:flex-row sm:text-left">
+                  {/* 160 px, the same as the expert's Profile: it scans from a screen even for the longest address. */}
+                  <WiQr expertId={id} size={160} label={`QR code for ${profile.name}'s Wi page`} />
+                  <div className="flex min-w-0 max-w-full flex-col gap-0.5">
                     <span className="label truncate text-ink">{host(url)}{new URL(url, "https://x").pathname}</span>
                     <span className="fine text-text-muted">{askLine(data.ask_me ?? null)}</span>
                   </div>
@@ -283,16 +286,7 @@ export function ExpertPage({ id, address, data }: { id: string; address: string;
                         className="label inline-flex h-8 items-center gap-1.5 rounded-md bg-brand-blue px-3 text-white hover:bg-brand-blue-hover">
                   {copied ? <><CheckIcon size={14} />Copied</> : <><LinkIcon size={14} />Copy link</>}
                 </button>
-                {[
-                  ["WhatsApp", `https://wa.me/?text=${encodeURIComponent(`${pitch} ${url}`)}`],
-                  ["LinkedIn", `https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(url)}`],
-                  ["X", `https://twitter.com/intent/tweet?text=${encodeURIComponent(pitch)}&url=${encodeURIComponent(url)}`],
-                ].map(([label, href]) => (
-                  <a key={label} href={href} target="_blank" rel="noopener noreferrer"
-                     className="label inline-flex h-8 items-center rounded-md border border-border-control px-3 text-ink no-underline hover:bg-surface-subtle hover:text-ink">
-                    {label}
-                  </a>
-                ))}
+                <ShareButtons name={profile.name} first={first} url={url} />
               </div>
             </div>
           </Card>

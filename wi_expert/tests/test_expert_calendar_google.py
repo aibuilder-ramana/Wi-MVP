@@ -131,7 +131,9 @@ def test_the_connect_needs_an_expert(live_db, client, google_on):  # noqa: F811
 def test_the_connect_starts_google_with_state_and_pkce(live_db, client, google_on):  # noqa: F811
     user, _expert, _connection_row = _expert_with_google(live_db)
     signed = _as(client, user)
-    response = signed.get(CONNECT, follow_redirects=False)
+    review = signed.get(CONNECT, follow_redirects=False)
+    assert review.headers["location"] == "/experts/calendar/google/connect" and not review.cookies
+    response = signed.get(CONNECT, params={"sources": "calendar"}, follow_redirects=False)
     assert response.status_code == 303
     target = urlparse(response.headers["location"])
     assert target.netloc == "accounts.google.com"
@@ -149,7 +151,8 @@ def test_the_connect_comes_back_to_the_domain_the_gate_names(live_db, client, go
     user, _expert, _connection_row = _expert_with_google(live_db)
     signed = _as(client, user)
     for named, expected in (("askwi.ai", "https://askwi.ai"), ("evil.example", "https://beta.getwi.app")):
-        response = signed.get(CONNECT, headers={"x-wi-public-host": named}, follow_redirects=False)
+        response = signed.get(CONNECT, params={"sources": "calendar"}, headers={"x-wi-public-host": named},
+                              follow_redirects=False)
         query = parse_qs(urlparse(response.headers["location"]).query)
         assert query["redirect_uri"] == [expected + "/auth/expert-calendar/callback"], named
 
@@ -641,3 +644,22 @@ def test_no_meet_link_means_no_chat_message(live_db, monkeypatch):  # noqa: F811
     row = live_db.get(ExpertConsultation, consultations.id)
     assert (row.google_event_id, row.meet_url) == ("event-8", None)
     notified.assert_not_awaited()
+
+
+@requires_db
+def test_calendar_retry_without_event_access_keeps_the_old_grant(live_db, client, google_on, monkeypatch):  # noqa: F811
+    user, expert, connection = _expert_with_google(live_db)
+    profile = SimpleNamespace(email=connection.google_email, email_verified=True, name="Priya", picture=None,
+                              subject_id=connection.google_subject_id)
+    monkeypatch.setattr(
+        google_routes.connections.oauth_manager, "exchange_code_for_tokens",
+        AsyncMock(return_value={"profile": profile, "refresh_token": "replacement", "scopes": [GMAIL_SCOPE]}),
+    )
+    signed = _as(client, user)
+    signed.cookies.set(google_routes.STATE_COOKIE, "expected", path=google_routes.CALLBACK_PATH)
+    response = signed.get("/auth/expert-calendar/callback?code=code&state=expected", follow_redirects=False)
+    assert response.headers["location"] == "/experts/calendar?google=permission"
+    assert live_db.get(Expert, expert.id).calendar_google_connection_id == connection.id
+    kept = live_db.get(GoogleConnection, connection.id)
+    assert kept.granted_scopes == connection.granted_scopes
+    assert kept.encrypted_refresh_token == connection.encrypted_refresh_token

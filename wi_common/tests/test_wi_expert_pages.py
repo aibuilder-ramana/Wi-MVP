@@ -49,7 +49,6 @@ def rows(monkeypatch):
 
     monkeypatch.setattr(pages, "db_manager", SimpleNamespace(session=lambda: _Ctx()))
     monkeypatch.setattr(pages, "_mark_paid", mark_paid)
-    pages._asked.clear()
     return store
 
 

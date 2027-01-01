@@ -44,6 +44,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from wi_common import credits
 from wi_common.config import get_settings as common_settings
 from wi_common.db.models import GoogleConnection, GoogleConnectionStatus, User, UserStatus
 from wi_common.db.session import db_manager
@@ -177,12 +178,14 @@ async def find_or_create_account(session: AsyncSession, profile: GoogleProfile,
         visitor.name = (profile.name or "")[:255] or None
         visitor.avatar_url = (profile.picture or "")[:500] or None
         visitor.preferences = {k: v for k, v in (visitor.preferences or {}).items() if k not in ("guest", "guest_messages")}
+        await credits.grant(session, visitor.id)
         return visitor, True
     user = User(email=email[:320], name=(profile.name or "")[:255] or None,
                 avatar_url=(profile.picture or "")[:500] or None,
                 invite_code=await generate_unique_invite_code(session))
     session.add(user)
     await session.flush()
+    await credits.grant(session, user.id)
     return user, True
 
 

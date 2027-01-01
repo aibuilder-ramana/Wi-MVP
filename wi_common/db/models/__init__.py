@@ -17,6 +17,7 @@ from .conversation_state import (
     ClarificationAnswer,
     MemoryExtractionJob,
 )
+from .credits import CreditTransaction, CreditWallet
 from .enums import (
     CalendarEventStatus,
     GoogleConnectionStatus,
@@ -113,6 +114,7 @@ from .waitlist import WaitlistEntry
 from .whatsapp_verification import VERIFY_STATUSES, WhatsAppVerification
 
 __all__ = [
+    "CreditTransaction", "CreditWallet",
     "VERIFY_STATUSES",
     "WhatsAppVerification",
     "PROBLEM_CHANNELS",

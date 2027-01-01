@@ -14,6 +14,7 @@ from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
+from wi_common import credits
 from wi_common.db.models import (
     ChatListPref,
     Expert,
@@ -300,6 +301,9 @@ USER_HIDDEN_META = frozenset({"cannot_answer", "grounding"})
 
 def message_out_meta(message: ExpertChatMessage, role: Role) -> dict[str, object]:
     meta = dict(message.meta or {})
+    meta.pop("credit_error", None)
+    if role != "user":
+        meta.pop("credits", None)
     if role == "user":
         for key in USER_HIDDEN_META:
             meta.pop(key, None)
@@ -308,9 +312,13 @@ def message_out_meta(message: ExpertChatMessage, role: Role) -> dict[str, object
 
 def message_out(chat: ExpertChat, message: ExpertChatMessage, role: Role) -> Message:
     mine = _is_mine(role, message.sender)
+    body = message.body
+    code = (message.meta or {}).get("credit_error")
+    if role == "user" and code:
+        body = credits.CreditError(empty=code == "credits_exhausted", refusal=code if code in ("task_limit", "daily_budget") else "").detail["message"]
     return Message(
         id=str(message.id), seq=message.seq, sender=message.sender, kind=message.kind,  # type: ignore[arg-type]
-        body=message.body, meta=message_out_meta(message, role), status=message.status,  # type: ignore[arg-type]
+        body=body, meta=message_out_meta(message, role), status=message.status,  # type: ignore[arg-type]
         created_at=message.created_at,
         ticks=rules.ticks_for(chat, message) if mine and message.status == "done" else None,
         mine=mine, client_id=message.client_id if mine else None,

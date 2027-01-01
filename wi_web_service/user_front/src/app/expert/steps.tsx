@@ -316,21 +316,22 @@ function GoogleStep({ result, onDone }: { result: string | null; onDone: () => v
                  : "Wi uses it to run your consultations. You'll choose the account on Google's screen."}
                footer={<a href={href} className={googleButton}>
                  <GoogleMark size={18} />
-                 Continue with Google
+                 Connect Google
                </a>}>
       {result && result !== "ok" && (
         <Notice tone="error">
           <strong className="font-semibold">Google isn&apos;t connected yet.</strong>{" "}
           {result === "account" ? "Choose your connected Google account or disconnect it in Wi Connectors first."
-            : result === "denied" ? "You need to allow access to continue. Please try again." : "That didn't work. Please try again."}
+            : result === "permission" || result === "denied" ? "Allow Calendar access so Wi can manage bookings. Gmail is optional."
+            : "That didn't work. Please try again."}
         </Notice>
       )}
       <Card title="What we'll ask for, and why">
-        <Row icon={<MailIcon size={18} />} title="Gmail" detail="To send you reminders about your consultations" />
+        <Row icon={<MailIcon size={18} />} title="Gmail (optional)" detail="To find emails and send replies you approve" />
         <Divider />
         <Row icon={<CalendarIcon size={18} />} title="Calendar" detail="To know when you're free and add bookings" />
       </Card>
-      <Hint icon={<LockIcon size={15} />}>Your Google data stays private. We only use it for the reasons above.</Hint>
+      <Hint icon={<LockIcon size={15} />}>You’ll review permissions before connecting.</Hint>
     </StepFrame>
   );
 }

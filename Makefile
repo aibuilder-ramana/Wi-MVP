@@ -1,4 +1,4 @@
-.PHONY: help up down logs build test clean delete-account deploy
+.PHONY: help up down logs build test clean delete-account deploy infra services migrate
 
 # Default target
 help:
@@ -7,11 +7,10 @@ help:
 	@echo "  make down        - Stop all services"
 	@echo "  make logs        - View logs"
 	@echo "  make build       - Build all images"
-	@echo "  make test        - Run tests"
+	@echo "  make test        - Run the Python tests CI runs (needs NUDGES_TEST_DATABASE_URL for DB tests)"
 	@echo "  make clean       - Clean up volumes and containers"
 	@echo "  make infra       - Start only infrastructure (PostgreSQL, Neo4j, Redis)"
 	@echo "  make services    - Start all application services"
-	@echo "  make dev         - Start in development mode with hot reload"
 	@echo "  make delete-account PHONE=<number> - Delete everything for a phone number in production"
 	@echo "  make deploy [SERVICES=\"wi-web-service ...\"] - Deploy to production from an up-to-date main only"
 
@@ -26,10 +25,6 @@ infra:
 # Start all application services
 services:
 	docker-compose --profile services up -d
-
-# Start in development mode with hot reload
-dev:
-	docker-compose -f docker-compose.yml -f docker-compose.dev.yml up --build
 
 # Stop all services
 down:
@@ -47,13 +42,13 @@ logs-%:
 build:
 	docker-compose build
 
-# Run tests
+# Run tests: the same directories as CI's pytest step (.github/workflows/tests.yml).
+# Runs on the host, with every package installed editable (see README).
+TEST_DIRS = wi_common/tests wi_connectors/tests wi_connectors/wi_linkedin/tests llm_gateway/tests wi_meta/tests \
+	wi_consumers/wi_nudges/tests wi_consumers/wi_rag/tests wi_consumers/wi_rag/answer/tests \
+	wi_consumers/wi_personfinder/tests wi_super_root/tests wi_expert/tests wi_super_root/criticality/tests tests_e2e
 test:
-	docker-compose run --rm ingestion-pipeline pytest
-	docker-compose run --rm wi-common pytest
-	docker-compose run --rm wi-web-service pytest
-	docker-compose run --rm wi-super-root pytest
-	docker-compose run --rm llm-gateway pytest
+	python -m pytest -q $(TEST_DIRS)
 
 # Clean up
 clean:

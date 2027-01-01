@@ -56,11 +56,11 @@ def test_cost_estimate():
     assert budget.estimate_cost("gpt-4o-mini", 10_000, 1_000) == pytest.approx(0.0021)
 
 
-def test_the_default_cap_is_five_dollars(ledger):
-    assert budget.daily_budget_usd() == 5.0
+def test_the_default_cap_is_ten_dollars(ledger):
+    assert budget.daily_budget_usd() == 10.0
     ledger.spent = 4.99
     budget.ensure_within_budget()
-    ledger.spent = 5.0
+    ledger.spent = 10.0
     with pytest.raises(budget.LLMBudgetExceeded):
         budget.ensure_within_budget()
 
@@ -125,7 +125,7 @@ def test_the_gateway_client_records_each_call(ledger):
 
 def test_the_gateway_client_refuses_without_calling_openai_once_over_budget(ledger):
     fake = _FakeOpenAI()
-    ledger.spent = 5.0
+    ledger.spent = 10.0
     with pytest.raises(budget.LLMBudgetExceeded):
         _client(fake).complete("s", "u")
     assert fake.calls == 0
@@ -134,7 +134,7 @@ def test_the_gateway_client_refuses_without_calling_openai_once_over_budget(ledg
 async def test_embeddings_are_capped_too(ledger, monkeypatch):
     from llm_gateway.clients import embeddings
 
-    ledger.spent = 5.0
+    ledger.spent = 10.0
     with pytest.raises(budget.LLMBudgetExceeded):
         await embeddings.get_embeddings(["hi"], api_key="sk-test", usage=USAGE)
 
@@ -145,7 +145,7 @@ async def test_langchain_models_are_refused_once_over_budget(ledger):
     from langchain_core.messages import AIMessage
 
     model = GenericFakeChatModel(messages=iter([AIMessage(content="hi")]), callbacks=[budget.BudgetCallback(USAGE)])
-    ledger.spent = 5.0
+    ledger.spent = 10.0
     with pytest.raises(budget.LLMBudgetExceeded):
         await model.ainvoke("hello")
 

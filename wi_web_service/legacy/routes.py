@@ -104,6 +104,9 @@ async def invite_page(request: Request) -> RedirectResponse | HTMLResponse:
 
 @router.get("/usage", response_model=None)
 async def usage_page(request: Request) -> RedirectResponse | HTMLResponse:
+    # Moved into the new app's settings (owner, 2026-12-31); old links and the old pages' menu land there.
+    if user_front.available():
+        return RedirectResponse("/settings/usage")
     if await get_signed_in_user_or_none(request) is None:
         return RedirectResponse("/login")
     return HTMLResponse(app_ui.render_usage_page())

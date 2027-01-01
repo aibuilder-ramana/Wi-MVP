@@ -6,11 +6,10 @@ and `issue_session_cookie` from this package and the Google connection helpers i
 `wi_common.google.connections`.
 
     GET /auth/expert-google/config             public: {onboarding_v2, signin_available, onboarding_v3}
-    GET /auth/expert-google                    browser: 307 to Google (identity + Calendar)
+    GET /auth/expert-google                    browser: review, then Google with the chosen apps
     GET /auth/expert-google/signin-callback    back from Google: session + 303 to the front
 
-One consent asks for who they are and Calendar (`calendar.events`, the same
-scope the connector already uses). The user is resolved here first, by the
+One consent asks for identity and Calendar, plus optional Gmail in v3. The user is resolved here first, by the
 verified email (casefolded), and the connection is attached to that user:
 `complete_connection` is not used whole because it would exchange the
 one-time code a second time. Its own upsert is reused instead, with
@@ -43,13 +42,15 @@ from wi_common.db.models import GoogleConnection, GoogleConnectionStatus, User
 from wi_common.db.session import db_manager
 from wi_common.google import GoogleProfile
 from wi_common.google import connections as google_connections
+from wi_common.google.permissions import CALENDAR_WRITE
 from wi_common.security.service_auth import service_headers
 from wi_web_service.auth import store
 from wi_web_service.auth.cookie_domain import on_this_host
 from wi_web_service.auth.google_signin import find_or_create_account
 from wi_web_service.auth.oauth import oauth_manager
-from wi_web_service.auth.session import get_signed_in_user_or_none, issue_session_cookie
+from wi_web_service.auth.session import CurrentUser, get_signed_in_user_or_none, issue_session_cookie
 from wi_web_service.config import get_settings
+from wi_web_service.connectors.google_review import review_page
 from wi_web_service.experts.gate.proxy import CONNECT_SECONDS, get_client
 
 logger = logging.getLogger("wi_web_service.experts.signin")
@@ -116,15 +117,19 @@ def _v3() -> bool:
     return app.expert_onboarding_v2_enabled and app.expert_onboarding_v3_enabled
 
 
-def _issue_state(nonce: str, tz: str | None, terms: str, mock_email: str | None, uid: str | None = None) -> str:
+def _issue_state(
+    tz: str | None, terms: str, mock_email: str | None, uid: str | None, *, gmail: bool,
+) -> tuple[str, str]:
+    nonce = secrets.token_urlsafe(16)
     now = datetime.now(UTC)
     claims: dict[str, object] = {"aud": STATE_AUDIENCE, "nonce": nonce, "tz": tz, "terms": terms,
                                  "iat": now, "exp": now + STATE_TTL}
     if uid:
+        claims["gmail"] = gmail
         claims["uid"] = uid          # v3: the signed-in account Google attaches to
     if mock_email:
         claims["mock_email"] = mock_email
-    return jwt.encode(claims, get_settings().session.secret_key, algorithm="HS256")
+    return nonce, jwt.encode(claims, get_settings().session.secret_key, algorithm="HS256")
 
 
 def _read_state(state: str | None) -> dict[str, object] | None:
@@ -166,8 +171,10 @@ def _mock_profile(claims: dict[str, object]) -> GoogleProfile:
                          name=f"{first} {last}", given_name=first, family_name=last)
 
 
-async def _store_user(profile: GoogleProfile, encrypted_refresh_token: str,
-                      scopes: list[str], uid: str | None = None) -> tuple[uuid.UUID, uuid.UUID]:
+async def _store_user(
+    profile: GoogleProfile, encrypted_refresh_token: str, scopes: list[str], uid: str | None = None,
+    *, calendar_only: bool = False,
+) -> tuple[uuid.UUID, uuid.UUID]:
     """The user (v3: the signed-in account `uid`; else by verified email,
     casefolded) and its Google connection."""
     async with db_manager.session() as session:
@@ -180,7 +187,7 @@ async def _store_user(profile: GoogleProfile, encrypted_refresh_token: str,
         if user is None:
             raise TooManyUsers
         connection, _ = await google_connections._upsert_connection(  # noqa: SLF001 - same grant policy as the user app
-            session, user.id, profile, encrypted_refresh_token, scopes, merge_scopes=not uid,
+            session, user.id, profile, encrypted_refresh_token, scopes, merge_scopes=calendar_only,
         )
         user.last_login_at = datetime.now(UTC)
         google_connections.apply_google_identity(user, profile.email.strip().casefold(),
@@ -193,12 +200,14 @@ async def _store_user(profile: GoogleProfile, encrypted_refresh_token: str,
 async def _connect(mode: str, claims: dict[str, object], code: str,
                    verifier: str) -> tuple[uuid.UUID, uuid.UUID, GoogleProfile]:
     uid = str(claims["uid"]) if claims.get("uid") else None
-    sources = V3_SOURCES if uid else ["calendar"]
+    # A v3 flow already in flight at deploy time requested both.
+    calendar_only = not uid or claims.get("gmail", True) is False
+    sources = ["calendar"] if calendar_only else V3_SOURCES
     if mode == "mock":
         profile = _mock_profile(claims)
         scopes = [*oauth_manager.IDENTITY_SCOPES, *oauth_manager.get_required_scopes(sources)]
         encrypted = google_connections.encryption.encrypt({"refresh_token": MOCK_REFRESH_TOKEN})
-        user_id, connection_id = await _store_user(profile, encrypted, scopes, uid)
+        user_id, connection_id = await _store_user(profile, encrypted, scopes, uid, calendar_only=calendar_only)
         return user_id, connection_id, profile
     scopes = oauth_manager.get_required_scopes(sources)
     token_data = await asyncio.wait_for(
@@ -208,8 +217,11 @@ async def _connect(mode: str, claims: dict[str, object], code: str,
     profile = token_data["profile"]
     if not profile.email or not profile.email_verified:
         raise ValueError("Google did not return a verified email")
+    google_connections.require_booking_access(token_data["scopes"])
     encrypted = google_connections.encrypt_grant(token_data["refresh_token"])
-    user_id, connection_id = await _store_user(profile, encrypted, token_data["scopes"], uid)
+    user_id, connection_id = await _store_user(
+        profile, encrypted, token_data["scopes"], uid, calendar_only=calendar_only,
+    )
     return user_id, connection_id, profile
 
 
@@ -254,17 +266,24 @@ async def config(response: Response) -> ExpertSigninConfigOut:
     )
 
 
+@router.get("/experts/calendar/google/connect", response_model=None)
+async def review_calendar(user: User = CurrentUser) -> Response:
+    """Also handles old Calendar links, before the expert app catch-all."""
+    return review_page("booking")
+
+
 @router.get("/auth/expert-google", response_model=None)
 async def start(
     request: Request,
     tz: str | None = Query(default=None, max_length=64),
     terms: str = Query(default="", max_length=32),
     mock_email: str | None = Query(default=None, max_length=320),
-) -> RedirectResponse:
+    sources: str | None = Query(default=None, max_length=64),
+) -> Response:
     """The Continue with Google button. `tz` and `terms` travel inside the
     signed state: the market and the accepted text are decided on return.
     v3: only for someone signed in (with WhatsApp); Google attaches to that
-    account and asks for Gmail and Calendar; no terms yet."""
+    account and asks for Calendar and optionally Gmail; no terms yet."""
     _require_v2()
     mode = _mode()
     if mode == "off":
@@ -277,17 +296,19 @@ async def start(
         uid = str(user.id)
     elif not terms:
         raise HTTPException(status_code=422, detail="terms required")
-    nonce = secrets.token_urlsafe(16)
+    if sources is None:
+        return review_page("expert" if uid else "calendar")
+    if sources != "calendar" and not (uid and sources == ",".join(V3_SOURCES)):
+        raise HTTPException(status_code=400, detail="Choose Calendar to continue with expert signup.")
     fake_email = (mock_email or "expert@example.com")[:320] if mode == "mock" else None
-    state = _issue_state(nonce, tz, terms, fake_email, uid)
+    nonce, state = _issue_state(tz, terms, fake_email, uid, gmail=sources != "calendar")
     if mode == "mock":
         response = RedirectResponse(f"{_callback_path()}?{urlencode({'state': state, 'code': MOCK_CODE})}",
                                     status_code=307)
         verifier = ""
     else:
         try:
-            url, verifier = google_connections.build_authorization_url(V3_SOURCES if uid else ["calendar"],
-                                                                       _redirect_uri(), state)
+            url, verifier = google_connections.build_authorization_url(sources.split(","), _redirect_uri(), state)
         except ValueError as error:
             raise HTTPException(status_code=503, detail="Google sign-in is not available") from error
         response = RedirectResponse(url, status_code=307)
@@ -302,7 +323,7 @@ async def _refusal(request: Request, mode: str, claims: dict[str, object] | None
     else "failed" - a bad or reused state, a browser that didn't start it,
     or (v3) an account other than the one that started it."""
     if error:
-        return "denied" if error == "access_denied" else "failed"
+        return "denied" if error == "access_denied" and claims and claims.get("uid") else "failed"
     nonce = (request.cookies.get(FLOW_COOKIE) or "").partition(".")[0]
     if not code or claims is None or not nonce or not secrets.compare_digest(nonce, str(claims["nonce"])):
         return "failed"
@@ -335,12 +356,12 @@ async def signin_callback(
     v3 = bool(claims and claims.get("uid"))
     verifier = request.cookies.get(FLOW_COOKIE, "").partition(".")[2]
     refused = await _refusal(request, mode, claims, code, error)
-    if refused == "denied" and not v3:
-        refused = "failed"                  # the old start screen has one notice for both
     if refused or claims is None or code is None:
         return _to_start(refused or "failed", v3)
     try:
         user_id, connection_id, profile = await _connect(mode, claims, code, verifier)
+    except google_connections.CalendarNotGranted:
+        return _to_start("permission", v3)
     except google_connections.DifferentGoogleAccount:
         return _to_start("account", v3)
     except TooManyUsers:
@@ -370,9 +391,6 @@ async def signin_callback(
     return redirect
 
 
-CALENDAR_SCOPES = ("https://www.googleapis.com/auth/calendar.events", "https://www.googleapis.com/auth/calendar")
-
-
 class UseConnectedIn(BaseModel):
     tz: str | None = None
 
@@ -390,7 +408,7 @@ async def connected_google(request: Request) -> dict[str, object]:
     if connection is None:
         return {"connected": False}
     return {"connected": True, "email": connection.google_email,
-            "ready": any(s in (connection.granted_scopes or []) for s in CALENDAR_SCOPES)}
+            "ready": bool(CALENDAR_WRITE.intersection(connection.granted_scopes or []))}
 
 
 @router.post("/auth/expert-google/use-connected", response_model=None)
@@ -406,7 +424,7 @@ async def use_connected_google(body: UseConnectedIn, request: Request) -> dict[s
     if user is None:
         raise HTTPException(status_code=401, detail="Not signed in")
     connection = await _active_connection(user.id)
-    if connection is None or not any(s in (connection.granted_scopes or []) for s in CALENDAR_SCOPES):
+    if connection is None or not CALENDAR_WRITE.intersection(connection.granted_scopes or []):
         raise HTTPException(status_code=409, detail="Connect Google with Calendar first.")
     parts = (connection.display_name or user.name or connection.google_email.split("@")[0]).strip().split(maxsplit=1)
     payload = {

@@ -7,11 +7,14 @@
 // column on a phone). Each part they can change has its pencil. The public page itself
 // (/@handle, components/public/ExpertPage.tsx) has the same calm style.
 import { useState, type ReactNode } from "react";
-import { CheckIcon, ClockIcon, ExternalLinkIcon, GlobeIcon, LinkIcon, MapPinIcon, PencilIcon, ShieldCheckIcon, cn } from "@/components/ui";
+import {
+  CheckIcon, ClockIcon, DownloadIcon, ExternalLinkIcon, GlobeIcon, LinkIcon, MapPinIcon, PencilIcon, ShieldCheckIcon, cn,
+} from "@/components/ui";
 import { type PublicExpert } from "@/components/public/types";
 import Link from "next/link";
-import { WiQr } from "@/components/public/WiQr";
+import { WiQr, qrImage } from "@/components/public/WiQr";
 import { askLine } from "@/components/public/WiCard";
+import { ShareButtons } from "@/components/public/ShareButtons";
 
 const length = (n: number) => (n % 60 === 0 ? `${n / 60} hr` : `${n} min`);
 const host = (url: string) => { try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return url; } };
@@ -28,18 +31,17 @@ export function ProfileView({ data }: { data: PublicExpert }) {
   const url = data.public_url || "";
   const pageHref = data.slug ? `/@${encodeURIComponent(data.slug)}` : url;
   const starters = data.starter_questions ?? [];
-  const [copied, setCopied] = useState(false);
-  const pitch = `Have a question? Ask ${first} on Wi:`;
+  const [copied, setCopied] = useState<"header" | "qr" | null>(null);
 
   // The button shows the link it copies (owner, 2026-12-30: "it should say askwi.ai/@..."):
-  // always the askwi.ai address, whichever Wi domain the app is open on.
-  const shareLink = data.slug ? `https://askwi.ai/@${data.slug}` : url;
-  const shown = shareLink.replace(/^https?:\/\//, "");
-  const copy = async () => {
+  // the page's address from the server (public_url), always on askwi.ai whichever Wi
+  // domain the app is open on - the same address the QR code holds.
+  const shown = url.replace(/^https?:\/\//, "");
+  const copy = async (from: "header" | "qr") => {
     try {
-      await navigator.clipboard.writeText(shareLink || window.location.origin + pageHref);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1800);
+      await navigator.clipboard.writeText(url || window.location.origin + pageHref);
+      setCopied(from);
+      window.setTimeout(() => setCopied(null), 1800);
     } catch { /* the link is on screen */ }
   };
 
@@ -70,9 +72,9 @@ export function ProfileView({ data }: { data: PublicExpert }) {
                 className="wi-btn wi-btn--secondary">
             <PencilIcon size={15} />Edit profile
           </Link>
-          <button type="button" onClick={() => void copy()}
+          <button type="button" onClick={() => void copy("header")}
                   className="wi-btn wi-btn--primary">
-            {copied ? <><CheckIcon size={15} />Link copied</> : <><LinkIcon size={15} /><span className="truncate">{shown || "Copy link"}</span></>}
+            {copied === "header" ? <><CheckIcon size={15} />Link copied</> : <><LinkIcon size={15} /><span className="truncate">{shown || "Copy link"}</span></>}
           </button>
           {pageHref && (
             // The public page is outside the app's pages: a plain link, a new tab.
@@ -173,27 +175,34 @@ export function ProfileView({ data }: { data: PublicExpert }) {
             )}
           </Card>
 
-          <Card title="Share your page" note={`People can ask ${first} a question or book a consultation.`}>
+          <Card title="Your Wi QR code"
+                note="Let people connect with you instantly. Share your Wi QR code on business cards, presentations, websites and social media.">
             {url && (
-              <div className="flex items-center gap-3 rounded-lg border border-border-subtle p-3">
-                <WiQr value={url} size={72} label={`QR code for ${profile.name}'s Wi page`} />
-                <div className="flex min-w-0 flex-col gap-0.5">
-                  <span className="label truncate text-ink">{host(url)}{new URL(url, "https://x").pathname}</span>
-                  <span className="fine text-text-muted">{askLine(data.ask_me ?? null)}</span>
+              <>
+                {/* The code Wi's server draws (WiQr): the same one the public page and the downloads have. */}
+                <div className="flex flex-col items-center gap-3 rounded-lg border border-border-subtle p-4">
+                  <WiQr expertId={data.id} size={160} label={`QR code for ${profile.name}'s Wi page`} />
+                  <div className="flex min-w-0 max-w-full flex-col items-center gap-0.5 text-center">
+                    <span className="max-w-full label truncate text-ink">{shown}</span>
+                    <span className="fine text-text-muted">{askLine(data.ask_me ?? null)}</span>
+                  </div>
                 </div>
-              </div>
+                <div className="mt-3 grid grid-cols-2 gap-2">
+                  <button type="button" onClick={() => void copy("qr")} className={cn(outlineButton, "col-span-2")}>
+                    {copied === "qr" ? <><CheckIcon size={15} />Link copied</> : <><LinkIcon size={15} />Copy link</>}
+                  </button>
+                  <a href={qrImage(data.id, "png", true)} download className={outlineButton}>
+                    <DownloadIcon size={15} />Download PNG
+                  </a>
+                  <a href={qrImage(data.id, "svg", true)} download className={outlineButton}>
+                    <DownloadIcon size={15} />Download SVG
+                  </a>
+                </div>
+              </>
             )}
-            <div className="mt-3 flex flex-wrap gap-2">
-              {[
-                ["WhatsApp", `https://wa.me/?text=${encodeURIComponent(`${pitch} ${url}`)}`],
-                ["LinkedIn", `https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(url)}`],
-                ["X", `https://twitter.com/intent/tweet?text=${encodeURIComponent(pitch)}&url=${encodeURIComponent(url)}`],
-              ].map(([label, href]) => (
-                <a key={label} href={href} target="_blank" rel="noopener noreferrer"
-                   className="label inline-flex h-8 items-center rounded-md border border-border-control px-3 text-ink no-underline hover:bg-surface-subtle hover:text-ink">
-                  {label}
-                </a>
-              ))}
+            <p className="caption m-0 mt-4 text-text-muted">Share</p>
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <ShareButtons name={profile.name} first={first} url={url} />
             </div>
           </Card>
         </aside>
@@ -201,6 +210,9 @@ export function ProfileView({ data }: { data: PublicExpert }) {
     </div>
   );
 }
+
+const outlineButton =
+  "label inline-flex h-9 items-center justify-center gap-1.5 rounded-md border border-border-control bg-surface-card px-3 text-ink no-underline hover:bg-surface-subtle hover:text-ink";
 
 function Avatar({ url, initials }: { url: string | null; initials: string }) {
   return url ? (

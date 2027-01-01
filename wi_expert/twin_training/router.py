@@ -13,6 +13,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, Upl
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from wi_common import credits
 from wi_common.db.models import (
     Expert,
     ExpertChat,
@@ -29,7 +30,7 @@ from wi_common.db.models import (
     User,
 )
 from wi_common.db.session import db_manager
-from wi_expert.auth import CurrentUser
+from wi_expert.auth import CurrentUser, TrainingUser
 from wi_expert.config import get_settings
 from wi_expert.expert_onboarding import resume
 from wi_expert.expert_onboarding.router import fail
@@ -159,6 +160,7 @@ async def create_source(body: SourceCreateIn, user: User = CurrentUser) -> Sourc
     async with db_manager.session() as session:
         expert = await _expert(session, user)
         await budget.ensure_sources(session, expert.id)
+        await credits.start(user.id, "expert")
         source = TwinSource(expert_id=expert.id, kind=kind, role=body.role, url=url, status="reading")
         session.add(source)
         await session.flush()
@@ -187,6 +189,7 @@ async def create_source_file(role: str = Form(...),  # noqa: B008
     async with db_manager.session() as session:
         expert = await _expert(session, user)
         await budget.ensure_sources(session, expert.id)
+        await credits.start(user.id, "expert")
         source = TwinSource(expert_id=expert.id, kind="file", role=role, title=title, status="reading")
         session.add(source)
         await session.flush()
@@ -242,6 +245,7 @@ async def retry_source(source_id: str, user: User = CurrentUser) -> SourceOut:
         if source.status == "reading":
             fail(409, "reading")
         await budget.ensure_sources(session, expert.id)
+        await credits.start(user.id, "expert")
         await session.execute(delete(TwinLearned).where(TwinLearned.source_id == source.id))
         await session.execute(delete(TwinChunk).where(TwinChunk.source_id == source.id))
         source.status, source.error = "reading", None
@@ -264,7 +268,7 @@ async def delete_source(source_id: str, user: User = CurrentUser) -> Response:
 
 
 @router.get("/train/questions", response_model=QuestionsOut)
-async def train_questions(user: User = CurrentUser) -> QuestionsOut:
+async def train_questions(user: User = TrainingUser) -> QuestionsOut:
     async with db_manager.session() as session:
         expert = await _expert_with_budget(session, user, extra=8)
         items = await questions.get_or_create(session, expert)
@@ -274,7 +278,7 @@ async def train_questions(user: User = CurrentUser) -> QuestionsOut:
 
 
 @router.post("/train/answers", response_model=AnswersOut)
-async def train_answers(body: AnswersIn, user: User = CurrentUser) -> AnswersOut:
+async def train_answers(body: AnswersIn, user: User = TrainingUser) -> AnswersOut:
     async with db_manager.session() as session:
         expert = await _expert_with_budget(session, user, extra=8)
         answers = await questions.answers_for(session, expert, body.question_id)
@@ -286,7 +290,7 @@ async def train_answers(body: AnswersIn, user: User = CurrentUser) -> AnswersOut
 
 
 @router.post("/train/pick", response_model=PickOut)
-async def train_pick(body: PickIn, user: User = CurrentUser) -> PickOut:
+async def train_pick(body: PickIn, user: User = TrainingUser) -> PickOut:
     async with db_manager.session() as session:
         expert = await _expert_with_budget(session, user, extra=1)
         existing = (await session.execute(
@@ -322,7 +326,7 @@ async def train_pick(body: PickIn, user: User = CurrentUser) -> PickOut:
 
 
 @router.post("/train/challenge", response_model=ChallengeOut)
-async def train_challenge(body: ChallengeIn, user: User = CurrentUser) -> ChallengeOut:
+async def train_challenge(body: ChallengeIn, user: User = TrainingUser) -> ChallengeOut:
     async with db_manager.session() as session:
         expert = await _expert_with_budget(session, user, extra=2)
         text, grounding, used = await questions.answer_question(session, expert, body.question)
@@ -332,7 +336,7 @@ async def train_challenge(body: ChallengeIn, user: User = CurrentUser) -> Challe
 
 
 @router.post("/train/verdict", response_model=VerdictOut)
-async def train_verdict(body: VerdictIn, user: User = CurrentUser) -> VerdictOut:
+async def train_verdict(body: VerdictIn, user: User = TrainingUser) -> VerdictOut:
     async with db_manager.session() as session:
         expert = await _expert_with_budget(session, user, extra=1)
         existing = (await session.execute(
@@ -353,7 +357,7 @@ async def train_verdict(body: VerdictIn, user: User = CurrentUser) -> VerdictOut
 
 
 @router.post("/train/correct", response_model=CorrectOut)
-async def train_correct(body: CorrectIn, user: User = CurrentUser) -> CorrectOut:
+async def train_correct(body: CorrectIn, user: User = TrainingUser) -> CorrectOut:
     async with db_manager.session() as session:
         expert = await _expert_with_budget(session, user, extra=3)
         test_run_id = _uuid(body.test_run_id, "test_run_not_found") if body.test_run_id else None

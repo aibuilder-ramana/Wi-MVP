@@ -3,6 +3,7 @@
 // rail of icons, remembered in this browser); on a phone a top bar whose
 // button opens the same menu over the page.
 import Link from "next/link";
+import { CreditBalance } from "@/components/Credits";
 import { usePathname } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import {
@@ -29,6 +30,7 @@ import { ChatStoreProvider } from "./ChatStore";
 import { WebChatRow } from "./WebChatRow";
 import { TitleContext, type ShellTitle } from "./ShellTitle";
 import { WaitingProvider } from "./WaitingContext";
+import { SettingsFrame, isSettings } from "./SettingsShell";
 
 // The rest of the app, at the bottom of the menu (they need an account).
 const NAV = [
@@ -349,6 +351,9 @@ function Frame({ children }: { children: ReactNode }) {
   // The visitor's home is a landing with its own header: no app frame around it.
   const bare = pathname === "/" && !isMember(me);
 
+  // Settings is its own screen with its own menu (SettingsShell.tsx), like ChatGPT's.
+  if (isSettings(pathname)) return <SettingsFrame>{children}</SettingsFrame>;
+
   return (
     <div className="flex min-h-dvh w-full bg-surface-card text-ink">
       {!bare && <aside
@@ -419,6 +424,7 @@ function Frame({ children }: { children: ReactNode }) {
               {custom.action.label}
             </button>
           )}
+          {me && isMember(me) && <CreditBalance />}
           {me && isMember(me) && (me.is_expert ? <ViewSwitch /> : !custom?.action && (
             <a href="/expert" className="wi-btn wi-btn--secondary hidden sm:inline-flex">
               Become an expert
